@@ -1,6 +1,6 @@
 # C++ starter modules for AI-assisted projects
 
-Reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, audio mixer, gamepad and keyboard input, logging, config files, PNG/JPEG/WebP loaders, zip, and a 6502 CPU core. No SDL, no GLFW, no package manager. Most modules are two files with no dependencies outside the standard library and the operating system.
+Reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, audio mixer, gamepad and keyboard input, logging, config files, PNG/JPEG/WebP loaders, zip, and 6502 and 68000 CPU cores. No SDL, no GLFW, no package manager. Most modules are two files with no dependencies outside the standard library and the operating system.
 
 The repository is written to be read by an AI coding agent. Point your agent at it and it can pick the right module, copy it into your project and wire it up, instead of spending time and tokens writing a window procedure or a PNG decoder again.
 
@@ -36,6 +36,7 @@ examples\hello_window\build.bat run
 | [input](input/README.md) | Gamepads and joysticks (XInput, DirectInput, WinMM, evdev), Linux keyboard and mouse, an action mapper and a rebinding-menu model | Windows, Linux |
 | [jpeg_loader](jpeg_loader/README.md) | JPEG decoder (baseline and progressive) | Windows, Linux |
 | [layered_settings](layered_settings/README.md) | Ini store where the first section in a chain wins; unknown keys survive a save | any (C++17) |
+| [m68000](m68000/README.md) | Motorola MC68000 core with documented cycle timing, any number of instances, trace and address-error exceptions | any (C++17) |
 | [monitor_select](monitor_select/README.md) | Monitor selection that stays stable when the driver re-enumerates displays | Windows |
 | [native_window](native_window/README.md) | Wayland window and input library with an EGL binding | Linux |
 | [png_loader](png_loader/README.md) | PNG decoder and encoder | Windows, Linux |

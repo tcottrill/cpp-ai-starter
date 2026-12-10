@@ -31,6 +31,7 @@ Everything in this repository is MIT (see `LICENSE`) except the files below. Eac
 | File | Source of the idea |
 |---|---|
 | `input/pad_db.cpp` | The rules for guessing a Linux pad's layout follow SDL's Linux joystick driver (zlib). They are written again in terms of evdev codes. |
+| `m68000/cpu_m68000.cpp`, `m68000/tests/m68000_timing_tests.cpp` | Instruction times are from the Motorola M68000 User's Manual. Behaviour the manual leaves open (undefined flags, the address-error frame, clocks before a fault, divide-overflow flags) was checked against the SingleStepTests 68000 data, which is generated from MAME's 68000, and against fx68k. The expected numbers are written into the tests; no data set is included. |
 | `rawinput/rawinput.cpp` (`friendlyDeviceName`) | The order in which a device name is chosen follows MAME's `rawinput_device_improve_name`. |
 
 ## Not in the repository

@@ -1,6 +1,6 @@
 # C++ starter modules: instructions for AI agents
 
-This repository holds reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, audio, input, logging, config files, image loaders, zip, a 6502 core. Each module is small, has no outside dependencies beyond what its section names, and comes with tests. Read the table below before you write any window layer, 6502 core, ini reader, logger, image loader, zip code or input code. If a module here does the job, use it. Do not write a new one.
+This repository holds reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, audio, input, logging, config files, image loaders, zip, a 6502 core, a 68000 core. Each module is small, has no outside dependencies beyond what its section names, and comes with tests. Read the table below before you write any window layer, 6502 or 68000 core, ini reader, logger, image loader, zip code or input code. If a module here does the job, use it. Do not write a new one.
 
 ## Using a module in another project
 
@@ -39,6 +39,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | `input` | Gamepad/joystick layer (XInput, DirectInput, WinMM, evdev), Linux keyboard/mouse over evdev, action mapper and rebinding-menu model | Windows, Linux | the program reads pads or joysticks, or needs named actions and a rebind screen |
 | `jpeg_loader` | JPEG decoder (decode only) | Windows, Linux | a program loads `.jpg` files or memory images |
 | `layered_settings` | Ini store with "first section in a chain wins" lookup, keeps unknown keys | any (plain C++17) | settings come in layers (game, then device) and unknown keys must survive a save |
+| `m68000` | Motorola MC68000 core with cycle timing, per-instance, handler-table memory, trace and address-error exceptions | any (plain C++17) | any task needs a 68000 CPU. Never write a new 68000 core |
 | `monitor_select` | Stable multi-monitor selection (`monsel`) | Windows | a Win32 program opens or restores a window on a chosen monitor |
 | `native_window` | Wayland window/input library with EGL binding (CMake) | Linux | a program needs its own Wayland window layer (normally reached through `window`) |
 | `png_loader` | PNG decoder and encoder | Windows, Linux | a program loads or writes `.png` |
@@ -54,6 +55,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 Hard rules from the developer:
 
 - Never write a new 6502 core. Use `ref6502`.
+- Never write a new 68000 core. Use `m68000`.
 - Never pick a monitor by `EnumDisplayMonitors`, DXGI or SDL index. The order changes when the driver re-enumerates. Use `monsel`.
 - Never write a new WinMain, window procedure, or X11 or Wayland window code in a program. Use `window`, and change the master first.
 
@@ -205,6 +207,30 @@ In Git Bash set `MSYS_NO_PATHCONV=1` first or the path is rewritten. The script 
 **Tests.** `tests\build.bat` builds, runs and deletes its output. The test source is AAE's with one changed include (`microtest.h` kept in `tests\`).
 
 **Rules and traps.** Unknown sections and keys survive a save. `[name]` runs to the LAST `]` on the line. `Load` of a missing file succeeds with an empty store. `Save` is atomic. Check a vendored copy with `fc /b`. This is not `inifile`: that one has a single global file and different parsing rules (case handling, section order). Do not mix the two on one file without reading both READMEs.
+
+---
+
+## m68000
+
+**What it is.** A from-scratch Motorola MC68000 core in C++17 with the documented cycle times: `cpu_m68000.h`, `cpu_m68000.cpp` and `m68000_mem.h`. Per-instance (any number of CPUs), original 68000 only (no 68010 or later). All documented instructions, interrupts with autovector or acknowledge callback, trace, address error with the full frame, STOP, RESET hook. MIT. Source: `m68000\README.md`.
+
+**Use it for.** Any task that needs a 68000 CPU: an emulator driver, running a ROM as a test oracle, a differential test. Never write a new 68000 core and do not bring one in from outside.
+
+**Entry points.** `cpu_m68000(read8, write8, read16, write16, cpu_num)`, `reset()`, `exec(cycles)` (returns the cycles used), `irq_line(level)`, `end_timeslice()`, `get_ticks(reset)`, `cycles_run_this_slice()`, `set_irq_ack_callback`, `set_reset_instr_callback`, `set_slice_end_callback`, `set_address_error_mode(Off|Warn|Strict)`, `GetPC/GetPPC/GetSP/GetSR`, public registers `dar[16]` and `pc`. Memory tables: `MemoryReadByte`, `MemoryWriteByte`, `MemoryReadWord`, `MemoryWriteWord` in `m68000_mem.h`.
+
+**How to integrate.** Copy the three files and compile `cpu_m68000.cpp` with C++ exceptions enabled. It logs through `sys_log` (`sys_log.h` on the include path); define `CPU_M68000_NO_LOG` for that file to build without it. Build the four memory tables first (arrays of address ranges ending with `lowAddr = 0xffffffff`; each range has a handler or a byte array), then construct the core: the constructor resets the CPU and reads the reset vectors through the tables. Run `exec()` in slices; drive a timer system from the slice-end callback, or, for a direct call, from `CPU_M68000_SLICE_END(cycles, cpu_num)` defined in a program-owned `cpu_m68000_host.h` on the include path (included when present).
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC) and `sh tests/build_and_run_linux.sh` (g++) build and run `m68000_timing_tests` (about 86,000 checks, logging stubbed) and `m68000_log_build` (the core as its own translation unit against the real `sys_log`). No ROMs or data files.
+
+**Rules and traps.**
+
+- A byte array used directly by a table holds each 16-bit word in little-endian order (the byte at address A is at offset `A ^ 1`). A big-endian ROM dump must have each byte pair swapped once after loading.
+- Handlers receive the offset into their range, not the bus address.
+- `exec()` runs whole instructions and can return slightly more than asked.
+- The default address-error mode is `Warn` (misaligned access, logged). Set `Strict` for the real exception.
+- No bus error (an unmapped read returns 0), no bus-cycle accuracy inside an instruction, no disassembler.
+- A program that already defines the four table types must switch to the ones in `m68000_mem.h`.
+- If it lacks something, extend this core and keep the tests passing.
 
 ---
 
@@ -495,7 +521,7 @@ Only combinations the modules' own docs support are listed.
 
 **Emulator.**
 
-- CPU: `ref6502` for a plain 6502 (callback memory, you schedule NMIs), which has no cycle counting: extend it there if a program needs cycle timing.
+- CPU: `ref6502` for a plain 6502 (callback memory, you schedule NMIs), which has no cycle counting: extend it there if a program needs cycle timing. `m68000` for a 68000, with cycle timing (handler-table memory, `exec(cycles)` slices, `irq_line`); it needs `sys_log` unless built with `CPU_M68000_NO_LOG`.
 - ROM zips: `zip_reader` (`zipReadRom`, `ZipArchive`).
 - Output and input: `window`, `audio`, `input`/`rawinput` as above, `sys_log`, `inifile`. AAE is the program all of these were extracted from; its tree shows the working arrangement.
 
@@ -524,6 +550,7 @@ Where the tests run:
 | `input` | `tests\build_and_run.bat`, `tests\build_mapper_tests.bat` | `wsl -e sh /mnt/c/path/to/this/repo/input/tests/build_and_run_linux.sh` (Git Bash: `MSYS_NO_PATHCONV=1`) |
 | `jpeg_loader` | `tests\build_and_run.bat` | `g++ ... tests/jpeg_loader_tests.cpp jpeg_loader.cpp ... && /tmp/t tests/data` |
 | `layered_settings` | `tests\build.bat` | none documented |
+| `m68000` | `tests\build_and_run.bat` | `sh tests/build_and_run_linux.sh` |
 | `monitor_select` | `test\build.bat` (manual list tool) | not applicable |
 | `native_window` | not applicable | in WSL: `cmake -S /mnt/c/path/to/this/repo/native_window -B ~/build/native_window -G Ninja -DBUILD_TESTING=ON -DNATIVE_WINDOW_BUILD_EGL=ON`, build, `ctest --test-dir ~/build/native_window` (build under `~`, never under `/mnt/c`) |
 | `png_loader` | `tests\build_and_run.bat` | `g++ ... -I../zip_reader tests/png_loader_tests.cpp png_loader.cpp ../zip_reader/zip_reader.cpp ...` |
