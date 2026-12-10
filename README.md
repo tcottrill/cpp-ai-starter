@@ -51,7 +51,7 @@ examples\hello_window\build.bat run
 ## What has been tested, and what has not
 
 - Every module has tests that run from a script in its folder. The Windows scripts use MSVC. The portable modules also have a `g++` command in their README.
-- The Linux backends of `window` and `native_window` pass their tests under WSLg only. They have not yet been checked by hand on SteamOS, KDE Plasma or GNOME. `AGENTS.md` says this in the `window` section.
+- The Linux backends of `window` and `native_window` pass their automated tests under WSLg and have been field-tested by hand on SteamOS: Game Mode (gamescope) and Desktop Mode (Plasma, native Wayland and XWayland). GNOME and multi-monitor setups have not been checked yet. The results are in `window/linux/LESSONS.md`, "Field results".
 - The WASAPI audio backend has only been run on Windows 11.
 
 ## Licence
