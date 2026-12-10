@@ -6,10 +6,10 @@ The repository is written to be read by an AI coding agent. Point your agent at 
 
 ## Use it with an AI agent
 
-Clone the repository next to your project, then tell your agent:
+Tell your agent:
 
 ```
-Read AGENTS.md in the starter-modules repository at <path or URL>.
+Read AGENTS.md in https://github.com/tcottrill/cpp-ai-starter (clone it next to this project).
 Use those modules for the window, input, audio, logging and file formats in this project.
 Copy the files each module's section lists into this project, keep them unchanged, and copy the licence notices.
 ```
