@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  index:
+    name: Indexes match the module folders
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check_index.py
+
+  windows:
+    name: Windows (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the example
+        shell: cmd
+        run: examples\hello_window\build.bat
+      - name: Module tests that need no devices
+        shell: cmd
+        run: |
+          call inifile\tests\build_and_run.bat || exit /b 1
+          call sys_log\tests\build_and_run.bat || exit /b 1
+          call utf8conv\tests\build_and_run.bat || exit /b 1
+          call zip_reader\tests\build_and_run.bat || exit /b 1
+          call png_loader\tests\build_and_run.bat || exit /b 1
+          call jpeg_loader\tests\build_and_run.bat || exit /b 1
+          call webp_loader\tests\build_and_run.bat || exit /b 1
+          call layered_settings\tests\build.bat || exit /b 1
+          call stick_shape\test\build.bat || exit /b 1
+          call rawinput\tests\build_and_run.bat || exit /b 1
+
+  linux:
+    name: Linux (g++)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Portable module tests
+        run: |
+          set -e
+          F="-std=c++17 -Wall -Wextra -pthread"
+          (cd inifile     && g++ $F -I. tests/inifile_tests.cpp iniFile.cpp -o /tmp/t && /tmp/t)
+          (cd sys_log     && g++ $F -I. tests/sys_log_tests.cpp sys_log.cpp -o /tmp/t && /tmp/t)
+          (cd utf8conv    && g++ $F -Wconversion -I. tests/utf8conv_tests.cpp -o /tmp/t && /tmp/t)
+          (cd zip_reader  && g++ $F -I. tests/zip_reader_tests.cpp zip_reader.cpp -o /tmp/t && /tmp/t)
+          (cd png_loader  && g++ $F -I. -I../zip_reader tests/png_loader_tests.cpp png_loader.cpp ../zip_reader/zip_reader.cpp -o /tmp/t && /tmp/t)
+          (cd jpeg_loader && g++ $F -I. tests/jpeg_loader_tests.cpp jpeg_loader.cpp -o /tmp/t && /tmp/t tests/data)
+          (cd webp_loader && g++ $F -I. tests/webp_loader_tests.cpp webp_loader.cpp -o /tmp/t && /tmp/t tests/data)

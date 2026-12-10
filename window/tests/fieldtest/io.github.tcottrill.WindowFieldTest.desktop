@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Window Field Test
+Comment=Guided field test of the Linux window module
+Exec=window_fieldtest
+Icon=io.github.tcottrill.WindowFieldTest
+Terminal=false
+Categories=Development;

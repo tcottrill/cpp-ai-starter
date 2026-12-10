@@ -1,0 +1,46 @@
+#pragma once
+// ===========================================================================
+// window_keys.h - the key codes IWindowEvents::OnKeyDown / OnKeyUp report.
+//
+// The values are the Windows virtual-key codes, on every platform: the Win32
+// backend passes them through, the Linux backends translate into them. No
+// platform include.
+// ===========================================================================
+#include <cstdint>
+
+enum : uint32_t {
+	WKEY_BACK = 0x08, WKEY_TAB = 0x09, WKEY_RETURN = 0x0D,
+	WKEY_SHIFT = 0x10, WKEY_CONTROL = 0x11, WKEY_MENU = 0x12,
+	WKEY_PAUSE = 0x13, WKEY_CAPITAL = 0x14,
+	WKEY_ESCAPE = 0x1B, WKEY_SPACE = 0x20,
+	WKEY_PRIOR = 0x21, WKEY_NEXT = 0x22, WKEY_END = 0x23, WKEY_HOME = 0x24,
+	WKEY_LEFT = 0x25, WKEY_UP = 0x26, WKEY_RIGHT = 0x27, WKEY_DOWN = 0x28,
+	WKEY_SNAPSHOT = 0x2C, WKEY_INSERT = 0x2D, WKEY_DELETE = 0x2E,
+
+	WKEY_0 = 0x30, WKEY_1, WKEY_2, WKEY_3, WKEY_4, WKEY_5, WKEY_6, WKEY_7, WKEY_8, WKEY_9,
+
+	WKEY_A = 0x41, WKEY_B, WKEY_C, WKEY_D, WKEY_E, WKEY_F, WKEY_G, WKEY_H, WKEY_I,
+	WKEY_J, WKEY_K, WKEY_L, WKEY_M, WKEY_N, WKEY_O, WKEY_P, WKEY_Q, WKEY_R,
+	WKEY_S, WKEY_T, WKEY_U, WKEY_V, WKEY_W, WKEY_X, WKEY_Y, WKEY_Z,
+
+	WKEY_LWIN = 0x5B, WKEY_RWIN = 0x5C, WKEY_APPS = 0x5D,
+
+	WKEY_NUMPAD0 = 0x60, WKEY_NUMPAD1, WKEY_NUMPAD2, WKEY_NUMPAD3, WKEY_NUMPAD4,
+	WKEY_NUMPAD5, WKEY_NUMPAD6, WKEY_NUMPAD7, WKEY_NUMPAD8, WKEY_NUMPAD9,
+	WKEY_MULTIPLY = 0x6A, WKEY_ADD = 0x6B, WKEY_SEPARATOR = 0x6C,
+	WKEY_SUBTRACT = 0x6D, WKEY_DECIMAL = 0x6E, WKEY_DIVIDE = 0x6F,
+
+	WKEY_F1 = 0x70, WKEY_F2, WKEY_F3, WKEY_F4, WKEY_F5, WKEY_F6, WKEY_F7, WKEY_F8,
+	WKEY_F9, WKEY_F10, WKEY_F11, WKEY_F12, WKEY_F13, WKEY_F14, WKEY_F15, WKEY_F16,
+	WKEY_F17, WKEY_F18, WKEY_F19, WKEY_F20, WKEY_F21, WKEY_F22, WKEY_F23, WKEY_F24,
+
+	WKEY_NUMLOCK = 0x90, WKEY_SCROLL = 0x91,
+
+	WKEY_LSHIFT = 0xA0, WKEY_RSHIFT = 0xA1, WKEY_LCONTROL = 0xA2,
+	WKEY_RCONTROL = 0xA3, WKEY_LMENU = 0xA4, WKEY_RMENU = 0xA5,
+
+	WKEY_OEM_1 = 0xBA, WKEY_OEM_PLUS = 0xBB, WKEY_OEM_COMMA = 0xBC,
+	WKEY_OEM_MINUS = 0xBD, WKEY_OEM_PERIOD = 0xBE, WKEY_OEM_2 = 0xBF,
+	WKEY_OEM_3 = 0xC0, WKEY_OEM_4 = 0xDB, WKEY_OEM_5 = 0xDC,
+	WKEY_OEM_6 = 0xDD, WKEY_OEM_7 = 0xDE
+};

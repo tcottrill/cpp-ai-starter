@@ -1,0 +1,8 @@
+{
+  "program": "AAE",
+  "root": "../..",
+  "scan": ["aae/aae", "aae/system"],
+  "skip_dirs": ["3rdparty"],
+  "out_dir": "aae/system/graphics",
+  "extra_names": "tools/glgen/extra_names.txt"
+}

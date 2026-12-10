@@ -1,0 +1,33 @@
+# Build output (scratch; every test script rebuilds it)
+*.obj
+*.o
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.a
+build/
+out/
+dist/
+
+# Dated local backups of this folder
+*.zip
+
+# Private notes for the maintainer's machine (other programs, local paths)
+CLAUDE.local.md
+.claude/
+
+# Klaus Dormann's 6502 functional test image is GPL-3.0 and is not shipped here.
+# ref6502/README.md says where to get it.
+ref6502/6502_functional_test.bin
+
+# Editor and OS files
+.vs/
+.vscode/
+*.user
+Thumbs.db
+.DS_Store
+
+# Logs written by the examples and tests
+*.log

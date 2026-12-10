@@ -1,0 +1,5 @@
+Khronos OpenGL Registry (Apache-2.0, SPDX-License-Identifier: Apache-2.0)
+Source:  https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/main/xml/gl.xml
+         https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/main/xml/wgl.xml
+Commit:  1cdd228e34966dd6b95bd203e9f84faba0f371a1 (dated 2026-08-28)
+Fetched: 2026-12-06

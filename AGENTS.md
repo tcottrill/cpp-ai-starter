@@ -1,0 +1,555 @@
+# C++ starter modules: instructions for AI agents
+
+This repository holds reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, audio, input, logging, config files, image loaders, zip, a 6502 core. Each module is small, has no outside dependencies beyond what its section names, and comes with tests. Read the table below before you write any window layer, 6502 core, ini reader, logger, image loader, zip code or input code. If a module here does the job, use it. Do not write a new one.
+
+## Using a module in another project
+
+1. Find the module in the table below and read its section here, then its own `README.md`.
+2. Copy the files the section lists into the project (this is "vendoring"). Most modules are two files. Copy the modules it depends on too.
+3. Keep the copied files unchanged. Put a one-line comment or note in the project saying which module and which commit of this repository they came from.
+4. Copy the licence notice: `LICENSE` for the module itself, and the entries of `THIRD_PARTY.md` that apply to the files you took.
+5. Build and run the module's tests once in the new place if the project's compiler or flags differ from the ones the test scripts use.
+
+## Licence
+
+Everything is MIT (`LICENSE`) unless a file or `THIRD_PARTY.md` says otherwise. The exceptions that matter when you choose modules:
+
+- `rawinput.h`, `rawinput.cpp` and `sys_input.h` in `rawinput` still carry GPL-3.0-or-later in their headers. Check the file headers before using them in a project that is not GPL.
+- `inifile` and `utf8conv` are public domain (The Unlicense).
+- The bundled decoders, the SDL gamepad tables, the Khronos registry and the Wayland protocol files keep their authors' terms. `THIRD_PARTY.md` lists them.
+
+## The vendoring rule
+
+- The copy in this repository is the master. A program vendors a copy and keeps it byte-identical to the master.
+- To change a module: change the master here first, run that module's tests, then copy the result to every program that vendors it.
+- Never edit a vendored copy alone. A fix made only in a program is lost at the next sync.
+- If the file you were asked to fix is a vendored copy, make the fix here and copy it back.
+
+Build output (`build`, `out`, `dist`, `*.obj`, `*.exe`) inside the modules is scratch and is not committed. Ignore it.
+
+Paths in this file use Windows backslashes (`audio\README.md`); on Linux read them with forward slashes.
+
+## Before you write new code, check here
+
+| Module | What it gives you | Platforms | Use it when ... |
+|---|---|---|---|
+| `audio` | Mixer (samples, streams, groups), software voice mixer, XAudio2 and WASAPI backends, ALSA/PipeWire backend, WAV capture, optional OGG and MP3 decode | Windows, Linux | the program plays sound, needs a mixer, or records its audio to WAV |
+| `glgen` | Python generator for a minimal OpenGL/WGL loader (`aae_gl.*`, `aae_wgl.*`) | Windows, Linux | a program calls OpenGL functions and needs a loader |
+| `inifile` | Global-file ini reader/writer: `get_config_*`, `set_config_*`, batching, atomic save | Windows, Linux | a program reads or writes a `key=value` config file |
+| `input` | Gamepad/joystick layer (XInput, DirectInput, WinMM, evdev), Linux keyboard/mouse over evdev, action mapper and rebinding-menu model | Windows, Linux | the program reads pads or joysticks, or needs named actions and a rebind screen |
+| `jpeg_loader` | JPEG decoder (decode only) | Windows, Linux | a program loads `.jpg` files or memory images |
+| `layered_settings` | Ini store with "first section in a chain wins" lookup, keeps unknown keys | any (plain C++17) | settings come in layers (game, then device) and unknown keys must survive a save |
+| `monitor_select` | Stable multi-monitor selection (`monsel`) | Windows | a Win32 program opens or restores a window on a chosen monitor |
+| `native_window` | Wayland window/input library with EGL binding (CMake) | Linux | a program needs its own Wayland window layer (normally reached through `window`) |
+| `png_loader` | PNG decoder and encoder | Windows, Linux | a program loads or writes `.png` |
+| `rawinput` | Windows Raw Input for keyboards and mice, `key[]`, `mouse_b`, callbacks, per-device state; also the neutral `sys_input.h` | Windows (`sys_input.h` also Linux) | a Windows program needs keyboard/mouse state, several mice, or key codes |
+| `ref6502` | NMOS 6502 interpreter, callback memory, Klaus test runner | any (plain C11) | any task needs a 6502 CPU. Never write a new 6502 core |
+| `stick_shape` | Joystick math: normalize, dead zone, saturation, calibration, curves, 4-way gate | any (plain C++17) | a program turns raw axis values into game values |
+| `sys_log` | Asynchronous logger: `LOG_INFO(...)` and friends | Windows, Linux | a program logs to a file and console |
+| `utf8conv` | UTF-8 / UTF-16 / UTF-32 / wide string conversion, one header | Windows, Linux | the program converts between `std::string` UTF-8 and `wchar_t` or other widths |
+| `webp_loader` | WebP decoder (stills, lossy and lossless, decode only) | Windows, Linux | a program loads `.webp` |
+| `window` | Game-independent window layer: Win32, X11 and Wayland backends behind `sys_window.h`, key codes, args, GL/Vulkan surface | Windows, Linux | a program needs a window. Never write a new WinMain, window procedure, X11 or Wayland window code |
+| `zip_reader` | Zip reader and writer, raw DEFLATE, CRC-32 | Windows, Linux | a program reads or writes `.zip`, or needs DEFLATE or CRC-32 |
+
+Hard rules from the developer:
+
+- Never write a new 6502 core. Use `ref6502`.
+- Never pick a monitor by `EnumDisplayMonitors`, DXGI or SDL index. The order changes when the driver re-enumerates. Use `monsel`.
+- Never write a new WinMain, window procedure, or X11 or Wayland window code in a program. Use `window`, and change the master first.
+
+Include paths, link libraries and the files to compile are in each module's section below. Most modules are two files (`x.h` and `x.cpp`) with nothing else needed.
+
+---
+
+## audio
+
+**What it is.** The audio system of AAE (the author's arcade emulator) copied out whole: the mixer (`mixer.h/.cpp`), a software voice mixer, backends, WAV writing. Source: `audio\README.md`. License MIT; the two optional decoders carry their own terms (public domain/MIT for `stb_vorbis`, CC0 for `minimp3`).
+
+**Use it for.** Sound effects and short music, a master/group volume model, speaker-config and output options, capturing the output to WAV.
+
+**Entry points.** `mixer.h` (`mixer_init(rate, fps)`, `mixer_update()`, `mixer_end()`, `load_sample_from_buffer`, `sample_start/stop`, `sample_set_volume/pan/freq`, `mixer_set_master_volume`, `mixer_wavwrite_start/stop`), `audio_backend.h` (`IAudioBackend`, `audio_backend_select(name)`), `voice_mixer.h`, `wav_writer.h`.
+
+**How to integrate.**
+
+- Portable files: `mixer.cpp`, `voice_mixer.cpp`, `wav_writer.cpp`. Backend headers are listed in the README.
+- Windows: add `xaudio2_backend.cpp`, `wasapi_backend.cpp`, `voice_mixer.cpp` and `audio_3d.cpp`. `xaudio2_backend.cpp` needs `voice_mixer.cpp` and `wasapi_backend.cpp`. Call `audio_backend_select("wasapi")` or `("xaudio2")` before `mixer_init`; XAudio2 is the default. WASAPI has only been run on Windows 11.
+- Linux: `linux\alsa_backend.cpp` (ALSA and PipeWire) and `linux\audio_3d_null.cpp` in place of `audio_3d.cpp`.
+- It needs `sys_log.h` from the `sys_log` module and nothing else.
+- OGG and MP3 are optional and switch on by `__has_include`. For OGG vendor `stb_vorbis.h` and add `stb_vorbis.c`. For MP3 vendor `minimp3.h` and `minimp3_ex.h`. Define `AUDIO_NO_OGG` or `AUDIO_NO_MP3` for `mixer.cpp` to leave one out. Without the decoder files you get WAV only. Formats are detected from the data, not the file name; the whole file is decoded to 16-bit PCM in memory, so use it for short sounds, not streaming music.
+
+**Tests.** `tests\build_*.bat` build and run small unit tests (`microtest.h`). `build_voice_mixer.bat` and `build_mixer_decode.bat` run from this folder as they are; the decode test takes two files (`build_mixer_decode.bat <file.ogg> <file.mp3>`) and no test audio is kept here. The other scripts were written for AAE's tree (`..\util\sys_log.cpp`) and need their paths adjusted before they run here. No Linux test command is documented in the README.
+
+**Rules and traps.**
+
+- The layout is AAE's own (Windows files in the root, Linux files in `linux\`) and is kept so the copy stays byte-identical to AAE's.
+- A program taking this version must add `wasapi_backend.cpp` and `voice_mixer.cpp` to its Windows build.
+
+---
+
+## glgen
+
+**What it is.** `glgen.py` reads the Khronos registry (`registry\gl.xml`, `registry\wgl.xml`) and writes a small loader containing only the GL/WGL names one program uses: `aae_gl.h/.c` and, on Windows, `aae_wgl.h/.c`. Python 3.8+, standard library only, no network. Source: `glgen\README.md`.
+
+**Use it for.** Giving a program an OpenGL loader without a generic loader library.
+
+**Entry points.** Command line: `python glgen.py [--config PATH] [--registry DIR] [--out-dir DIR] [--list] [--check]`. In the generated code: `aaegl_load(getproc)`, `aaegl_load_default()`, `aaewgl_load(hdc)`, `AAEGL_AT_LEAST(maj, min)`, `aaegl_has_extension("GL_...")`.
+
+**How to integrate.**
+
+1. Write a `glgen.json` with `program`, `scan`, `skip_dirs`, `out_dir` (required) and optionally `extra_names` and `root`. `glgen\examples\aae\glgen.json` and `extra_names.txt` are the worked example. The extra-names file must list the names the loaders themselves need (`glGetString`, `glGetIntegerv`, `glGetStringi`, `glGetError`, `GL_VERSION`, `GL_EXTENSIONS`, `GL_NUM_EXTENSIONS`, `GL_NO_ERROR`, `wglGetExtensionsStringARB`, `wglGetExtensionsStringEXT`) or generation fails.
+2. Run the shared script with `--config`, or vendor `glgen.py` and `registry\` into the program's `tools\glgen\` and run it with no arguments.
+3. Include `aae_gl.h` before any other GL header (it errors otherwise). With a context current call `aaegl_load(...)`, then on Windows `aaewgl_load(hdc)`. Missing pointers stay NULL.
+4. Re-run it whenever the program starts using a new `gl*`, `GL_*`, `wgl*` or `WGL_*` name, and commit the regenerated files.
+
+**Tests.** `tests\check_aae.bat <AAE repo path>` runs the shared script against the AAE repo into a temp folder and compares the four files byte for byte with the committed ones (PASS/FAIL per file). It writes nothing into the repo. `--check` does the same for any program.
+
+**Rules and traps.**
+
+- File names and symbol prefixes (`aae_gl.*`, `aaegl_`, `AAEGL_`) are the same for every program on purpose. Do not rename them.
+- A vendored `glgen.py` must stay at the path `tools/glgen/glgen.py`; that path is baked into the generated banner so output stays byte-identical.
+- Linux: link `-ldl` on glibc older than 2.34, plus libGL for GL 1.0/1.1 calls.
+- The registry is Apache-2.0. Updating it is described in the README; review every program's diff afterwards.
+
+---
+
+## inifile
+
+**What it is.** A small ini library for C++17: `iniFile.h` and `iniFile.cpp`, standard library only (plus `<windows.h>` for the atomic replace on Windows). Replaces the per-project copies of `iniFile.cpp`. Source: `inifile\README.md`.
+
+**Use it for.** Reading and writing a program's config file. One global current file, set with `SetIniFile`.
+
+**Entry points.** `SetIniFile`, `ReloadIniFile`, `has_config_section`, `get_config_int/float/bool/string`, `set_config_int/float/bool/string`, `ini_begin_batch` / `ini_end_batch` (and RAII `IniBatch`), `ini_set_log_callback`, `ini_set_case_insensitive`.
+
+**How to integrate.** Add `iniFile.cpp`. Set a log callback that forwards to `sys_log` if the program uses it (the README shows `ini_set_log_callback(MyLog)` with `LOG_ERROR`). Call `ini_set_case_insensitive(true)` once at start-up, before `SetIniFile`, if wanted.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC). Linux: `g++ -std=c++17 -Wall -Wextra -I. tests/inifile_tests.cpp iniFile.cpp -o /tmp/t && /tmp/t`.
+
+**Rules and traps.**
+
+- Not thread-safe. Paths are UTF-8.
+- Names are case-sensitive by default. Comments are full-line only (`;` or `#`); there are no inline comments, so values may contain `;`, `#` and `=`.
+- `get_config_string(const char*, ...)` returns a `new[]` buffer: the caller `delete[]`s it. Use the `std::string` overload instead.
+- Without a batch every successful set writes the file. Wrap many sets in `IniBatch`.
+- Setters return `bool` and reject bad keys or values (logged).
+- Other ini code here: `layered_settings` (different job, no globals). `inifile\MERGE_REVIEW.md` is the review of merging the per-project copies.
+
+---
+
+## input
+
+**What it is.** Gamepad and joystick layer (Windows: XInput, DirectInput, WinMM; Linux: raw evdev) with one Allegro-4-style data model (`joy[]`, `num_joysticks`, `joy_x`, `joy_b1`) and stable device ids. Also a Linux keyboard/mouse backend over evdev, and an action mapper with a rebinding-menu model. No SDL anywhere. MIT. Sources: `input\README.md`, `input\MAPPER.md`.
+
+**Use it for.** Pads and joysticks; named actions with per-player bindings, contexts, conflict detection and a renderer-free rebinding screen.
+
+**Entry points.**
+
+- `joystick.h` (usage guide at the top): `install_joystick()`, `poll_joystick()`, `remove_joystick()`, `joystick_check_combo`, `joystick_set_log_callback`, `joystick_set_window(hwnd)`, `joystick_set_ignore_list` and the other `joystick_set_*` hooks.
+- `linux\evdev_input.h`: `EvdevInput_Initialize()`, `EvdevInput_Poll()`, `evdev_set_mouse_pos_callback`, keyboard LED calls.
+- Mapper: `input_mapper.h` (`InputMapper`, `InputActionSpec`), `input_names.h`, `input_backend.h` (`InputSnapshot`, `InputBackend`), `input_mapper_ini.h` (`InputMapperLoadIni/SaveIni`), `input_settings_menu.h` (`InputSettingsMenu`).
+
+**How to integrate.**
+
+- Always compile `joy_log.cpp`, `joy_shape_pass.cpp`, `device_class.cpp`, `pad_db.cpp`, `pad_map.cpp`, and `stick_shape.cpp` (from `shared\stick_shape`, by include path).
+- Windows: add `Joystick.cpp`. Libraries come in by `#pragma comment` (`dinput8`, `dxguid`, `hid`, `winmm`, `xinput`); link `user32`.
+- Linux: add `linux\evdev_joystick.cpp` and `linux\evdev_device.cpp`. For keyboard and mouse also `linux\evdev_input.cpp` and `linux\evdev_keymap.cpp`, with `shared\rawinput` on the include path (for `sys_input.h`).
+- Call the optional `joystick_set_*` hooks before `install_joystick()`. It returns 0 even with no pad attached.
+- Mapper: link `input_mapper.cpp` and `input_names.cpp`, plus as wanted `input_settings_menu.cpp`, `input_mapper_ini.cpp` (needs `inifile`) and `input_backend_native.cpp` (needs `rawinput.cpp` and `Joystick.cpp`; the only file that includes `sys_input.h` and `joystick.h`).
+- Copy the folder unchanged, root files plus `linux\`.
+
+**Tests.** Windows: `tests\build_and_run.bat` (MSVC, optional `c++20`) builds and runs `test_device_class`, `test_joy_shape_pass`, `pad_map_tests`, `test_joy_log` and the headless `joystick_smoke`. The mapper tests are `tests\build_mapper_tests.bat` (`mapper_tests.cpp`). Linux:
+
+```
+wsl -e sh /mnt/c/path/to/this/repo/input/tests/build_and_run_linux.sh
+```
+
+In Git Bash set `MSYS_NO_PATHCONV=1` first or the path is rewritten. The script syntax-checks the Linux sources and runs the unit tests, `joystick_smoke` and `linux_input_smoke`. The smoke programs exit 0 with no devices.
+
+**Rules and traps.**
+
+- Needs `stick_shape` (and, for Linux keyboard/mouse, `rawinput\sys_input.h`) by include path. They are not copied into this folder.
+- The Linux LED service saves and restores keyboard LEDs; do not call it from a test.
+- Nothing grabs a device (no `EVIOCGRAB`).
+- Windows keyboards and mice are not here: use `rawinput`. On Linux the `window` module already delivers keyboard, text and mouse events, so a game needs evdev only for gamepads (see `window`).
+- The host owns per-device settings storage and the player-assignment UI. The library only reports ids.
+- Some log lines still say "aae.ini [input] ...". That is known.
+- The mapper's key table restates the `AAEKEY_*` (Windows VK) values and is `static_assert`ed against `sys_input.h` in `input_backend_native.cpp`. If `sys_input.h` changes, the build tells you.
+
+---
+
+## jpeg_loader
+
+**What it is.** JPEG decoder, decode only, `jpeg_loader.h` + `jpeg_loader.cpp`, standard library only, MIT. Baseline, extended sequential and progressive Huffman, 8-bit, 1/3/4 components (CMYK handled). Truncated data still returns an image. Source: `jpeg_loader\README.md`.
+
+**Use it for.** Loading JPEG files or memory images to 8-bit pixels.
+
+**Entry points.** Namespace `jpeg_loader`: `load` (char* or `std::filesystem::path`), `load_from_file`, `load_from_memory`, `info*` (size without decoding), `image_free`, `failure_reason`, `set_flip_vertically_on_load`. `desired_channels` 1 to 4 converts.
+
+**How to integrate.** Add the two files. Nothing else.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC) against `tests\data`. Linux: `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/jpeg_loader_tests.cpp jpeg_loader.cpp -o /tmp/t && /tmp/t tests/data`.
+
+**Rules and traps.** No encoder, no arithmetic coding, EXIF orientation not applied. Use the `std::filesystem::path` overload for Unicode names (the `const char*` overload uses the ANSI code page on Windows). Free results with `image_free`. `set_flip_vertically_on_load` is process-wide; the error state is thread-local. Limits: 32768 pixels per axis, 256 MiB output.
+
+---
+
+## layered_settings
+
+**What it is.** Portable ini store for layered settings, `layered_settings.h` + `.cpp`, plain C++17, namespace `layset`, no globals. Source: `layered_settings\README.md`.
+
+**Use it for.** Asking for a key across a chain of sections where the first section that has it wins (game section, then device section), and saving without losing keys it does not understand. AAE uses it for `input_devices.ini`.
+
+**Entry points.** `layset::Store`: `Load`, `Save`, `Set`, `GetInt/GetFloat/GetString`, `Resolve(key, {sections...}, &out)`, `Keys`, `Has`, `HasSection`, `Erase`, `EraseSection`, `Sections`, `MalformedLines`.
+
+**How to integrate.** Add the two files. Use it from one thread.
+
+**Tests.** `tests\build.bat` builds, runs and deletes its output. The test source is AAE's with one changed include (`microtest.h` kept in `tests\`).
+
+**Rules and traps.** Unknown sections and keys survive a save. `[name]` runs to the LAST `]` on the line. `Load` of a missing file succeeds with an empty store. `Save` is atomic. Check a vendored copy with `fc /b`. This is not `inifile`: that one has a single global file and different parsing rules (case handling, section order). Do not mix the two on one file without reading both READMEs.
+
+---
+
+## monitor_select
+
+**What it is.** Stable multi-monitor selection for Win32 C++ (`monitor_select.h` + `.cpp`, C++17, links `user32.lib`, Windows 7 and up). Namespace `monsel`. Source: `monitor_select\README.md`.
+
+**Use it for.** Choosing which monitor a window opens on, validating a restored window rect, centering in a work area, reacting to display changes.
+
+**Entry points.** `monsel::Enumerate()`, `Primary()`, `FromWindow(HWND)`, `Select(number, deviceId, &reason)`, `IsRectVisible(RECT)`, `CenterInWorkArea(w, h, MonitorDesc)`, `DescribeAll()`.
+
+**Numbering.** `1` is the OS primary monitor. `2..N` are the others sorted by left edge, then top. `deviceId` is the monitor device path from `DisplayConfigGetDeviceInfo`; `Select` tries the id, then the number, then falls back to the primary, and never fails. `\\.\DISPLAYn` is never an id.
+
+**How to integrate.**
+
+1. ini keys: `starting_monitor` (int, default 1) and `starting_monitor_id` (string, default empty).
+2. At start-up call `monsel::Select(startingMonitor, startingMonitorId, &reason)` and log the reason plus `DescribeAll()`.
+3. Validate any restored window rect with `IsRectVisible`; if not visible use `CenterInWorkArea` on the selected monitor.
+4. On `WM_DISPLAYCHANGE`: borderless fullscreen refits to `FromWindow(hwnd).monitorRect`; a windowed window that is no longer visible moves with `CenterInWorkArea` on `Primary()`.
+5. Vendor `monitor_select.h` and `.cpp` with a one-line "Vendored copy" comment at the top.
+
+**Tests.** `test\build.bat` builds `test\monsel_list.exe [number] [deviceId]`, which prints every monitor and the `Select` result. It is a manual check, not a pass/fail suite.
+
+**Rules and traps.**
+
+- Never pick a monitor by `EnumDisplayMonitors`, DXGI or SDL index. When you touch any program's window code and see that pattern, switch it to `monsel`.
+- The module does no logging; callers log what it returns. All strings are UTF-8.
+- `window` uses `monitor_select` on Windows. A program using `window` gets this behaviour through `WindowConfig` and the `-monitor` / `-monitorid` flags (see `window`).
+
+---
+
+## native_window
+
+**What it is.** A standalone C++17 Wayland window and input library: `native_window::core` (Wayland client 1.22+, wayland-cursor, xkbcommon) and a separate `native_window::egl` target for EGL binding. Namespace `nw`. Sources: `native_window\README.md`, `INTEGRATION.md`, `MASTER.md`.
+
+**Use it for.** A native Wayland window with input, cursor, clipboard, text input, fractional scaling and client-side decorations. In practice it is reached through the `window` module's Wayland backend. Use it directly only when a program has its own window layer (AAE, the mp4 player, UltraHLE adapters are named in the docs).
+
+**Entry points.** `include\native_window\window.h` and `egl.h`: `nw::Context`, `nw::Window`, `nw::EglBinding`.
+
+**How to integrate.** CMake: `add_subdirectory` the folder and link `native_window::core`. For OpenGL include `egl.cmake` and link `native_window::egl`; the EGL binding and its test are off by default (`-DNATIVE_WINDOW_BUILD_EGL=ON`, needs EGL and wayland-egl dev packages). Ownership order: create a `Context`, then windows, then one `EglBinding` per GL window; destroy in the reverse order (binding, window, context). All methods and destruction belong to one owner thread. Window sizes and input positions are logical; renderers use `state().framebufferSize`; do not multiply the scale twice.
+
+**Tests.**
+
+```
+cmake -S shared/native_window -B build/native-window -DBUILD_TESTING=ON
+cmake --build build/native-window
+ctest --test-dir build/native-window --output-on-failure
+```
+
+The tests are headless and cover scale rounding, URI/UTF-8 validation, event ordering, disconnects, transfer limits and decoration rasterization. The README says plainly that they are not evidence of compositor UI acceptance: compositor behaviour, mixed DPI, capture and presentation need hand testing on KDE, GNOME and SteamOS.
+
+**Rules and traps.**
+
+- No cross-thread command API, no Vulkan binding, no pointer warping, no desktop placement.
+- Physical keys are evdev codes (no XKB +8 offset); symbols are XKB keysyms; text is UTF-8. Focus-enter keys marked `synchronized` seed held state and must not fire shortcuts.
+- Keep raw evdev/gamepad handling separate; pick one keyboard/mouse source per logical input path so events do not double-fire.
+- `window` depends on this module for its Wayland backend, and its `CMakeLists.txt` adds `..\native_window`; if the folder is missing the Wayland backend is turned off.
+
+---
+
+## png_loader
+
+**What it is.** PNG decoder and encoder, `png_loader.h` + `.cpp`, MIT. Decodes gray, RGB, palette, gray+alpha, RGBA (up to 16 bit, reduced to 8), `tRNS`, Adam7. Encodes 8-bit gray, gray+alpha, RGB, RGBA. Source: `png_loader\README.md`.
+
+**Use it for.** Loading and saving PNG files (including saving an OpenGL framebuffer with `bottom_up`).
+
+**Entry points.** Namespace `png_loader`: `load`, `load_from_file`, `load_from_memory`, `write_png`, `write_png_to_memory`, `image_free`, `failure_reason`, `set_flip_vertically_on_load`.
+
+**How to integrate.** Add `png_loader.cpp` AND `zip_reader.cpp` from `shared\zip_reader`, with that folder on the include path. `zip_reader` is a required dependency (DEFLATE and CRC-32).
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC; it compiles `..\..\zip_reader\zip_reader.cpp` too). Linux: `g++ -std=c++17 -Wall -Wextra -pthread -I. -I../zip_reader tests/png_loader_tests.cpp png_loader.cpp ../zip_reader/zip_reader.cpp -o /tmp/t && /tmp/t`.
+
+**Rules and traps.** No 16-bit, palette or interlaced writing; no color management (only `tRNS` is read); 32768 pixels per side and 256 MiB limits. The flip flag is process-wide and never affects writing. Vendor `zip_reader.*` byte-identical alongside.
+
+---
+
+## rawinput
+
+**What it is.** Windows Raw Input for keyboards and mice (C++17): Allegro-style `key[]` and `mouse_b`, GLFW-style callbacks, several mice and keyboards at once. `device_names.*` is MIT; `rawinput.h`, `rawinput.cpp` and `sys_input.h` still say GPL v3 or later in their headers (see `THIRD_PARTY.md`). Source: `rawinput\README.md`.
+
+**Use it for.** Keyboard and mouse state on Windows, per-device assignments (arcade encoders, several mice), device names. The platform-neutral `sys_input.h` (key codes `AAEKEY_*`, callback types, query functions) compiles on Linux, and `input\linux\evdev_input.cpp` implements it there.
+
+**Entry points.** `rawinput.h` (usage guide at the top): `RawInput_Initialize(hwnd)`, `RawInput_ProcessInput` (call it on `WM_INPUT`), `RawInput_SetPaused`, `RawInput_Shutdown`, `key[]`, `mouse_b`, `IsKeyDown`, `get_mouse_mickeys`, `SetKeyCallback`, `SetMouseButtonCallback`, `SetCursorPositionCallback`, per-device `RawInput_GetMouseCount/Name/Path`, `RawInput_FindMouseByPath`, the keyboard equivalents, `RawInput_SetSynchronous`, `RawInput_Inject`, `RawInput_SetUsbIdsPath`, `RawInput_SetLogCallback`.
+
+**How to integrate.** Keep byte-identical copies of `rawinput.h`, `rawinput.cpp`, `sys_input.h`, `device_names.h` and `device_names.cpp`. No project headers needed. Initialize after the window exists; route `WM_INPUT` to `RawInput_ProcessInput` and `WM_ACTIVATEAPP` to `RawInput_SetPaused`. With the `window` module do this from an `IWin32MessageHook`.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` builds and runs `test_device_names.exe` and `rawinput_tests.exe`. No devices needed: they feed hand-built records through `RawInput_Inject`.
+
+**Rules and traps.**
+
+- Default is a worker thread, so callbacks run on it. `RawInput_SetSynchronous(true)` before `RawInput_Initialize` gives no worker thread and lowest latency. The mode is fixed at initialization.
+- Save the device PATH in settings, not the index; Windows does not keep the order stable.
+- Callbacks must not call `RawInput_Initialize` or `RawInput_Shutdown`.
+- Up to 8 mice and 8 keyboards; no hot-unplug handling; no gamepads.
+- The legacy `KEY_*` names are defined unless `RAWINPUT_NO_LEGACY_KEY_NAMES` is set. `sys_input.h` itself has only `AAEKEY_*` because `KEY_*` collides with Linux headers.
+- The old `rawinput_win32.h`, `bset`, `bclr`, `toUpper` are gone.
+
+---
+
+## ref6502
+
+**What it is.** The reusable NMOS 6502 interpreter. Plain C11, no dependencies: `ref6502.h` and `ref6502.c`. All 151 documented opcodes, NMOS decimal-mode ADC/SBC, zero-page and pointer wraparound, JMP-indirect page bug, correct stack. No cycle counting. An undocumented opcode prints PC and opcode and calls `exit(2)`. Source: `ref6502\README.md`.
+
+**Use it for.** Any task that needs a 6502 CPU (running a ROM as a test oracle, a disassembly tool, a differential test). Never write a new 6502 core.
+
+**Entry points.**
+
+```c
+typedef struct cpu { uint16_t pc; uint8_t a, x, y, s, p;
+                     uint8_t (*read)(uint16_t addr);
+                     void (*write)(uint16_t addr, uint8_t value); } cpu;
+void cpu_reset(cpu *c);   /* PC from $FFFC */
+void cpu_step(cpu *c);    /* one instruction */
+void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
+```
+
+**How to integrate.** Copy `ref6502.h` and `ref6502.c` into the project, or add this folder to the include path. Memory, ROM and hardware all live in the caller's `read` and `write` callbacks; the core has no memory. Interrupt timing is the caller's job: decide when an NMI is due and call `cpu_nmi`. There is no IRQ call.
+
+**Tests.** `build_klaus.bat` builds and runs `klaus_test.c`, the runner for Klaus Dormann's functional test (`6502_functional_test.bin`; success parks at `$3469`). The test image is GPL-3.0 and is not in this repository; `ref6502\README.md` says where to download it. If you extend the core (cycle counts, IRQ, undocumented opcodes), extend it here and keep `klaus_test` passing.
+
+**Rules and traps.** If the core lacks something you need (cycle counts, an IRQ call, undocumented opcodes), extend this one and keep `klaus_test` passing. Do not start a second core.
+
+---
+
+## stick_shape
+
+**What it is.** Portable joystick shaping math, `stick_shape.h` + `.cpp`, plain C++17, includes only `<cmath>`, `<cstdint>`, `<algorithm>`. Namespace `stickshape`. No globals, no allocation. Source: `stick_shape\README.md`.
+
+**Use it for.** Raw axis integer to -1..1 (`Normalize`), dead zone and saturation (`ShapeStick` radial for gamepad sticks, `ShapeAxis` per axis for arcade sticks, triggers and sliders), digital direction flags, triggers as buttons, calibration (`Calibrate`, `CalLearner`), feel (`Feel`, curve, anti-dead-zone, `Smooth`), and a 4-way gate (`UpdateGate4`).
+
+**How to integrate.** Add the two files. The `input` module needs them by include path.
+
+**Tests.** `test\build.bat` builds and runs `test\test_stick_shape.exe`. The test source is AAE's with one changed include (`microtest.h` kept in `test\`).
+
+**Rules and traps.** Values are fractions 0..1 (programs store integer percents). Defaults: gamepads dead zone 10%, digital threshold 25%; arcade sticks and encoders dead zone 0%, threshold 50%. The digital threshold is applied to the RAW value before the dead zone. `Sanitize` fixes NaN and out-of-range parameters. Check a vendored copy with `fc /b`.
+
+---
+
+## sys_log
+
+**What it is.** Asynchronous logger, `sys_log.h` + `sys_log.cpp`, standard library only (plus `<windows.h>` on Windows). Callers format a line and queue it; one writer thread does all file and console I/O. Source: `sys_log\README.md`.
+
+**Use it for.** Program logging. `audio` requires it.
+
+**Entry points.** `Log::open(utf8Path)`, `Log::close()`, `Log::flush()`, `Log::setLevel`, `Log::setConsoleOutputEnabled`, `Log::setTimestampsEnabled`, `Log::setMaxQueuedMessages`, and the macros `LogOpen(f)`, `LogClose()`, `LOG_DEBUG`, `LOG_INFO`, `LOG_WARN`, `LOG_ERROR`. Line format: `LEVEL (file.cpp:123 function) - message`.
+
+**How to integrate.** Add the two files. Open the log early. For modules that take a log callback (`inifile`, `window`, `input`, `rawinput`), pass a function that calls the `LOG_*` macros.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC). Linux: `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/sys_log_tests.cpp sys_log.cpp -o /tmp/t && /tmp/t` (add `-fsanitize=thread -g` for races). A unit test that does not want the writer can link a stub `void Log::write(Level, const char*, const char*, int, const char*, ...) {}` instead of `sys_log.cpp`.
+
+**Rules and traps.**
+
+- The queue is flushed once per batch. After a hard crash or `abort()` the newest lines can be missing. Call `Log::flush()` before a deliberate abort, `_exit`, or in a crash handler.
+- Messages before `open()` wait in a queue of at most 4096. A running logger caps its backlog (default 65536) and drops with a notice rather than blocking.
+- Messages up to 64 KB are kept whole. `Log::write` preserves `errno` and `GetLastError()`.
+- Timestamps are off by default.
+- `Log::close` is registered with `atexit` on the first successful `open()`.
+
+---
+
+## utf8conv
+
+**What it is.** Single header `utf8conv.h` for UTF-8, UTF-16, UTF-32 and wide-string conversion. C++17, standard library only (no `<windows.h>`, no `<codecvt>`). Source: `utf8conv\README.md`.
+
+**Use it for.** Every UTF-8 to `wchar_t` conversion for Win32 calls (`CreateFileW`, `GetModuleFileNameW`) and path handling, in place of a third-party Windows-only header.
+
+**Entry points.** Namespace `utf8conv`: `IsValidUtf8`, `Utf8ToUtf16`, `Utf16ToUtf8`, `Utf8ToUtf32`, `Utf32ToUtf8`, `Utf8ToWide`, `WideToUtf8`. All take `string_view` types.
+
+**How to integrate.** Copy `utf8conv.h`. Nothing to compile.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC). Linux: `g++ -std=c++17 -Wall -Wextra -Wconversion -I. tests/utf8conv_tests.cpp -o /tmp/t && /tmp/t`.
+
+**Rules and traps.** Never pass a null `const char*`. Invalid input becomes U+FFFD per maximal invalid subpart; nothing throws. Embedded NULs are kept. `window` keeps a copy of `utf8conv.h` that follows this master.
+
+---
+
+## webp_loader
+
+**What it is.** WebP decoder, decode only, `webp_loader.h` + `.cpp`, standard library only, MIT. Lossy, lossless and lossy-with-alpha stills, simple and extended containers; bit-exact with libwebp's default decode (checked against Pillow). Source: `webp_loader\README.md`.
+
+**Use it for.** Loading `.webp` stills to 8-bit pixels.
+
+**Entry points.** Namespace `webp_loader`, the same shape as `jpeg_loader`: `load`, `load_from_file`, `load_from_memory`, `info*`, `image_free`, `failure_reason`, `set_flip_vertically_on_load`.
+
+**How to integrate.** Add the two files.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` against `tests\data` (13 files made with Pillow by `tests\make_test_data.py`). Linux: `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/webp_loader_tests.cpp webp_loader.cpp -o /tmp/t && /tmp/t tests/data`.
+
+**Rules and traps.** Animated WebP is rejected, not reduced to a first frame. No encoding, no color management. Damaged input fails whole (no partial image). 16383/16384 pixels per axis, 64 Mi pixels. Peak memory is a few times the output size.
+
+---
+
+## window
+
+**What it is.** A game window and platform entry layer with no game in it. Win32 (Windows 10 1703 or later, x64, C++17) and Linux, where an X11 backend and a native Wayland backend (over `native_window`) are chosen at run time. Sources: `window\README.md`, `window\linux\LESSONS.md`.
+
+**Use it for.** Every program that needs a window: creation, borderless fullscreen, Per-Monitor V2 DPI, monitor choice, key/pointer/text events, cursor hide/confine/custom image, keep-awake, OpenGL and Vulkan surfaces, HDR query. Never write a new WinMain, window procedure, X11 or Wayland window code in a program.
+
+**Entry points.**
+
+- `sys_window.h`: the contract. `ISystemWindow` (`GetSystemWindow()`, `Create(config, &events)`, `PumpEvents()`, `State()`, `Presentation()`, `RequestQuit(code)`, `SetCursorImage`, `SetMousePos`, `Destroy()`, `ExitCode()`), `IPresentSurface` (`SwapBuffers`, `GetDrawableSize`, `RequiredVkInstanceExtensions`, `CreateVkSurface`, `QueryDisplayHdr`), `IWindowEvents` (`OnResize`, `OnModalFrame`, `OnKeyDown/OnKeyUp`, `OnTextInput`, `OnPointer*`, `OnDpiChanged`), `WindowConfig`, `WindowState`, `Window_SetLogCallback`.
+- `window_keys.h`: `WKEY_*` (the Windows virtual-key values on every platform). Compare with `WKEY_*`, never `VK_*`.
+- `window_args.h`: `WindowArgs_Apply(config, argc, argv)` for `-fullscreen`, `-windowed`, `-width N`, `-height N`, `-nocenter`, `-aspectwindow`, `-aspect N:M`, `-monitor N`, `-monitorid ID`, `-clip`, `-noclip`, `-disableNC`.
+- `window_layout.h` (pure rect math), `display_refresh.h`.
+- Windows: `win32\win32_private.h` (`win_get_window()`, `IWin32MessageHook`), `win32\win32_args.h` (`Win32_BuildUtf8Args`), `Win32_SetActiveAppSettings(false, true, true)` for crash handlers.
+- Linux: `linux\linux_private.h` (see below).
+
+**How to integrate.** Copy the whole folder. Steps (README "Integrating into a program"):
+
+1. Add the files to the build. Windows: this folder on the include path, `monitor_select` vendored beside it; links `user32 gdi32 shell32 shcore dwmapi dxgi`. Linux: `add_subdirectory` the folder's `CMakeLists.txt` (target `shared_window`) and put `native_window\` beside it for the Wayland backend.
+2. Write a portable `AppMain(int argc, char** argv)`: fill a `WindowConfig`, call `WindowArgs_Apply`, `Window_SetLogCallback(...)`, `GetSystemWindow().Create(config, &events)`, start input, audio and the renderer, then `while (window.PumpEvents()) RunFrame();`. Shut down in reverse; `Destroy()` the window last; return `window.ExitCode()`.
+3. Implement `IWindowEvents`. At least `OnResize` and `OnModalFrame` (call the same `RunFrame` as the loop so the game does not freeze while the window is dragged; guard it against re-entry).
+4. One entry file per OS. Windows: `wWinMain` calls `Win32_BuildUtf8Args` then `AppMain`. Linux: plain `main` calls `AppMain`, which may call `LinuxWindow_ApplyArgs(argc, argv)` first. `tests\linux_example_main.cpp` is a complete 60-line example.
+5. Windows raw input, custom cursor or `WM_DEVICECHANGE`: install an `IWin32MessageHook`.
+6. Renderers. Vulkan: instance extensions from `Presentation()->RequiredVkInstanceExtensions`, surface from `CreateVkSurface`. OpenGL on Windows: create the context on `win_get_window()` and present with `Presentation()->SwapBuffers()`. OpenGL on Linux: `LinuxWindow_RequestGl({...})` BEFORE `Create` (without it the window has no GL visual), then `LinuxGl_CreateContext()`, `LinuxGl_GetProcAddress` for the loader, `LinuxGl_SetSwapInterval`.
+7. `examples\hello_window\` at the repository root is a complete worked example for Windows (window, log, sound, pads). `tests\linux_example_main.cpp` is the 60-line Linux one.
+
+**Linux API (`linux\linux_private.h`, no platform headers).** `LinuxWindow_SetBackendPreference(LinuxBackend::Auto|X11|Wayland)` before `Create`, `LinuxWindow_ApplyArgs` (`-x11`, `-wayland`, last wins), `LinuxWindow_ActiveBackend()`, `LinuxWindow_RequestGl(LinuxGlRequest)`, `LinuxGl_CreateContext/MakeCurrent/GetProcAddress/SetSwapInterval/DestroyContext`, `LinuxWindow_X11Display()`, `LinuxWindow_X11Window()`, `LinuxWindow_SetIcon`, `LinuxWindow_RefreshHz()`, `LinuxWindow_RequestClientSize`, `Linux_EmergencyRestore()` (crash handlers: opens a fresh X connection and undoes a blank cursor left on the root window, the one thing that outlives the process; best effort, not async-signal-safe). The environment variable `SHARED_WINDOW_BACKEND=x11|wayland` overrides the preference. Auto picks Wayland when `WAYLAND_DISPLAY` is set and the session is not gamescope.
+
+**Tests.**
+
+- Master, Windows: `tests\build_and_run.bat`. `tests\window_host.cpp` links only this module and `monitor_select`, so its build proves there is no other dependency. The `input` and `focus-loss-releases` scenarios send real input with `SendInput` and report SKIP if the desktop will not take it.
+- `tests\window_probe.py game <exe> <window class> [args]` runs the drag-loop check against a real program.
+- Linux, from Windows through WSL (Ubuntu), or `bash tests/build_and_run_linux.sh` on a Linux box:
+
+```
+wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/window && bash tests/build_and_run_linux.sh"
+```
+
+  It configures with CMake and Ninja, builds into `~/build/shared_window` (never beside the sources), and runs `ctest`: unit tests (backend choice, key table, UTF-8, monitor order, layout, args, header hygiene) and the `linux_window_host` scenarios once per backend. Cursor scenarios SKIP if another window takes focus; Vulkan and GL scenarios SKIP where the driver does not allow them.
+- Not automated, do by hand when the code changes: drag between monitors of different scaling, resize by each edge, unplug the monitor the window is on (Windows); the hand checklist in `linux\LESSONS.md` (SteamOS Game Mode and Desktop Mode, Ubuntu GNOME, two monitors with different scaling, cursor hidden from the first frame).
+- Linux build packages (Debian/Ubuntu): `build-essential cmake ninja-build pkg-config libx11-dev libgl-dev libegl-dev libwayland-dev wayland-protocols libwayland-bin libxkbcommon-dev libxfixes-dev libxtst-dev`. Without the Wayland packages CMake turns the Wayland backend off and builds X11 only.
+
+**Rules and traps.**
+
+- Sizes are the client area in PHYSICAL pixels. The module never multiplies by the DPI scale; `WindowState::dpiScale` is for your UI.
+- `WindowConfig` is what you ask for and is never written by the window; `WindowState` is what is true now.
+- The window calls your code only through `IWindowEvents` and, on Windows, `IWin32MessageHook`.
+- DPI awareness is `WindowConfig::dpiAware`. Do not also declare it in a manifest unless you never want it off.
+- Win32 never sends `OnPointerRelative`: use raw input through the message hook.
+- On Linux keyboard, text and mouse come from the window on both backends. Use evdev (the `input` module) for gamepads only.
+- On Wayland `OnResize` is the signal to rebuild a Vulkan swapchain (no out-of-date report). `SetMousePos` is a logged no-op. `lockAspect` is X11 only. `center` and the monitor number are ignored (the compositor places windows).
+- Ignored on Linux: `dpiAware`, `suppressAccessibilityPrompts`, `disableNC`, `disableRoundedCorners`, `iconResourceId`.
+- `nativeClassName` is the X11 `WM_CLASS` and the Wayland app id; it must match the `.desktop` file name.
+- Read `linux\LESSONS.md` before touching the Linux cursor, fullscreen, work-area or Wayland configure code. It says: do not simplify a fix because it looks redundant, each one answers a failure seen on a real machine. Read the first log lines (`Display backend: ...` and the environment line) before guessing at the environment.
+- Files in the same folder that come from other masters (`monitor_select.*`, `utf8conv.h`) follow their own master. `native_window\` follows its own master.
+- State on 2026-12-08: the Linux backends are built and pass their tests, but only under WSLg (XWayland and Weston). Nothing has been proven on SteamOS, Plasma or GNOME, and no test exercises Wayland input (keys, text, buttons, wheel, confinement, relative motion). Treat the Linux half as unproven on real desktops until the hand checklist in `linux\LESSONS.md` has been run.
+- `OnPointerRelative` needs `libXi` on X11 and the compositor's relative-pointer protocol on Wayland; the log says so when it is missing. On X11 the module calls `setlocale(LC_CTYPE, "")` once if the program left the locale at "C" (text input needs it).
+- `window\tests\fieldtest\`, if present, is a guided field-test program packaged as a flatpak for running the hand checklist on a real machine. Read its own README.
+
+---
+
+## zip_reader
+
+**What it is.** Zip reader and writer, `zip_reader.h` + `.cpp`, standard library only, MIT. Stored and Deflate, CRC-32 checked, Zip64 read. Also exports the raw DEFLATE decoder and encoder and CRC-32. Source: `zip_reader\README.md`.
+
+**Use it for.** Reading ROM or asset zips, writing or updating zips, DEFLATE and CRC-32 for other code (`png_loader` uses it).
+
+**Entry points.** `ZipArchive` (`open`, `openMemory`, `entries`, `find`, `findCrc`, `read`), `ZipWriter` (`open` with `Create` or `Append`, `add`, `close`), `zipAddFile`, `zipReadRom`, `zipReadRomFromMemory`, `zipInflate`, `zipDeflate`, `zipCrc32`, `zipCrc32Update`, `ZipError` and `zipErrorText`.
+
+**How to integrate.** Add the two files.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC). Linux: `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/zip_reader_tests.cpp zip_reader.cpp -o /tmp/t && /tmp/t`.
+
+**Rules and traps.** No encryption, no methods other than Stored and Deflate. Writing Zip64 is not supported (`TooLarge`). `ZipWriter` writes nothing until `close()`. One `ZipArchive` or `ZipWriter` is not thread-safe; the free functions are.
+
+---
+
+## Combinations
+
+Only combinations the modules' own docs support are listed.
+
+**Windows game or engine.**
+
+- `window` for the window and event loop, with `monitor_select` vendored beside it (the window module uses it for monitor choice).
+- `rawinput` for keyboards and mice via an `IWin32MessageHook` (`WM_INPUT`, `WM_DEVICECHANGE`); `input` for pads (`joystick_set_window(hwnd)` before `install_joystick()`); `stick_shape` compiled with `input`. For named actions add the `input` mapper with `input_backend_native.cpp`.
+- `audio` with `sys_log`; `inifile` for config, with `ini_set_log_callback` pointing at `sys_log`.
+- `utf8conv` for UTF-8 to wide conversion at Win32 call sites.
+- Renderer: Vulkan through `Presentation()->CreateVkSurface`, or OpenGL on `win_get_window()` with a loader generated by `glgen`.
+- Images: `png_loader` (+ `zip_reader`), `jpeg_loader`, `webp_loader`.
+
+**Linux game or engine.**
+
+- `window` through its `CMakeLists.txt`, with `native_window\` beside it for Wayland. A plain `main` calls `AppMain`.
+- Keyboard, text and mouse from `OnKey*`, `OnTextInput` and `OnPointer*`. Gamepads from `input` (`linux\evdev_joystick.cpp`, `linux\evdev_device.cpp`, plus `stick_shape`). Do not read keyboards and mice from evdev as well.
+- Audio from `audio` with `linux\alsa_backend.cpp` and `linux\audio_3d_null.cpp`; `sys_log`, `inifile` as on Windows.
+- OpenGL: `LinuxWindow_RequestGl` before `Create`, `LinuxGl_CreateContext` after, `LinuxGl_GetProcAddress` passed to `aaegl_load(getproc)` from a `glgen` loader (the glgen README says the loader works with X11/GLX and Wayland/EGL).
+
+**Emulator.**
+
+- CPU: `ref6502` for a plain 6502 (callback memory, you schedule NMIs), which has no cycle counting: extend it there if a program needs cycle timing.
+- ROM zips: `zip_reader` (`zipReadRom`, `ZipArchive`).
+- Output and input: `window`, `audio`, `input`/`rawinput` as above, `sys_log`, `inifile`. AAE is the program all of these were extracted from; its tree shows the working arrangement.
+
+**Wayland-only window (no `window` module).** `native_window::core` plus `native_window::egl`, as `native_window\INTEGRATION.md` describes for AAE and UltraHLE adapters. Prefer `window`.
+
+**Settings with layers.** `layered_settings` for device-over-game lookups (used for `input_devices.ini` in AAE) next to `inifile` for the main config file. Keep them on different files.
+
+---
+
+## Changing a module
+
+1. Change the master in this folder. Never start in a program's vendored copy.
+2. Run that module's tests (below). A fix without a test run is not done.
+3. If the module has other modules it depends on or that depend on it, run theirs too (for example `zip_reader` changes also need `png_loader` tests; `monitor_select` changes need the `window` host build; `sys_log` changes affect `audio`).
+4. Copy the changed files byte-for-byte to every program that vendors them. Check with `fc /b` (Windows) or `cmp`.
+5. Build and test each program that received the copy.
+6. Note the change where the module's README records known copies (`audio\README.md` "Known differences", `native_window\MASTER.md`, `zip_reader\README.md`).
+
+Where the tests run:
+
+| Module | Windows (MSVC) | Linux |
+|---|---|---|
+| `audio` | `tests\build_voice_mixer.bat`, `tests\build_mixer_decode.bat <ogg> <mp3>`; other scripts need path edits | none documented |
+| `glgen` | `tests\check_aae.bat <AAE repo>` | none documented |
+| `inifile` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -I. tests/inifile_tests.cpp iniFile.cpp -o /tmp/t && /tmp/t` |
+| `input` | `tests\build_and_run.bat`, `tests\build_mapper_tests.bat` | `wsl -e sh /mnt/c/path/to/this/repo/input/tests/build_and_run_linux.sh` (Git Bash: `MSYS_NO_PATHCONV=1`) |
+| `jpeg_loader` | `tests\build_and_run.bat` | `g++ ... tests/jpeg_loader_tests.cpp jpeg_loader.cpp ... && /tmp/t tests/data` |
+| `layered_settings` | `tests\build.bat` | none documented |
+| `monitor_select` | `test\build.bat` (manual list tool) | not applicable |
+| `native_window` | not applicable | in WSL: `cmake -S /mnt/c/path/to/this/repo/native_window -B ~/build/native_window -G Ninja -DBUILD_TESTING=ON -DNATIVE_WINDOW_BUILD_EGL=ON`, build, `ctest --test-dir ~/build/native_window` (build under `~`, never under `/mnt/c`) |
+| `png_loader` | `tests\build_and_run.bat` | `g++ ... -I../zip_reader tests/png_loader_tests.cpp png_loader.cpp ../zip_reader/zip_reader.cpp ...` |
+| `rawinput` | `tests\build_and_run.bat` | not applicable |
+| `ref6502` | `build_klaus.bat` | none documented |
+| `stick_shape` | `test\build.bat` | none documented |
+| `sys_log` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/sys_log_tests.cpp sys_log.cpp ...` |
+| `utf8conv` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -Wconversion -I. tests/utf8conv_tests.cpp ...` |
+| `webp_loader` | `tests\build_and_run.bat` | `g++ ... tests/webp_loader_tests.cpp webp_loader.cpp ... && /tmp/t tests/data` |
+| `window` | `tests\build_and_run.bat` | `wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/window && bash tests/build_and_run_linux.sh"` |
+| `zip_reader` | `tests\build_and_run.bat` | `g++ ... tests/zip_reader_tests.cpp zip_reader.cpp ...` |
+
+The full Linux g++ lines are in each module's section above. The `.bat` files take an optional `c++17` or `c++20` argument unless noted.
+
+---
+
+## Adding a module
+
+Every module in this repository follows the same shape, so that a person or an agent can find and use it from the table alone. A new module needs all of these:
+
+1. A folder at the repository root named after the module, lower case with underscores.
+2. A `README.md` in that folder: what it is, the entry points, how to integrate it (files to compile, include paths, link libraries), how to run the tests, and the rules and traps.
+3. Tests that run from a script in the folder (`tests\build_and_run.bat` for MSVC; a `g++` line or shell script for Linux when the module is portable).
+4. A licence line at the top of each source file (`// SPDX-License-Identifier: MIT` or the copyright line the other modules use). A file from another author keeps that author's notice and gets a row in `THIRD_PARTY.md`.
+5. A row in the table "Before you write new code, check here" in this file, a section for the module below it, and a row in the test table under "Changing a module".
+6. A line in `llms.txt` and a row in the module table of the root `README.md`.
+7. No absolute paths from the author's machine in the code, the README or the scripts.
+
+`python tools/check_index.py` checks items 2, 5 and 6 for every module folder and fails if one is missing. CI runs it on every push.

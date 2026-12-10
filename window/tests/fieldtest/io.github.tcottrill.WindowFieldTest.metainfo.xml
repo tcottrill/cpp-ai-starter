@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.tcottrill.WindowFieldTest</id>
+  <name>Window Field Test</name>
+  <summary>Guided field test of the Linux window module</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Walks a person through the cursor, keyboard, mouse, fullscreen, resize and close behavior of the shared window module on a real machine, and writes a log file that can be sent back for review.</p>
+  </description>
+  <launchable type="desktop-id">io.github.tcottrill.WindowFieldTest.desktop</launchable>
+  <provides>
+    <binary>window_fieldtest</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-08"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

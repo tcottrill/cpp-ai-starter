@@ -1,0 +1,4 @@
+# Store and check out every file byte for byte. Programs vendor these files and
+# compare them with the master, and the shell scripts must keep LF endings, so
+# git must never convert line endings here.
+* -text

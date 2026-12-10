@@ -1,0 +1,63 @@
+# C++ starter modules for AI-assisted projects
+
+Reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, audio mixer, gamepad and keyboard input, logging, config files, PNG/JPEG/WebP loaders, zip, and a 6502 CPU core. No SDL, no GLFW, no package manager. Most modules are two files with no dependencies outside the standard library and the operating system.
+
+The repository is written to be read by an AI coding agent. Point your agent at it and it can pick the right module, copy it into your project and wire it up, instead of spending time and tokens writing a window procedure or a PNG decoder again.
+
+## Use it with an AI agent
+
+Clone the repository next to your project, then tell your agent:
+
+```
+Read AGENTS.md in the starter-modules repository at <path or URL>.
+Use those modules for the window, input, audio, logging and file formats in this project.
+Copy the files each module's section lists into this project, keep them unchanged, and copy the licence notices.
+```
+
+- `AGENTS.md` is the full instruction file: a table of what each module is for, how to integrate each one, how to run its tests, which modules go together, and the rules.
+- `CLAUDE.md` imports `AGENTS.md`, so Claude Code reads the same file.
+- `llms.txt` is a short index with a link to every module's README.
+
+## Use it by hand
+
+Each module folder has a `README.md` with its API, the files to compile and the test command. `examples/hello_window` is a complete Windows program (window, log, sound, gamepads) with a one-file build script:
+
+```
+examples\hello_window\build.bat run
+```
+
+## Modules
+
+| Module | What it gives you | Platforms |
+|---|---|---|
+| [audio](audio/README.md) | Mixer (samples, streams, groups), XAudio2 and WASAPI backends, ALSA/PipeWire backend, WAV capture, optional OGG and MP3 decode | Windows, Linux |
+| [glgen](glgen/README.md) | Python generator for a minimal OpenGL/WGL loader that holds only the names your program uses | Windows, Linux |
+| [inifile](inifile/README.md) | Ini reader and writer with batching and atomic save | Windows, Linux |
+| [input](input/README.md) | Gamepads and joysticks (XInput, DirectInput, WinMM, evdev), Linux keyboard and mouse, an action mapper and a rebinding-menu model | Windows, Linux |
+| [jpeg_loader](jpeg_loader/README.md) | JPEG decoder (baseline and progressive) | Windows, Linux |
+| [layered_settings](layered_settings/README.md) | Ini store where the first section in a chain wins; unknown keys survive a save | any (C++17) |
+| [monitor_select](monitor_select/README.md) | Monitor selection that stays stable when the driver re-enumerates displays | Windows |
+| [native_window](native_window/README.md) | Wayland window and input library with an EGL binding | Linux |
+| [png_loader](png_loader/README.md) | PNG decoder and encoder | Windows, Linux |
+| [rawinput](rawinput/README.md) | Raw Input keyboards and mice, several devices at once, device names | Windows |
+| [ref6502](ref6502/README.md) | NMOS 6502 interpreter with callback memory, tested with Klaus Dormann's functional test | any (C11) |
+| [stick_shape](stick_shape/README.md) | Joystick math: dead zone, saturation, calibration, curves, 4-way gate | any (C++17) |
+| [sys_log](sys_log/README.md) | Asynchronous logger with `LOG_INFO` style macros | Windows, Linux |
+| [utf8conv](utf8conv/README.md) | UTF-8, UTF-16, UTF-32 and wide-string conversion in one header | Windows, Linux |
+| [webp_loader](webp_loader/README.md) | WebP decoder for stills, lossy and lossless | Windows, Linux |
+| [window](window/README.md) | Window layer with Win32, X11 and Wayland backends behind one header; OpenGL and Vulkan surfaces | Windows, Linux |
+| [zip_reader](zip_reader/README.md) | Zip reader and writer, raw DEFLATE, CRC-32 | Windows, Linux |
+
+## What has been tested, and what has not
+
+- Every module has tests that run from a script in its folder. The Windows scripts use MSVC. The portable modules also have a `g++` command in their README.
+- The Linux backends of `window` and `native_window` pass their tests under WSLg only. They have not yet been checked by hand on SteamOS, KDE Plasma or GNOME. `AGENTS.md` says this in the `window` section.
+- The WASAPI audio backend has only been run on Windows 11.
+
+## Licence
+
+MIT, see `LICENSE`. A few files come from other authors or carry other terms; `THIRD_PARTY.md` lists each one. In particular, three files in `rawinput` still say GPL-3.0-or-later in their headers.
+
+## Changing or adding a module
+
+`AGENTS.md` has the rules: change the module here, run its tests, then copy it to the programs that use it. The section "Adding a module" lists what a new module needs. `python tools/check_index.py` checks that every module is in the indexes.
