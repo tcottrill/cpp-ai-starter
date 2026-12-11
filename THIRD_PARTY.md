@@ -12,13 +12,15 @@ Everything in this repository is MIT (see `LICENSE`) except the files below. Eac
 | `input/sdl_gamepad_db_windows.h`, `input/sdl_gamepad_db_linux.h` | Gamepad mapping tables taken from SDL's `SDL_gamepad_db.h`. Altered source: only one platform's section is kept and the array is renamed | Sam Lantinga and the SDL contributors | zlib |
 | `glgen/registry/gl.xml`, `glgen/registry/wgl.xml` | Khronos OpenGL registry (commit in `glgen/registry/REGISTRY_VERSION.txt`) | The Khronos Group | Apache-2.0 |
 | `native_window/protocols/*.xml` | Wayland protocol descriptions, wayland-protocols 1.47 | The authors named in each file | MIT-style; the full text is in each file |
+| `vk_core/third_party/vk_mem_alloc.h` | Vulkan Memory Allocator (VMA), release 3.5.0 | Advanced Micro Devices, Inc. | MIT (text in `vk_core/third_party/VMA_LICENSE.txt`) |
+| `vk_core/third_party/vulkan/*.h`, `vk_core/third_party/vk_video/*.h` | Khronos Vulkan-Headers, `VK_HEADER_VERSION` 309 | The Khronos Group | Apache-2.0 (the SPDX line in each header). `vk_core/third_party/vulkan/LICENSE.txt` is the Vulkan-Headers repository's notice: its files fall under Apache-2.0 or MIT |
 
 ## Files that are public domain
 
 | Files | Terms |
 |---|---|
 | `inifile/iniFile.h`, `inifile/iniFile.cpp` | The Unlicense (text in `iniFile.cpp`) |
-| `utf8conv/utf8conv.h` | The Unlicense (text in the header) |
+| `utf8conv/utf8conv.h`, and its copy `vk_core/utf8conv.h` | The Unlicense (text in the header) |
 
 ## Files with an earlier author
 

@@ -1,6 +1,6 @@
 # C++ starter modules: instructions for AI agents
 
-This repository holds reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, audio, input, logging, config files, image loaders, zip, a 6502 core, a 68000 core. Each module is small, has no outside dependencies beyond what its section names, and comes with tests. Read the table below before you write any window layer, 6502 or 68000 core, ini reader, logger, image loader, zip code or input code. If a module here does the job, use it. Do not write a new one.
+This repository holds reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, a Vulkan 1.3 core, audio, input, logging, config files, image loaders, zip, a 6502 core, a 68000 core. Each module is small, has no outside dependencies beyond what its section names, and comes with tests. Read the table below before you write any window layer, Vulkan device or frame code, 6502 or 68000 core, ini reader, logger, image loader, zip code or input code. If a module here does the job, use it. Do not write a new one.
 
 ## Using a module in another project
 
@@ -48,6 +48,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | `stick_shape` | Joystick math: normalize, dead zone, saturation, calibration, curves, 4-way gate | any (plain C++17) | a program turns raw axis values into game values |
 | `sys_log` | Asynchronous logger: `LOG_INFO(...)` and friends | Windows, Linux | a program logs to a file and console |
 | `utf8conv` | UTF-8 / UTF-16 / UTF-32 / wide string conversion, one header | Windows, Linux | the program converts between `std::string` UTF-8 and `wchar_t` or other widths |
+| `vk_core` | Vulkan 1.3 device, swapchain and frame loop, VMA buffers, textures, uploads, deferred destroy, pipeline cache, per-frame helpers, HDR10 output; no SDK needed | Windows, Linux | a program renders with Vulkan. Never write new Vulkan device, swapchain or frame code |
 | `webp_loader` | WebP decoder (stills, lossy and lossless, decode only) | Windows, Linux | a program loads `.webp` |
 | `window` | Game-independent window layer: Win32, X11 and Wayland backends behind `sys_window.h`, key codes, args, GL/Vulkan surface | Windows, Linux | a program needs a window. Never write a new WinMain, window procedure, X11 or Wayland window code |
 | `zip_reader` | Zip reader and writer, raw DEFLATE, CRC-32 | Windows, Linux | a program reads or writes `.zip`, or needs DEFLATE or CRC-32 |
@@ -58,6 +59,7 @@ Hard rules from the developer:
 - Never write a new 68000 core. Use `m68000`.
 - Never pick a monitor by `EnumDisplayMonitors`, DXGI or SDL index. The order changes when the driver re-enumerates. Use `monsel`.
 - Never write a new WinMain, window procedure, or X11 or Wayland window code in a program. Use `window`, and change the master first.
+- Never write new Vulkan device, swapchain or frame code in a program. Use `vk_core`, and change the master first.
 
 Include paths, link libraries and the files to compile are in each module's section below. Most modules are two files (`x.h` and `x.cpp`) with nothing else needed.
 
@@ -403,7 +405,40 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 
 **Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC). Linux: `g++ -std=c++17 -Wall -Wextra -Wconversion -I. tests/utf8conv_tests.cpp -o /tmp/t && /tmp/t`.
 
-**Rules and traps.** Never pass a null `const char*`. Invalid input becomes U+FFFD per maximal invalid subpart; nothing throws. Embedded NULs are kept. `window` keeps a copy of `utf8conv.h` that follows this master.
+**Rules and traps.** Never pass a null `const char*`. Invalid input becomes U+FFFD per maximal invalid subpart; nothing throws. Embedded NULs are kept. `window` keeps a copy of `utf8conv.h` that follows this master. So does `vk_core`.
+
+---
+
+## vk_core
+
+**What it is.** The Vulkan 1.3 foundation under a renderer: instance and device, swapchain and its recreate, one frame loop (fences, semaphores, acquire, submit, present), a lazy screen pass with core-owned depth and MSAA images, VMA buffers, textures with mips, uploads and batches, deferred destroy, shader modules, a validated pipeline cache file, two per-frame helpers and HDR10 output. It draws nothing itself. Extracted from the Vulkan code of two programs, one of them AAE; `vk_core\LESSONS.md` says why each frame-code fix exists. MIT; VMA 3.5.0 is MIT, the Khronos headers Apache-2.0. Sources: `vk_core\README.md`, `vk_core\LESSONS.md`.
+
+**Use it for.** Any program that renders with Vulkan, windowed or headless. Never write new Vulkan device, swapchain or frame code in a program; extend this master.
+
+**Entry points.** All in `vk_core.h`, each with a comment that is the reference.
+
+- Lifetime: `VK_SetLogCallback`, `VK_Init(ctx, VkInitInfo)`, `VK_Shutdown`, `VK_CheckResult`, `VK_DeviceExtensionEnabled`. `VkInitInfo::optionalFeatures` and `optionalDeviceExtensions` / `optionalDeviceExtensionCount` ask for device features and extensions, each enabled only where the device has it (`ctx.features` and `VK_DeviceExtensionEnabled` say what was); other device functions come from `ctx.vkGetDeviceProcAddr_`.
+- Frame: `VK_BeginFrame` (returns `Ok`, `Skipped` or `DeviceLost`), `VK_BeginScreenPass` / `VK_EnsureScreenPass` / `VK_SuspendScreenPass` / `VK_ResumeScreenPass` / `VK_EndScreenPass`, `VK_SetScreenPassDefaults`, `VK_EndFrame`, `VK_RequestSwapchainRecreate`, `VK_RecreateSwapchain`, `VK_FrameTargetView`, `VK_ActivePipelineKey`, `VK_CmdImageBarrier`.
+- Resources: `VK_CreateBuffer` (`VkMemUse::GpuOnly/CpuToGpu/GpuToCpu`), `VK_DestroyBuffer`, `VK_CreateImage` / `VK_DestroyImage` (attachments without pixels: colour, depth/stencil, MSAA), `VK_DeferDestroy`, `VK_FlushDeferred`, `VK_BeginUpload/EndUpload`, `VK_BeginUploadBatch/EndUploadBatch`, `VK_CreateTexture`, `VK_UpdateTexture`, `VK_DestroyTexture`, `VK_FindDepthFormat`, `VK_CreateShaderModule(FromFile)`.
+- HDR: `VK_SetHdrRequest`, `VK_SetHdrLevels`, `VK_SetHdrSdrTone`, `VK_HdrNeedsSwapchainRecreate`, `VK_HdrSceneImage`. Helpers: `VkFrameArena`, `VkDescriptorRing` (`vk_frame_alloc.h`), `VK_ChoosePresentMode`, `VkFormatPipelines`.
+
+**How to integrate.**
+
+- Copy the whole folder, with `window` beside it (only `sys_window.h` is needed; `VkInitInfo::surface` takes `GetSystemWindow().Presentation()`, null for headless).
+- Windows: compile the 11 `vk_*.cpp` files, C++17, include paths `vk_core`, `vk_core\third_party`, `window`. No define is required (the module builds clean at `/W4` without `NOMINMAX` or `_CRT_SECURE_NO_WARNINGS`; the test script passes both for its tests). No link library. Linux: `add_subdirectory(vk_core)`, link `shared_vk_core` (adds `-ldl`).
+- No Vulkan SDK: the headers are vendored and the loader is opened at run time. `VK_NO_PROTOTYPES` is set, so call `ctx.vkXxx_`, never a global `vkXxx`.
+- Call `VK_RequestSwapchainRecreate` from `OnResize`. `VK_EndFrame` once for every `Ok`. The owner calls `VkFrameArena::BeginFrame` / `VkDescriptorRing::BeginFrame` after `VK_BeginFrame`; the core does not track them.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20] [novalidation]` (MSVC) and `bash tests/build_and_run_linux.sh` (CMake, Ninja, `~/build/vk_core`; every smoke scenario on X11 and on Wayland): a compile of the README's frame-loop example (`tests/readme_example.cpp`), CPU tests, a shader check (SKIP without `glslc`), headless GPU tests and a windowed smoke test with pixel readback, all again with the validation layer (SKIP, not PASS, where the layer is not installed). A GPU test SKIPs without a Vulkan 1.3 device. Smoke windows appear on the desktop; leave it alone during the run.
+
+**Rules and traps.**
+
+- Requires Vulkan 1.3 with `synchronization2` and `dynamicRendering`. One owner thread per context; several contexts per process work. Never copy or move a live `VkContext`. Include `vk_core.h` before any other Vulkan header.
+- Frame pacing follows the mode actually chosen, `ctx.presentMode` (read it after `VK_Init` and after every recreate): FIFO paces the loop, so run no frame limiter on top of it; MAILBOX or IMMEDIATE never block, so run one. `Strict` (default) with vsync is FIFO; `LowLatency` picks MAILBOX where offered and otherwise falls back (to FIFO with vsync); without vsync `Strict` usually picks IMMEDIATE.
+- Build pipelines for `VK_ActivePipelineKey(ctx)`, never for the swapchain format (HDR and MSAA change the frame target). `ctx.sdrFormat` never changes.
+- Device loss latches `ctx.deviceLost`; recovery is the program's: destroy its objects, `VK_Shutdown`, `VK_Init`, create them again.
+- `VK_ReadbackFrameRGBA8`, `VK_DebugInject`, `VK_CORE_TEST_FAIL` and `VK_DebugLiveAllocationCount` are test support; `VK_CORE_DEVICE` chooses a GPU.
+- State on 2026-12-10: tested on Windows 11 with one NVIDIA GPU and on Linux only with lavapipe under WSLg (X11 and Wayland), with and without validation. Not yet run: a real HDR10 display, a real device loss, monitor unplug, two monitors, a real Linux GPU driver, SteamOS, AMD or Intel. The README lists the hand checks.
 
 ---
 
@@ -445,7 +480,7 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 3. Implement `IWindowEvents`. At least `OnResize` and `OnModalFrame` (call the same `RunFrame` as the loop so the game does not freeze while the window is dragged; guard it against re-entry).
 4. One entry file per OS. Windows: `wWinMain` calls `Win32_BuildUtf8Args` then `AppMain`. Linux: plain `main` calls `AppMain`, which may call `LinuxWindow_ApplyArgs(argc, argv)` first. `tests\linux_example_main.cpp` is a complete 60-line example.
 5. Windows raw input, custom cursor or `WM_DEVICECHANGE`: install an `IWin32MessageHook`.
-6. Renderers. Vulkan: instance extensions from `Presentation()->RequiredVkInstanceExtensions`, surface from `CreateVkSurface`. OpenGL on Windows: create the context on `win_get_window()` and present with `Presentation()->SwapBuffers()`. OpenGL on Linux: `LinuxWindow_RequestGl({...})` BEFORE `Create` (without it the window has no GL visual), then `LinuxGl_CreateContext()`, `LinuxGl_GetProcAddress` for the loader, `LinuxGl_SetSwapInterval`.
+6. Renderers. Vulkan: instance extensions from `Presentation()->RequiredVkInstanceExtensions`, surface from `CreateVkSurface`. With `vk_core` pass `Presentation()` as `VkInitInfo::surface` and the core does both. OpenGL on Windows: create the context on `win_get_window()` and present with `Presentation()->SwapBuffers()`. OpenGL on Linux: `LinuxWindow_RequestGl({...})` BEFORE `Create` (without it the window has no GL visual), then `LinuxGl_CreateContext()`, `LinuxGl_GetProcAddress` for the loader, `LinuxGl_SetSwapInterval`.
 7. `examples\hello_window\` at the repository root is a complete worked example for Windows (window, log, sound, pads). `tests\linux_example_main.cpp` is the 60-line Linux one.
 
 **Linux API (`linux\linux_private.h`, no platform headers).** `LinuxWindow_SetBackendPreference(LinuxBackend::Auto|X11|Wayland)` before `Create`, `LinuxWindow_ApplyArgs` (`-x11`, `-wayland`, last wins), `LinuxWindow_ActiveBackend()`, `LinuxWindow_RequestGl(LinuxGlRequest)`, `LinuxGl_CreateContext/MakeCurrent/GetProcAddress/SetSwapInterval/DestroyContext`, `LinuxWindow_X11Display()`, `LinuxWindow_X11Window()`, `LinuxWindow_SetIcon`, `LinuxWindow_RefreshHz()`, `LinuxWindow_RequestClientSize`, `Linux_EmergencyRestore()` (crash handlers: opens a fresh X connection and undoes a blank cursor left on the root window, the one thing that outlives the process; best effort, not async-signal-safe). The environment variable `SHARED_WINDOW_BACKEND=x11|wayland` overrides the preference. Auto picks Wayland when `WAYLAND_DISPLAY` is set and the session is not gamescope.
@@ -509,7 +544,7 @@ Only combinations the modules' own docs support are listed.
 - `rawinput` for keyboards and mice via an `IWin32MessageHook` (`WM_INPUT`, `WM_DEVICECHANGE`); `input` for pads (`joystick_set_window(hwnd)` before `install_joystick()`); `stick_shape` compiled with `input`. For named actions add the `input` mapper with `input_backend_native.cpp`.
 - `audio` with `sys_log`; `inifile` for config, with `ini_set_log_callback` pointing at `sys_log`.
 - `utf8conv` for UTF-8 to wide conversion at Win32 call sites.
-- Renderer: Vulkan through `Presentation()->CreateVkSurface`, or OpenGL on `win_get_window()` with a loader generated by `glgen`.
+- Renderer: Vulkan through `vk_core` (pass `Presentation()` as `VkInitInfo::surface`; it creates the surface itself), or OpenGL on `win_get_window()` with a loader generated by `glgen`.
 - Images: `png_loader` (+ `zip_reader`), `jpeg_loader`, `webp_loader`.
 
 **Linux game or engine.**
@@ -518,12 +553,14 @@ Only combinations the modules' own docs support are listed.
 - Keyboard, text and mouse from `OnKey*`, `OnTextInput` and `OnPointer*`. Gamepads from `input` (`linux\evdev_joystick.cpp`, `linux\evdev_device.cpp`, plus `stick_shape`). Do not read keyboards and mice from evdev as well.
 - Audio from `audio` with `linux\alsa_backend.cpp` and `linux\audio_3d_null.cpp`; `sys_log`, `inifile` as on Windows.
 - OpenGL: `LinuxWindow_RequestGl` before `Create`, `LinuxGl_CreateContext` after, `LinuxGl_GetProcAddress` passed to `aaegl_load(getproc)` from a `glgen` loader (the glgen README says the loader works with X11/GLX and Wayland/EGL).
+- Vulkan: `vk_core` through its `CMakeLists.txt` (`shared_vk_core`), with the surface from `window`'s `Presentation()`; call `VK_RequestSwapchainRecreate` from `OnResize`, which Wayland needs.
 
 **Emulator.**
 
 - CPU: `ref6502` for a plain 6502 (callback memory, you schedule NMIs), which has no cycle counting: extend it there if a program needs cycle timing. `m68000` for a 68000, with cycle timing (handler-table memory, `exec(cycles)` slices, `irq_line`); it needs `sys_log` unless built with `CPU_M68000_NO_LOG`.
 - ROM zips: `zip_reader` (`zipReadRom`, `ZipArchive`).
 - Output and input: `window`, `audio`, `input`/`rawinput` as above, `sys_log`, `inifile`. AAE is the program all of these were extracted from; its tree shows the working arrangement.
+- Video: Vulkan through `vk_core` with the surface from `window`. An emulator that paces itself to the emulated machine's frame rate asks for `VkPresentPref::LowLatency` and runs its limiter only while `ctx.presentMode` is MAILBOX or IMMEDIATE; with FIFO (the default, or LowLatency's fallback) the display paces it and it runs no limiter.
 
 **Wayland-only window (no `window` module).** `native_window::core` plus `native_window::egl`, as `native_window\INTEGRATION.md` describes for AAE and UltraHLE adapters. Prefer `window`.
 
@@ -535,7 +572,7 @@ Only combinations the modules' own docs support are listed.
 
 1. Change the master in this folder. Never start in a program's vendored copy.
 2. Run that module's tests (below). A fix without a test run is not done.
-3. If the module has other modules it depends on or that depend on it, run theirs too (for example `zip_reader` changes also need `png_loader` tests; `monitor_select` changes need the `window` host build; `sys_log` changes affect `audio`).
+3. If the module has other modules it depends on or that depend on it, run theirs too (for example `zip_reader` changes also need `png_loader` tests; `monitor_select` changes need the `window` host build; `sys_log` changes affect `audio`; a change to `window`'s `sys_window.h` needs the `vk_core` tests).
 4. Copy the changed files byte-for-byte to every program that vendors them. Check with `fc /b` (Windows) or `cmp`.
 5. Build and test each program that received the copy.
 6. Note the change where the module's README records known copies (`audio\README.md` "Known differences", `native_window\MASTER.md`, `zip_reader\README.md`).
@@ -559,6 +596,7 @@ Where the tests run:
 | `stick_shape` | `test\build.bat` | none documented |
 | `sys_log` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/sys_log_tests.cpp sys_log.cpp ...` |
 | `utf8conv` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -Wconversion -I. tests/utf8conv_tests.cpp ...` |
+| `vk_core` | `tests\build_and_run.bat` (optional `novalidation`) | `wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/vk_core && bash tests/build_and_run_linux.sh"` |
 | `webp_loader` | `tests\build_and_run.bat` | `g++ ... tests/webp_loader_tests.cpp webp_loader.cpp ... && /tmp/t tests/data` |
 | `window` | `tests\build_and_run.bat` | `wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/window && bash tests/build_and_run_linux.sh"` |
 | `zip_reader` | `tests\build_and_run.bat` | `g++ ... tests/zip_reader_tests.cpp zip_reader.cpp ...` |

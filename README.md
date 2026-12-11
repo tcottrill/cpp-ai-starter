@@ -1,6 +1,6 @@
 # C++ starter modules for AI-assisted projects
 
-Reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, audio mixer, gamepad and keyboard input, logging, config files, PNG/JPEG/WebP loaders, zip, and 6502 and 68000 CPU cores. No SDL, no GLFW, no package manager. Most modules are two files with no dependencies outside the standard library and the operating system.
+Reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, a Vulkan 1.3 core, audio mixer, gamepad and keyboard input, logging, config files, PNG/JPEG/WebP loaders, zip, and 6502 and 68000 CPU cores. No SDL, no GLFW, no package manager. Most modules are two files with no dependencies outside the standard library and the operating system.
 
 The repository is written to be read by an AI coding agent. Point your agent at it and it can pick the right module, copy it into your project and wire it up, instead of spending time and tokens writing a window procedure or a PNG decoder again.
 
@@ -45,8 +45,9 @@ examples\hello_window\build.bat run
 | [stick_shape](stick_shape/README.md) | Joystick math: dead zone, saturation, calibration, curves, 4-way gate | any (C++17) |
 | [sys_log](sys_log/README.md) | Asynchronous logger with `LOG_INFO` style macros | Windows, Linux |
 | [utf8conv](utf8conv/README.md) | UTF-8, UTF-16, UTF-32 and wide-string conversion in one header | Windows, Linux |
+| [vk_core](vk_core/README.md) | Vulkan 1.3 device, swapchain and frame loop, buffers and textures through VMA, uploads, pipeline cache, per-frame helpers, HDR10 output; needs no Vulkan SDK | Windows, Linux |
 | [webp_loader](webp_loader/README.md) | WebP decoder for stills, lossy and lossless | Windows, Linux |
-| [window](window/README.md) | Window layer with Win32, X11 and Wayland backends behind one header; OpenGL and Vulkan surfaces | Windows, Linux |
+| [window](window/README.md) | Window layer with Win32, X11 and Wayland backends behind one header; OpenGL and Vulkan surfaces (for Vulkan rendering, hand the surface to `vk_core`) | Windows, Linux |
 | [zip_reader](zip_reader/README.md) | Zip reader and writer, raw DEFLATE, CRC-32 | Windows, Linux |
 
 ## What has been tested, and what has not
@@ -54,6 +55,7 @@ examples\hello_window\build.bat run
 - Every module has tests that run from a script in its folder. The Windows scripts use MSVC. The portable modules also have a `g++` command in their README.
 - The Linux backends of `window` and `native_window` pass their automated tests under WSLg and have been field-tested by hand on SteamOS: Game Mode (gamescope) and Desktop Mode (Plasma, native Wayland and XWayland). GNOME and multi-monitor setups have not been checked yet. The results are in `window/linux/LESSONS.md`, "Field results".
 - The WASAPI audio backend has only been run on Windows 11.
+- `vk_core` has run on Windows 11 with one NVIDIA GPU, and on Linux only with lavapipe (a CPU Vulkan driver) under WSLg. A real HDR10 display, a real device loss and real Linux GPU drivers have not been tested; `vk_core/README.md` lists what has and has not run.
 
 ## Licence
 

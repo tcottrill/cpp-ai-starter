@@ -1,6 +1,6 @@
 # C++ starter modules
 
-> Reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: window layer, audio, input, logging, ini files, PNG/JPEG/WebP loaders, zip, 6502 and 68000 cores. No SDL or GLFW. Written so that an AI coding agent can choose a module, copy its files into a project and wire it up.
+> Reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: window layer, Vulkan 1.3 core, audio, input, logging, ini files, PNG/JPEG/WebP loaders, zip, 6502 and 68000 cores. No SDL or GLFW. Written so that an AI coding agent can choose a module, copy its files into a project and wire it up.
 
 Read `AGENTS.md` first. It has a table of what each module is for, one section per module (entry points, files to compile, link libraries, tests, traps), the combinations that work together, and the rules for changing a module. Everything is MIT unless `THIRD_PARTY.md` says otherwise.
 
@@ -27,6 +27,7 @@ Read `AGENTS.md` first. It has a table of what each module is for, one section p
 - [stick_shape](stick_shape/README.md): joystick dead zone, calibration and curve math
 - [sys_log](sys_log/README.md): asynchronous logger
 - [utf8conv](utf8conv/README.md): UTF-8/16/32 and wide-string conversion, one header
+- [vk_core](vk_core/README.md): Vulkan 1.3 device, swapchain, frame loop, VMA buffers, textures, HDR10 output; no SDK needed
 - [webp_loader](webp_loader/README.md): WebP still-image decoder
 - [window](window/README.md): window layer for Win32, X11 and Wayland with OpenGL and Vulkan surfaces
 - [zip_reader](zip_reader/README.md): zip reader and writer, DEFLATE, CRC-32
@@ -35,4 +36,5 @@ Read `AGENTS.md` first. It has a table of what each module is for, one section p
 
 - [input/MAPPER.md](input/MAPPER.md): the action mapper in detail
 - [window/linux/LESSONS.md](window/linux/LESSONS.md): why each Linux window fix exists; read before changing that code
+- [vk_core/LESSONS.md](vk_core/LESSONS.md): why each piece of the Vulkan frame code exists; read before changing it
 - [native_window/INTEGRATION.md](native_window/INTEGRATION.md): using the Wayland library without the window module
