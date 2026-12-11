@@ -10,7 +10,7 @@ Use this module instead of writing new Vulkan device, swapchain or frame code in
 |---|---|
 | `vk_core.h` | The one header a program includes. Every public function is declared and described there |
 | `vk_frame_alloc.h` | `VkFrameArena` and `VkDescriptorRing` (included by `vk_core.h`) |
-| `vk_present_policy.h` | `VkPresentPref` and `VK_ChoosePresentMode`, the present-mode rule (no GPU needed) |
+| `vk_present_policy.h` | `VkPresentPref`, `VK_ChoosePresentMode` and `VK_PresentModeNeedsLimiter`, the present-mode and frame-limiter rules (no GPU needed) |
 | `vk_format_pipelines.h` | `VkPipelineKey` and `VkFormatPipelines`, a small table of pipelines per attachment set |
 | `hdr_math.h` | HDR10 maths and setting helpers in plain C++, the CPU mirror of the encode shader |
 | `vk_vulkan.h` | Defines `VK_NO_PROTOTYPES` and includes the vendored Vulkan header |
@@ -66,6 +66,7 @@ Frame
 | `bool VK_RecreateSwapchain(VkContext&)` | Recreates now (between frames only) |
 | `VK_FrameTargetView(ctx, imageIndex)`, `VK_FrameTargetExtent(ctx)` | The image the screen pass draws into (the swapchain image, or the float scene image while HDR is active) |
 | `uint32_t VK_SwapchainImageCount(const VkContext&)`, `VkImage VK_SwapchainImage(const VkContext&, uint32_t imageIndex)` | The swapchain's images, for readback and capture code. 0 and `VK_NULL_HANDLE` on a headless context or with no swapchain; `VK_NULL_HANDLE` for an index out of range. Between `VK_EndScreenPass` and `VK_EndFrame` the frame's image is in `COLOR_ATTACHMENT_OPTIMAL` when HDR is not active; a caller that changes the layout (to copy from it) puts it back before `VK_EndFrame`. A copy needs `ctx.swapchainTransferSrc` |
+| `bool VK_NeedsFrameLimiter(const VkContext&)` | True when the program must run its own frame limiter: `VK_PresentModeNeedsLimiter(ctx.presentMode)` while a swapchain exists, false without one (headless, not initialized, window minimized before the first swapchain). Ask each frame; a recreate can change the answer (see "Present modes and frame pacing") |
 | `VK_ActivePipelineKey(ctx)`, `VK_ActiveColorFormat(ctx)`, `VK_SdrFormat(ctx)` | The formats and sample count of the pass open now; the 8-bit format chosen at init |
 | `VK_FormatHasStencil(format)` | True for depth formats with a stencil aspect |
 | `VK_CmdImageBarrier(ctx, cmd, image, aspect, oldLayout, newLayout, baseMip, mipCount)` | A layout transition with stage and access masks derived from the two layouts. From `UNDEFINED` it still waits for the new layout's own earlier writes, so an image reused every frame is safe |
@@ -109,6 +110,7 @@ Present policy and pipelines (no GPU needed)
 | Name | What it does |
 |---|---|
 | `VK_ChoosePresentMode(vsync, pref, modes, count)` | The present-mode rule (see "Present modes and frame pacing") |
+| `VK_PresentModeNeedsLimiter(mode)` | The frame-limiter rule: false for FIFO and FIFO_RELAXED, true for every other mode |
 | `VkPipelineKey`, `VkFormatPipelines` | Up to 8 pipelines kept per `{color, depth, samples}` key; the owner creates and destroys them |
 
 Test support (compiled into every build; see "Test support in the library")
@@ -200,7 +202,7 @@ int AppMain(int, char**)
 }
 ```
 
-The loop has no frame limiter because the defaults (`Strict`, `vsync = true`) give FIFO, which paces it. A program that can end up with MAILBOX or IMMEDIATE must add one: see the next section.
+The loop has no frame limiter because the defaults (`Strict`, `vsync = true`) give FIFO, which paces it. A program that can end up with MAILBOX or IMMEDIATE must add one and run it while `VK_NeedsFrameLimiter(ctx)` is true: see the next section.
 
 ## Present modes and frame pacing
 
@@ -211,10 +213,11 @@ The loop has no frame limiter because the defaults (`Strict`, `vsync = true`) gi
 | `Strict` (default) | FIFO | IMMEDIATE, else MAILBOX, else FIFO |
 | `LowLatency` | MAILBOX if offered, else FIFO | MAILBOX if offered, else IMMEDIATE, else FIFO |
 
-Whether the program needs its own frame limiter depends on the mode actually chosen, `ctx.presentMode`, not on the preference. Read it after `VK_Init` and after every swapchain recreate (the surface's list of modes can change):
+Whether the program needs its own frame limiter depends on the mode actually chosen, `ctx.presentMode`, not on the preference, and the mode can change at any swapchain recreate (the surface's list of modes can change). Ask `VK_NeedsFrameLimiter(ctx)` each frame and run the limiter only while it is true; it is `VK_PresentModeNeedsLimiter(ctx.presentMode)` while a swapchain exists and false while none does (nothing is presented, so there is nothing to pace; a program whose `VK_BeginFrame` returns `Skipped` sleeps briefly instead, as the example above does). The rule behind it:
 
 - FIFO: the display paces the loop (`VK_BeginFrame` waits). Run no frame limiter on top of it. Two pacers on slightly different clocks collide; measured in one source program, with vsync on and its own limiter running, this gave acquire stalls of up to 46 ms, a long frame followed by a 2 ms one, and audio running dry.
-- MAILBOX or IMMEDIATE: nothing blocks. MAILBOX replaces the queued image; IMMEDIATE presents at once and may tear. Run a frame limiter, or the program renders thousands of frames a second and burns a CPU core and the GPU.
+- FIFO_RELAXED: paced like FIFO (it tears only on a late frame). No frame limiter.
+- MAILBOX or IMMEDIATE: nothing blocks. MAILBOX replaces the queued image; IMMEDIATE presents at once and may tear. Run a frame limiter, or the program renders thousands of frames a second and burns a CPU core and the GPU. Any other mode (the shared-refresh ones) counts as needing a limiter too.
 
 So `LowLatency` with vsync on gives MAILBOX where the surface offers it (limiter needed) and FIFO where it does not (no limiter), and `Strict` with vsync off usually gives IMMEDIATE (limiter needed).
 
@@ -357,9 +360,9 @@ or on a Linux box `bash tests/build_and_run_linux.sh [c++17|c++20] [novalidation
 Both scripts run the programs below. The Windows script builds them as `tests\build\cpu_tests.exe`, `headless_tests.exe` and `smoke.exe`; the CMake build (Linux) names them `vk_core_cpu_tests`, `vk_core_headless_tests` and `vk_core_smoke`. The summary lines use the short names.
 
 - `readme_example`: compiles `tests/readme_example.cpp`, the "Frame loop" example, with warnings as errors (MSVC `/W4 /WX`; the CMake target `vk_core_readme_example` with `-Werror`). Compile only.
-- `cpu_tests`: no GPU. The present-mode rule, the pipeline table, `hdr_math.h`, the HDR encode values, the arena arithmetic, and the stage and access masks `VK_CmdImageBarrier` and the core's swapchain acquire barrier record for every layout pair the module uses (recorded into a capture function, bit for bit).
+- `cpu_tests`: no GPU. The present-mode rule and the frame-limiter rule, the pipeline table, `hdr_math.h`, the HDR encode values, the arena arithmetic, and the stage and access masks `VK_CmdImageBarrier` and the core's swapchain acquire barrier record for every layout pair the module uses (recorded into a capture function, bit for bit).
 - The shader check: `tools/compile_shaders.py --check` on `shaders` and `tests/smoke_shaders`. SKIP when `glslc` is not on PATH.
-- `headless_tests` (`headless_tests.cpp` with `headless_device_tests.cpp`): a GPU, no window. Init and shutdown twice, two contexts at once, a failed init and re-init, device choice by `VK_CORE_DEVICE`, optional device features and extensions and the retry without them (`VK_CORE_TEST_FAIL=device_optional`), buffers, textures and every mip level read back, `VK_CreateImage` (depth, 4x MSAA, a clamped sample count, mips, the aspect taken from the format and a wrong aspect refused), a `VK_BeginFrame` and `VK_EndFrame` re-entered from inside `VK_EndFrame` (through the log callback) and refused, barriers from `UNDEFINED` on a reused depth and colour image, upload batches, deferred destroy, shader modules, bad pipeline cache files, `VkFrameArena`, `VkDescriptorRing`, HDR levels, leak checks. SKIP when there is no Vulkan 1.3 device.
+- `headless_tests` (`headless_tests.cpp` with `headless_device_tests.cpp`): a GPU, no window. Init and shutdown twice, two contexts at once, `VK_NeedsFrameLimiter` false without a swapchain, a failed init and re-init, device choice by `VK_CORE_DEVICE`, optional device features and extensions and the retry without them (`VK_CORE_TEST_FAIL=device_optional`), buffers, textures and every mip level read back, `VK_CreateImage` (depth, 4x MSAA, a clamped sample count, mips, the aspect taken from the format and a wrong aspect refused), a `VK_BeginFrame` and `VK_EndFrame` re-entered from inside `VK_EndFrame` (through the log callback) and refused, barriers from `UNDEFINED` on a reused depth and colour image, upload batches, deferred destroy, shader modules, bad pipeline cache files, `VkFrameArena`, `VkDescriptorRing`, HDR levels, leak checks. SKIP when there is no Vulkan 1.3 device.
 - The smoke test: one small window per scenario, each in its own process, each checking real pixels through `VK_ReadbackFrameRGBA8`. `--list` names them: `clear`, `triangle`, `depth`, `msaa`, `msaa_clamped`, `lazy_suspend`, `resize`, `recreate_storm`, `minimized`, `present_modes`, `pipeline_key`, `screen_pass_defaults`, `hdr_test_mode`, `hdr_toggle`, `hdr_on_unavailable`, `abandon_begin`, `abandon_submit`, `present_out_of_date`, `device_lost`, `missed_end_frame`, `reentrant_frame`, `shutdown_mid_frame`, `reinit_with_window`, `upload_mid_frame`, `swapchain_image_accessor` (the last two are in `tests/smoke_scenarios_port.cpp`). On Linux each runs once on X11 and once on Wayland.
 - Then `headless_tests` and every scenario again with `--validation` (synchronization validation on); any validation error fails the run. Without the validation layer installed each of these reports SKIP ("validation layer not installed", exit code 77), not PASS.
 

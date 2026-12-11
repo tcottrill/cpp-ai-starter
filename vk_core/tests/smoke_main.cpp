@@ -599,6 +599,10 @@ void ScenarioPresentModes()
             if (ctx.presentMode != want)
                 Fail("present_modes: vsync %d pref %s chose %d, policy says %d", vsync ? 1 : 0,
                      pref == VkPresentPref::Strict ? "Strict" : "LowLatency", (int)ctx.presentMode, (int)want);
+            if (!Failed() && VK_NeedsFrameLimiter(ctx) != VK_PresentModeNeedsLimiter(ctx.presentMode))
+                Fail("present_modes: vsync %d pref %s mode %d: VK_NeedsFrameLimiter says %d", vsync ? 1 : 0,
+                     pref == VkPresentPref::Strict ? "Strict" : "LowLatency", (int)ctx.presentMode,
+                     VK_NeedsFrameLimiter(ctx) ? 1 : 0);
             Renderer r;
             if (!Failed() && r.Init(ctx))
                 TriangleFrame(ctx, r, "present_modes");

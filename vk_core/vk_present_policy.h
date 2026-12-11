@@ -33,3 +33,12 @@ inline VkPresentModeKHR VK_ChoosePresentMode(bool vsync, VkPresentPref pref,
         return VK_PRESENT_MODE_MAILBOX_KHR;
     return VK_PRESENT_MODE_FIFO_KHR;   // always available per the spec
 }
+
+// True when a program presenting with `mode` must cap its own frame rate:
+// MAILBOX and IMMEDIATE never block. False for FIFO and FIFO_RELAXED, which
+// pace the loop to the display; running a limiter on top of them stutters.
+// Any other mode (the shared-refresh ones) counts as needing a limiter.
+inline bool VK_PresentModeNeedsLimiter(VkPresentModeKHR mode)
+{
+    return mode != VK_PRESENT_MODE_FIFO_KHR && mode != VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+}

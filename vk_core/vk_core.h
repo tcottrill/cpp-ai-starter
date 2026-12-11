@@ -536,6 +536,14 @@ VkExtent2D  VK_FrameTargetExtent(const VkContext& ctx);
 uint32_t VK_SwapchainImageCount(const VkContext& ctx);
 VkImage  VK_SwapchainImage(const VkContext& ctx, uint32_t imageIndex);
 
+// Frame pacing: the question a frame loop asks. True when the program must run
+// its own frame limiter: VK_PresentModeNeedsLimiter(ctx.presentMode) for a
+// context with a swapchain; false when there is none (headless, not
+// initialised, or the swapchain is not created yet because the window is
+// minimized: there is nothing to pace). The answer can change at a swapchain
+// recreate; ask again each frame (cheap).
+bool VK_NeedsFrameLimiter(const VkContext& ctx);
+
 inline VkFormat VK_ActiveColorFormat(const VkContext& ctx) { return ctx.activeColorFormat; }
 inline VkFormat VK_SdrFormat(const VkContext& ctx) { return ctx.sdrFormat; }
 // The key a pipeline for the pass open right now must be built for (dynamic

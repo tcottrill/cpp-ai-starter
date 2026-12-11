@@ -202,6 +202,25 @@ static void headless_frame_is_skipped()
     Shutdown(ctx);
 }
 
+// No swapchain, nothing to pace: false even when presentMode names a mode that
+// would need a limiter (set by hand here, so the answer cannot come from FIFO).
+static void needs_frame_limiter_without_swapchain()
+{
+    VkContext never;                 // never initialized
+    CHECK(!VK_NeedsFrameLimiter(never));
+    never.presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
+    CHECK(!VK_NeedsFrameLimiter(never));
+
+    VkContext ctx;
+    CHECK(VK_Init(ctx, HeadlessInfo()));
+    CHECK(!VK_NeedsFrameLimiter(ctx));
+    ctx.presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+    CHECK(!VK_NeedsFrameLimiter(ctx));
+    ctx.presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
+    CHECK(!VK_NeedsFrameLimiter(ctx));
+    Shutdown(ctx);
+}
+
 static void check_result()
 {
     VkContext ctx;
@@ -1243,6 +1262,7 @@ static void run_all()
     two_contexts();
     double_init_fails();
     headless_frame_is_skipped();
+    needs_frame_limiter_without_swapchain();
     check_result();
     device_override();
     log_callback();

@@ -418,9 +418,9 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 **Entry points.** All in `vk_core.h`, each with a comment that is the reference.
 
 - Lifetime: `VK_SetLogCallback`, `VK_Init(ctx, VkInitInfo)`, `VK_Shutdown`, `VK_CheckResult`, `VK_DeviceExtensionEnabled`. `VkInitInfo::optionalFeatures` and `optionalDeviceExtensions` / `optionalDeviceExtensionCount` ask for device features and extensions, each enabled only where the device has it (`ctx.features` and `VK_DeviceExtensionEnabled` say what was); other device functions come from `ctx.vkGetDeviceProcAddr_`.
-- Frame: `VK_BeginFrame` (returns `Ok`, `Skipped` or `DeviceLost`), `VK_BeginScreenPass` / `VK_EnsureScreenPass` / `VK_SuspendScreenPass` / `VK_ResumeScreenPass` / `VK_EndScreenPass`, `VK_SetScreenPassDefaults`, `VK_EndFrame`, `VK_RequestSwapchainRecreate`, `VK_RecreateSwapchain`, `VK_FrameTargetView`, `VK_SwapchainImageCount` / `VK_SwapchainImage` (for readback and capture), `VK_ActivePipelineKey`, `VK_CmdImageBarrier`.
+- Frame: `VK_BeginFrame` (returns `Ok`, `Skipped` or `DeviceLost`), `VK_BeginScreenPass` / `VK_EnsureScreenPass` / `VK_SuspendScreenPass` / `VK_ResumeScreenPass` / `VK_EndScreenPass`, `VK_SetScreenPassDefaults`, `VK_EndFrame`, `VK_RequestSwapchainRecreate`, `VK_RecreateSwapchain`, `VK_FrameTargetView`, `VK_SwapchainImageCount` / `VK_SwapchainImage` (for readback and capture), `VK_NeedsFrameLimiter` (frame pacing), `VK_ActivePipelineKey`, `VK_CmdImageBarrier`.
 - Resources: `VK_CreateBuffer` (`VkMemUse::GpuOnly/CpuToGpu/GpuToCpu`), `VK_DestroyBuffer`, `VK_CreateImage` / `VK_DestroyImage` (attachments without pixels: colour, depth/stencil, MSAA), `VK_DeferDestroy`, `VK_FlushDeferred`, `VK_BeginUpload/EndUpload`, `VK_BeginUploadBatch/EndUploadBatch`, `VK_CreateTexture`, `VK_UpdateTexture`, `VK_DestroyTexture`, `VK_FindDepthFormat`, `VK_CreateShaderModule(FromFile)`.
-- HDR: `VK_SetHdrRequest`, `VK_SetHdrLevels`, `VK_SetHdrSdrTone`, `VK_HdrNeedsSwapchainRecreate`, `VK_HdrSceneImage`. Helpers: `VkFrameArena`, `VkDescriptorRing` (`vk_frame_alloc.h`), `VK_ChoosePresentMode`, `VkFormatPipelines`.
+- HDR: `VK_SetHdrRequest`, `VK_SetHdrLevels`, `VK_SetHdrSdrTone`, `VK_HdrNeedsSwapchainRecreate`, `VK_HdrSceneImage`. Helpers: `VkFrameArena`, `VkDescriptorRing` (`vk_frame_alloc.h`), `VK_ChoosePresentMode`, `VK_PresentModeNeedsLimiter`, `VkFormatPipelines`.
 
 **How to integrate.**
 
@@ -434,7 +434,7 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 **Rules and traps.**
 
 - Requires Vulkan 1.3 with `synchronization2` and `dynamicRendering`. One owner thread per context; several contexts per process work. Never copy or move a live `VkContext`. Include `vk_core.h` before any other Vulkan header.
-- Frame pacing follows the mode actually chosen, `ctx.presentMode` (read it after `VK_Init` and after every recreate): FIFO paces the loop, so run no frame limiter on top of it; MAILBOX or IMMEDIATE never block, so run one. `Strict` (default) with vsync is FIFO; `LowLatency` picks MAILBOX where offered and otherwise falls back (to FIFO with vsync); without vsync `Strict` usually picks IMMEDIATE.
+- Frame pacing follows the mode actually chosen, `ctx.presentMode`, which can change at every recreate: FIFO paces the loop, so run no frame limiter on top of it; MAILBOX or IMMEDIATE never block, so run one. Ask `VK_NeedsFrameLimiter(ctx)` each frame and run the limiter only while it is true; do not test `ctx.presentMode` yourself. `Strict` (default) with vsync is FIFO; `LowLatency` picks MAILBOX where offered and otherwise falls back (to FIFO with vsync); without vsync `Strict` usually picks IMMEDIATE.
 - Build pipelines for `VK_ActivePipelineKey(ctx)`, never for the swapchain format (HDR and MSAA change the frame target). `ctx.sdrFormat` never changes.
 - Device loss latches `ctx.deviceLost`; recovery is the program's: destroy its objects, `VK_Shutdown`, `VK_Init`, create them again.
 - `VK_ReadbackFrameRGBA8`, `VK_DebugInject`, `VK_CORE_TEST_FAIL` and `VK_DebugLiveAllocationCount` are test support; `VK_CORE_DEVICE` chooses a GPU.
@@ -560,7 +560,7 @@ Only combinations the modules' own docs support are listed.
 - CPU: `ref6502` for a plain 6502 (callback memory, you schedule NMIs), which has no cycle counting: extend it there if a program needs cycle timing. `m68000` for a 68000, with cycle timing (handler-table memory, `exec(cycles)` slices, `irq_line`); it needs `sys_log` unless built with `CPU_M68000_NO_LOG`.
 - ROM zips: `zip_reader` (`zipReadRom`, `ZipArchive`).
 - Output and input: `window`, `audio`, `input`/`rawinput` as above, `sys_log`, `inifile`. AAE is the program all of these were extracted from; its tree shows the working arrangement.
-- Video: Vulkan through `vk_core` with the surface from `window`. An emulator that paces itself to the emulated machine's frame rate asks for `VkPresentPref::LowLatency` and runs its limiter only while `ctx.presentMode` is MAILBOX or IMMEDIATE; with FIFO (the default, or LowLatency's fallback) the display paces it and it runs no limiter.
+- Video: Vulkan through `vk_core` with the surface from `window`. An emulator that paces itself to the emulated machine's frame rate asks for `VkPresentPref::LowLatency` and runs its limiter only while `VK_NeedsFrameLimiter(ctx)` is true (MAILBOX or IMMEDIATE); with FIFO (the default, or LowLatency's fallback) the display paces it and it runs no limiter.
 
 **Wayland-only window (no `window` module).** `native_window::core` plus `native_window::egl`, as `native_window\INTEGRATION.md` describes for AAE and UltraHLE adapters. Prefer `window`.
 

@@ -68,6 +68,51 @@ static void present_empty()
     CHECK_EQ(VK_ChoosePresentMode(false, VkPresentPref::LowLatency, nullptr, 0), FIFO);
 }
 
+// Whether the mode the policy chose needs the program's own frame limiter.
+template <size_t N>
+static bool Limit(bool vsync, VkPresentPref pref, const VkPresentModeKHR (&m)[N])
+{
+    return VK_PresentModeNeedsLimiter(Choose(vsync, pref, m));
+}
+
+static void present_needs_limiter()
+{
+    // FIFO and FIFO_RELAXED pace the loop; everything else never blocks.
+    CHECK(!VK_PresentModeNeedsLimiter(FIFO));
+    CHECK(!VK_PresentModeNeedsLimiter(VK_PRESENT_MODE_FIFO_RELAXED_KHR));
+    CHECK(VK_PresentModeNeedsLimiter(MBX));
+    CHECK(VK_PresentModeNeedsLimiter(IMM));
+    CHECK(VK_PresentModeNeedsLimiter(VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR));
+
+    // Every combination the policy tests above cover.
+    const VkPresentModeKHR all[] = { FIFO, IMM, MBX };
+    const VkPresentModeKHR noImm[] = { FIFO, MBX };
+    const VkPresentModeKHR onlyImm[] = { IMM };
+    const VkPresentModeKHR noMbx[] = { FIFO, IMM };
+    const VkPresentModeKHR fifoOnly[] = { FIFO };
+    // Strict + vsync: FIFO, no limiter.
+    CHECK(!Limit(true, VkPresentPref::Strict, all));
+    CHECK(!Limit(true, VkPresentPref::Strict, noImm));
+    CHECK(!Limit(true, VkPresentPref::Strict, onlyImm));
+    // Strict without vsync: IMMEDIATE or MAILBOX need one; FIFO does not.
+    CHECK(Limit(false, VkPresentPref::Strict, all));
+    CHECK(Limit(false, VkPresentPref::Strict, noImm));
+    CHECK(!Limit(false, VkPresentPref::Strict, fifoOnly));
+    // LowLatency: MAILBOX when offered, either vsync setting.
+    CHECK(Limit(true, VkPresentPref::LowLatency, all));
+    CHECK(Limit(false, VkPresentPref::LowLatency, all));
+    // LowLatency without MAILBOX: FIFO with vsync, IMMEDIATE without.
+    CHECK(!Limit(true, VkPresentPref::LowLatency, noMbx));
+    CHECK(Limit(false, VkPresentPref::LowLatency, noMbx));
+    CHECK(!Limit(false, VkPresentPref::LowLatency, fifoOnly));
+    CHECK(!Limit(true, VkPresentPref::LowLatency, fifoOnly));
+    // Nothing offered: FIFO, no limiter.
+    CHECK(!VK_PresentModeNeedsLimiter(VK_ChoosePresentMode(true,  VkPresentPref::Strict,     nullptr, 0)));
+    CHECK(!VK_PresentModeNeedsLimiter(VK_ChoosePresentMode(false, VkPresentPref::Strict,     nullptr, 0)));
+    CHECK(!VK_PresentModeNeedsLimiter(VK_ChoosePresentMode(true,  VkPresentPref::LowLatency, nullptr, 0)));
+    CHECK(!VK_PresentModeNeedsLimiter(VK_ChoosePresentMode(false, VkPresentPref::LowLatency, nullptr, 0)));
+}
+
 // ------------------------------------------------------------ format pipelines
 
 static VkPipeline Fake(uintptr_t n) { return (VkPipeline)n; }
@@ -526,6 +571,7 @@ static void run_all()
     present_strict();
     present_low_latency();
     present_empty();
+    present_needs_limiter();
     pipelines_add_find();
     pipelines_duplicate_and_full();
     pipelines_foreach_clear();

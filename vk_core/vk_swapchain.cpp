@@ -689,3 +689,10 @@ VkImage VK_SwapchainImage(const VkContext& ctx, uint32_t imageIndex)
         return VK_NULL_HANDLE;
     return ctx.impl->swapchainImages[imageIndex];
 }
+
+// Without a swapchain nothing is presented, so there is nothing to pace.
+bool VK_NeedsFrameLimiter(const VkContext& ctx)
+{
+    return ctx.impl && ctx.impl->swapchain != VK_NULL_HANDLE &&
+           VK_PresentModeNeedsLimiter(ctx.presentMode);
+}
