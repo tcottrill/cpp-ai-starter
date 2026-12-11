@@ -56,7 +56,7 @@ cl %CLFLAGS% tests\cpu_tests.cpp %MODOBJ% /Fe:tests\build\cpu_tests.exe /Fo:test
 if errorlevel 1 exit /b 1
 cl %CLFLAGS% /I..\window tests\headless_tests.cpp tests\headless_device_tests.cpp %MODOBJ% /Fe:tests\build\headless_tests.exe /Fo:tests\build\
 if errorlevel 1 exit /b 1
-cl %CLFLAGS% %WININC% /DUNICODE /D_UNICODE tests\smoke_main.cpp tests\smoke_support.cpp %WINSRC% %MODOBJ% /Fe:tests\build\smoke.exe /Fo:tests\build\ /link user32.lib gdi32.lib shell32.lib shcore.lib dwmapi.lib dxgi.lib
+cl %CLFLAGS% %WININC% /DUNICODE /D_UNICODE tests\smoke_main.cpp tests\smoke_scenarios_port.cpp tests\smoke_support.cpp %WINSRC% %MODOBJ% /Fe:tests\build\smoke.exe /Fo:tests\build\ /link user32.lib gdi32.lib shell32.lib shcore.lib dwmapi.lib dxgi.lib
 if errorlevel 1 exit /b 1
 rem The README's frame-loop example: compiled only (warnings are errors),
 rem never linked or run. Its result is a summary line, not a stop.

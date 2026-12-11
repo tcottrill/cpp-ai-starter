@@ -2,7 +2,8 @@
 // smoke_support.h - the harness of the windowed smoke test: result recording,
 // log capture, the window and its platform operations, context setup with
 // the leak and validation tallies, a tiny renderer with the embedded smoke
-// shaders, and frame/readback helpers. The scenarios are in smoke_main.cpp.
+// shaders, and frame/readback helpers. The scenarios are in smoke_main.cpp
+// and smoke_scenarios_port.cpp.
 #pragma once
 
 #include <cstdint>
@@ -51,6 +52,9 @@ int  TakeModuleErrors();
 void DumpLog();     // every captured line, for a failing run
 // vk_core lines of at least minLevel whose text contains needle.
 int  CountVkLog(const char* needle, int minLevel);
+// The text of the last vk_core line of at least minLevel that contains
+// needle; empty when there is none.
+std::string LastVkLog(const char* needle, int minLevel);
 // A scenario that forces a failure expects the module to log it as an error.
 // An error line containing one of these needles is not counted by
 // TakeModuleErrors (it is still captured and counted by CountVkLog). Keep the

@@ -222,7 +222,8 @@ struct VkContextFunctions {
 // VkContext. Public handles as in the two programs this module was extracted
 // from; everything users
 // must not touch lives behind impl (the swapchain handle, its images and views
-// included: draw through the frame API and VK_FrameTargetView).
+// included: draw through the frame API and VK_FrameTargetView; readback and
+// capture code reaches the images through VK_SwapchainImage).
 // -----------------------------------------------------------------------------
 struct VkContext : VkContextFunctions {
     // constexpr: existing subsystems size arrays with it.
@@ -513,6 +514,27 @@ bool VK_RecreateSwapchain(VkContext& ctx);
 // path.
 VkImageView VK_FrameTargetView(const VkContext& ctx, uint32_t imageIndex);
 VkExtent2D  VK_FrameTargetExtent(const VkContext& ctx);
+
+// The swapchain's own images, for readback and capture code (a screenshot).
+// Both read what the core already tracks; neither adds state.
+//
+// VK_SwapchainImageCount: the number of images of the current swapchain; 0 on
+// a headless context, on one that is not initialized, and while no swapchain
+// exists (a window minimized at VK_Init). VK_SwapchainImage: the image of
+// imageIndex (VkFrame::imageIndex inside a frame); VK_NULL_HANDLE for an index
+// out of range (count included). A recreate replaces the images, so never
+// keep one across frames.
+//
+// Layout: between VK_EndScreenPass and VK_EndFrame, the frame's image is in
+// COLOR_ATTACHMENT_OPTIMAL when HDR output is not active (while it is, the
+// screen pass drew into VK_HdrSceneImage and the swapchain image is written
+// only by VK_EndFrame's encode). A caller that changes that layout (to
+// TRANSFER_SRC_OPTIMAL for a copy, with VK_CmdImageBarrier) must put it back
+// to COLOR_ATTACHMENT_OPTIMAL before VK_EndFrame, whose release barrier starts
+// from that layout. A copy needs ctx.swapchainTransferSrc: without it the
+// images have no TRANSFER_SRC usage.
+uint32_t VK_SwapchainImageCount(const VkContext& ctx);
+VkImage  VK_SwapchainImage(const VkContext& ctx, uint32_t imageIndex);
 
 inline VkFormat VK_ActiveColorFormat(const VkContext& ctx) { return ctx.activeColorFormat; }
 inline VkFormat VK_SdrFormat(const VkContext& ctx) { return ctx.sdrFormat; }

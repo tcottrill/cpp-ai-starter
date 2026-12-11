@@ -675,3 +675,17 @@ bool VK_RecreateSwapchain(VkContext& ctx)
     }
     return VkInternal_Recreate(ctx);
 }
+
+// Readback and capture code reads the images the core already tracks; the
+// list is empty on a headless context and until the first swapchain exists.
+uint32_t VK_SwapchainImageCount(const VkContext& ctx)
+{
+    return ctx.impl ? (uint32_t)ctx.impl->swapchainImages.size() : 0u;
+}
+
+VkImage VK_SwapchainImage(const VkContext& ctx, uint32_t imageIndex)
+{
+    if (!ctx.impl || imageIndex >= ctx.impl->swapchainImages.size())
+        return VK_NULL_HANDLE;
+    return ctx.impl->swapchainImages[imageIndex];
+}

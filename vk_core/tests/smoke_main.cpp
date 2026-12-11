@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "smoke_scenarios_port.h"   // more scenarios, listed in kScenarios below
 #include "smoke_support.h"
 #include "sys_window.h"
 #include "vk_internal.h"   // test hooks: swapchain and slot-rebuild counts, last texture sampler
@@ -1410,6 +1411,8 @@ const Scenario kScenarios[] = {
     { "reentrant_frame", ScenarioReentrantFrame },
     { "shutdown_mid_frame", ScenarioShutdownMidFrame },
     { "reinit_with_window", ScenarioReinitWithWindow },
+    { "upload_mid_frame", ScenarioUploadMidFrame },                 // smoke_scenarios_port.cpp
+    { "swapchain_image_accessor", ScenarioSwapchainImageAccessor }, // smoke_scenarios_port.cpp
 };
 
 } // namespace

@@ -176,6 +176,14 @@ int CountVkLog(const char* needle, int minLevel)
     return n;
 }
 
+std::string LastVkLog(const char* needle, int minLevel)
+{
+    for (auto it = g_log.rbegin(); it != g_log.rend(); ++it)
+        if (it->vk && it->level >= minLevel && it->text.find(needle) != std::string::npos)
+            return it->text;
+    return std::string();
+}
+
 // ---------------------------------------------------------------- window
 
 namespace {

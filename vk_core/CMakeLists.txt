@@ -119,7 +119,8 @@ if(VK_CORE_BUILD_TESTS)
   # vk_core_smoke: one windowed scenario per run, on the window module. Only
   # the test links Xlib (smoke_x11.cpp: iconify and restore for the
   # minimized scenario); the module makes no X call.
-  add_executable(vk_core_smoke tests/smoke_main.cpp tests/smoke_support.cpp tests/smoke_x11.cpp)
+  add_executable(vk_core_smoke tests/smoke_main.cpp tests/smoke_scenarios_port.cpp tests/smoke_support.cpp
+                 tests/smoke_x11.cpp)
   target_include_directories(vk_core_smoke PRIVATE "${CMAKE_CURRENT_LIST_DIR}/tests")
   target_link_libraries(vk_core_smoke PRIVATE shared_vk_core shared_window X11::X11)
   target_compile_options(vk_core_smoke PRIVATE ${VK_CORE_WARNINGS})
