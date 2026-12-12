@@ -55,6 +55,17 @@ Status (2026-12-12): 42 of 45 files pass; the three that fail (`arm_mul_mla`, `a
 
 After `MULS`/`MLAS`/`UMULLS`/`UMLALS`/`SMULLS`/`SMLALS` (and Thumb `MUL`) the ARM7TDMI leaves C with a value from its Booth multiplier array; ARMv4 calls it unpredictable. The core leaves C unchanged for now, which fails about 20% of `arm_mul_mla`, `arm_mull_mlal` and `thumb_data_proc`. No known game depends on it.
 
+Tried 2026-12-12: a radix-4 Booth / carry-save simulation of my own (the
+structure described at bmchtech.github.io/post/multiply: 8 multiplier bits
+per cycle, 4 CSA rows, early termination), with addends sign-extended or 34
+bits wide, the accumulator in the sum or carry row, the negation +1 folded in
+or injected as a row, and widths 64/66/72/128, checking every bit of the final
+sum and carry vectors against the 14,258 flag-setting multiplies in the suite.
+No bit matched every case (best: 88% for 32-bit, 59-84% for the long forms),
+so the real rule depends on internal bit placement that write-up does not pin
+down. The next step would be the ARM patents it cites (Larri 1994, Seal/Larri/
+Jaggar 1994) for the exact array layout.
+
 ### Exclusions
 
 Tests whose expected values come from encodings the ARMv4 ARM calls UNPREDICTABLE, where the suite reflects the emulator that generated it rather than hardware. They are counted and printed, not hidden:
