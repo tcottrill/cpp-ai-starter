@@ -608,7 +608,8 @@ void Arm7tdmi::block_transfer(uint32_t rn, uint32_t list, bool load, bool pre, b
 {
 	uint32_t base = r[rn];
 	uint32_t bytes;
-	if (list == 0) { list = 0x8000; bytes = 0x40; }
+	bool empty = (list == 0);
+	if (empty) { list = 0x8000; bytes = 0x40; }
 	else bytes = (uint32_t)popcount16(list) * 4;
 
 	uint32_t addr, final_base;
@@ -644,7 +645,10 @@ void Arm7tdmi::block_transfer(uint32_t rn, uint32_t list, bool load, bool pre, b
 		idle();
 		if (list & 0x8000) {
 			if (user_bank && spsr_valid()) set_cpsr(cur_spsr());
-			refill();   // r15 keeps the loaded low bits; the fetches are aligned
+			// ARM: r15 keeps the loaded low bits (fetches are aligned). Thumb
+			// (POP {pc}): bit 0 is cleared, except by the empty-list quirk.
+			if ((cpsr & FLAG_T) && !empty) r[15] &= ~1u;
+			refill();
 			return;
 		}
 	} else {
@@ -1050,7 +1054,7 @@ void Arm7tdmi::build_tables()
 		else if ((op & 0xF600) == 0xB400) h = &Arm7tdmi::th_push_pop;
 		else if ((op & 0xF000) == 0xC000) h = &Arm7tdmi::th_ldm_stm;
 		else if ((op & 0xFF00) == 0xDF00) h = &Arm7tdmi::th_swi;
-		else if ((op & 0xFF00) == 0xDE00) h = &Arm7tdmi::th_undefined;
+		// Bcc with condition 1110 branches always (SST results), like AL.
 		else if ((op & 0xF000) == 0xD000) h = &Arm7tdmi::th_bcc;
 		else if ((op & 0xF800) == 0xE000) h = &Arm7tdmi::th_b;
 		else if ((op & 0xF800) == 0xF000) h = &Arm7tdmi::th_bl_prefix;

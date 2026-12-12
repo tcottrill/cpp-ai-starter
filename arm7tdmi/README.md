@@ -49,7 +49,7 @@ tests\build_and_run.bat            (runner options: -v N failures shown per file
 
 The runner compares every register of every bank, CPSR, the SPSRs, the pipeline, the next fetch type and every bus transaction in order (kind, size, address, data, N/S, code, lock).
 
-Status (2026-12-12): every file passes except the multiply carry flag (below).
+Status (2026-12-12): 42 of 45 files pass; the three that fail (`arm_mul_mla`, `arm_mull_mlal`, `thumb_data_proc`) fail only on the multiply carry flag (below).
 
 ### Known gap: the multiply carry flag
 
@@ -68,6 +68,8 @@ Tests whose expected values come from encodings the ARMv4 ARM calls UNPREDICTABL
 - Write-back to r15 by LDR/STR/LDRH/STRH refills from the written value + 4; by LDM/STM from the written value.
 - MRS into r15 does not branch; r15 ends 4 past the value.
 - MSR forces CPSR bit 4 (no 26-bit modes).
+- Thumb `Bcc` with condition 1110 (undefined in the Thumb tables) branches always, as the suite records.
+- Thumb writes to PC (BX, ADD/MOV PC, POP {pc}, BL) clear bit 0.
 
 ## Rules
 
