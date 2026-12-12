@@ -704,7 +704,12 @@ int cpu_lr35902::exec(int cycles)
 		// time is the M-cycles ticked (checked against it below).
 		int expect = 0;
 		uint8_t op = mem_read(reg_PC);
-		if (post_fetch_fn) post_fetch_fn(tick_user);
+		int paused = 0;   // M-cycles the host ran with the CPU paused after the fetch
+		if (post_fetch_fn) {
+			const int before = access_clock;
+			post_fetch_fn(tick_user);
+			paused = access_clock - before;
+		}
 		if (halt_bug) halt_bug = false;   // HALT bug: PC is not advanced this once
 		else          ++reg_PC;
 
@@ -1144,9 +1149,9 @@ int cpu_lr35902::exec(int cycles)
 
 		// 5. Cycle accounting: the M-cycles actually ticked.
 		const int used = access_clock - start_clock;
-		if (used != expect && timing_mismatch_reported < 16) {
+		if (used - paused != expect && timing_mismatch_reported < 16) {
 			++timing_mismatch_reported;
-			LOG_ERROR("LR35902 timing: opcode %02X ticked %d T, documented %d T", op, used, expect);
+			LOG_ERROR("LR35902 timing: opcode %02X ticked %d T, documented %d T", op, used - paused, expect);
 		}
 		cycles -= used;
 		clocktickstotal += used;

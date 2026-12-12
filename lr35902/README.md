@@ -7,7 +7,7 @@ Use this instead of writing another LR35902 or Game Boy CPU core.
 | file | |
 |---|---|
 | `cpu_lr35902.h` / `cpu_lr35902.cpp` | the core |
-| `tests\lr35902_tests.cpp` | timing of every opcode and CB opcode (both outcomes of each conditional), bus order, tricky flags, interrupts, EI, HALT, the HALT bug, STOP (783 checks) |
+| `tests\lr35902_tests.cpp` | timing of every opcode and CB opcode (both outcomes of each conditional), bus order, tricky flags, interrupts, EI, HALT, the HALT bug, STOP (784 checks) |
 | `tests\lr35902_log_build.cpp` | builds the core the way a program does (own translation unit, real `sys_log`) and runs a short program |
 | `tests\build_and_run.bat`, `tests\build_and_run_linux.sh` | build and run both |
 
@@ -51,7 +51,7 @@ cpu.request_interrupt(cpu_lr35902::INT_TIMER);
 | `set_oam_bug_callback(fn)` | `void fn(void*, uint16_t addr)`: an M-cycle in which the inc/dec unit drives addr (INC/DEC rr, PUSH, CALL, RST, JR, LD SP,HL, interrupt entry). |
 | `write_pending`, `write_addr`, `write_value` | Set while the tick callback runs for an M-cycle that ends in a write. |
 | `set_stop_callback(fn)` | `bool fn(void*)` at STOP. Return true for a CGB speed switch: the core pauses for `speed_switch_halt` T-states (0x20008) or until an interrupt. Return false, or set no callback, for STOP mode: `stopped` stays true until the program clears it (a joypad press). |
-| `set_post_fetch_callback(fn)` | Called after each executed opcode fetch, with the CPU paused there (CGB HDMA). |
+| `set_post_fetch_callback(fn)` | Called after each executed opcode fetch, with the CPU paused there (CGB HDMA). For each M-cycle the callback runs the machine, it adds 4 to `access_clock`; that time counts towards `exec` but not towards the timing self-check. |
 
 Registers are public: `reg8[B, C, D, E, H, L, M, A, FLAGS]` (M is unused storage), `reg_SP`, `reg_PC`, and the state `IME`, `halted`, `stopped`, `halt_bug`.
 
@@ -76,7 +76,7 @@ Linux (g++), from any folder; it builds into a temporary folder:
 sh tests/build_and_run_linux.sh
 ```
 
-Both print `783 checks, 0 failures` and `lr35902_log_build: ok`. No ROMs are needed. The timing table in the test is written from the documentation, not from the core. The test includes `cpu_lr35902.cpp` directly so it can count the core's own timing self-check messages.
+Both print `784 checks, 0 failures` and `lr35902_log_build: ok`. No ROMs are needed. The timing table in the test is written from the documentation, not from the core. The test includes `cpu_lr35902.cpp` directly so it can count the core's own timing self-check messages.
 
 ## Rules and traps
 

@@ -69,6 +69,11 @@ static void bus_tick(void* u)
 		b->pending_value = b->cpu->write_value;
 	}
 }
+static void bus_pause(void* u)   // a host that stalls the CPU after a fetch (CGB HDMA)
+{
+	Bus* b = static_cast<Bus*>(u);
+	for (int i = 0; i < 8; ++i) { bus_tick(b); b->cpu->access_clock += 4; }
+}
 static bool bus_stop(void* u)
 {
 	Bus* b = static_cast<Bus*>(u);
@@ -365,6 +370,13 @@ static void test_interrupts()
 		for (int i = 0; i < 6 && m.cpu.reg_PC != 0x0040; ++i) m.step();
 		CHECK(m.cpu.reg_PC == 0x0040 && m.bus.mem[0xCFFE] == 0x01 && m.bus.mem[0xCFFF] == 0xC0,
 		      "HALT, IME on: PC=%04X, pushed %02X%02X", m.cpu.reg_PC, m.bus.mem[0xCFFF], m.bus.mem[0xCFFE]);
+	}
+	{	// Post-fetch pause: the time counts, the self-check does not report it.
+		Machine m;
+		m.cpu.set_post_fetch_callback(bus_pause);
+		m.load({ 0x00 });
+		int t = m.step();
+		CHECK(t == 4 + 32, "NOP with an 8 M-cycle post-fetch pause: %d T", t);
 	}
 	{	// STOP without a callback: stopped, one M-cycle per step.
 		Machine m;

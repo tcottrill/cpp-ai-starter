@@ -224,7 +224,7 @@ In Git Bash set `MSYS_NO_PATHCONV=1` first or the path is rewritten. The script 
 
 **How to integrate.** Copy the two files and compile `cpu_lr35902.cpp`. It logs through `sys_log` (`sys_log.h` on the include path); define `CPU_LR35902_NO_LOG` for that file to build without it. The whole 64 KB map is the program's read and write callbacks; wire $FF0F and $FFFF to the IF and IE calls. Advance the PPU, timer, APU and DMA from the tick callback, not between `exec` calls.
 
-**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC) and `sh tests/build_and_run_linux.sh` (g++) build and run `lr35902_tests` (783 checks: timing of every opcode against a table from the documentation, bus order, flags, interrupts, HALT, STOP) and `lr35902_log_build` (the core as its own translation unit against the real `sys_log`). No ROMs.
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC) and `sh tests/build_and_run_linux.sh` (g++) build and run `lr35902_tests` (784 checks: timing of every opcode against a table from the documentation, bus order, flags, interrupts, HALT, STOP) and `lr35902_log_build` (the core as its own translation unit against the real `sys_log`). No ROMs.
 
 **Rules and traps.**
 
