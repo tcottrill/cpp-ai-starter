@@ -31,3 +31,6 @@ Thumbs.db
 
 # Logs written by the examples and tests
 *.log
+
+# SingleStepTests ARM7TDMI data (MIT, ~880 MB): downloaded by arm7tdmi/tests/fetch_sst.*
+arm7tdmi/tests/data/
