@@ -1,6 +1,6 @@
 # C++ starter modules: instructions for AI agents
 
-This repository holds reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, a Vulkan 1.3 core, audio, input, logging, config files, image loaders, zip, a 6502 core, a 68000 core. Each module is small, has no outside dependencies beyond what its section names, and comes with tests. Read the table below before you write any window layer, Vulkan device or frame code, 6502 or 68000 core, ini reader, logger, image loader, zip code or input code. If a module here does the job, use it. Do not write a new one.
+This repository holds reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, a Vulkan 1.3 core, audio, input, logging, config files, image loaders, zip, a 6502 core, a 68000 core, a Game Boy CPU core. Each module is small, has no outside dependencies beyond what its section names, and comes with tests. Read the table below before you write any window layer, Vulkan device or frame code, 6502, 68000 or LR35902 core, ini reader, logger, image loader, zip code or input code. If a module here does the job, use it. Do not write a new one.
 
 ## Using a module in another project
 
@@ -39,6 +39,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | `input` | Gamepad/joystick layer (XInput, DirectInput, WinMM, evdev), Linux keyboard/mouse over evdev, action mapper and rebinding-menu model | Windows, Linux | the program reads pads or joysticks, or needs named actions and a rebind screen |
 | `jpeg_loader` | JPEG decoder (decode only) | Windows, Linux | a program loads `.jpg` files or memory images |
 | `layered_settings` | Ini store with "first section in a chain wins" lookup, keeps unknown keys | any (plain C++17) | settings come in layers (game, then device) and unknown keys must survive a save |
+| `lr35902` | Sharp LR35902 (Game Boy / Game Boy Color CPU) core, M-cycle timed, callback memory, interrupts, HALT, STOP/speed switch | any (plain C++17) | any task needs a Game Boy CPU. Never write a new LR35902 core |
 | `m68000` | Motorola MC68000 core with cycle timing, per-instance, handler-table memory, trace and address-error exceptions | any (plain C++17) | any task needs a 68000 CPU. Never write a new 68000 core |
 | `monitor_select` | Stable multi-monitor selection (`monsel`) | Windows | a Win32 program opens or restores a window on a chosen monitor |
 | `native_window` | Wayland window/input library with EGL binding (CMake) | Linux | a program needs its own Wayland window layer (normally reached through `window`) |
@@ -57,6 +58,7 @@ Hard rules from the developer:
 
 - Never write a new 6502 core. Use `ref6502`.
 - Never write a new 68000 core. Use `m68000`.
+- Never write a new LR35902 (Game Boy CPU) core. Use `lr35902`.
 - Never pick a monitor by `EnumDisplayMonitors`, DXGI or SDL index. The order changes when the driver re-enumerates. Use `monsel`.
 - Never write a new WinMain, window procedure, or X11 or Wayland window code in a program. Use `window`, and change the master first.
 - Never write new Vulkan device, swapchain or frame code in a program. Use `vk_core`, and change the master first.
@@ -209,6 +211,28 @@ In Git Bash set `MSYS_NO_PATHCONV=1` first or the path is rewritten. The script 
 **Tests.** `tests\build.bat` builds, runs and deletes its output. The test source is AAE's with one changed include (`microtest.h` kept in `tests\`).
 
 **Rules and traps.** Unknown sections and keys survive a save. `[name]` runs to the LAST `]` on the line. `Load` of a missing file succeeds with an empty store. `Save` is atomic. Check a vendored copy with `fc /b`. This is not `inifile`: that one has a single global file and different parsing rules (case handling, section order). Do not mix the two on one file without reading both READMEs.
+
+---
+
+## lr35902
+
+**What it is.** The Game Boy and Game Boy Color CPU (Sharp LR35902) in C++17: `cpu_lr35902.h` and `cpu_lr35902.cpp`. Timed per M-cycle: before every bus access and internal cycle it calls the program's tick callback, so the rest of the machine advances in step. All documented opcodes and the CB block, IF/IE inside the core, 20 T interrupt dispatch, EI delay, HALT with the chip's timing and the HALT bug, STOP with a hook for the CGB speed switch. MIT. Source: `lr35902\README.md`.
+
+**Use it for.** Any task that needs a Game Boy CPU: an emulator, a test oracle, a disassembly tool. Never write a new LR35902 core.
+
+**Entry points.** `cpu_lr35902(read, write, user)` with `uint8_t read(void*, uint16_t)` and `void write(void*, uint16_t, uint8_t)`, `set_tick_callback`, `exec(cycles)` (whole steps, returns the residual), `reset()`, `get_ticks(reset)`, `request_interrupt(mask)`, `get_IF/set_IF/get_IE/set_IE`. Hooks for exact Game Boy hardware: `set_half_tick_callback`, `cgb_halt_timing`, `set_oam_bug_callback`, `write_pending`/`write_addr`/`write_value`, `set_stop_callback`, `set_post_fetch_callback`. Public registers `reg8[]`, `reg_SP`, `reg_PC`.
+
+**How to integrate.** Copy the two files and compile `cpu_lr35902.cpp`. It logs through `sys_log` (`sys_log.h` on the include path); define `CPU_LR35902_NO_LOG` for that file to build without it. The whole 64 KB map is the program's read and write callbacks; wire $FF0F and $FFFF to the IF and IE calls. Advance the PPU, timer, APU and DMA from the tick callback, not between `exec` calls.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC) and `sh tests/build_and_run_linux.sh` (g++) build and run `lr35902_tests` (783 checks: timing of every opcode against a table from the documentation, bus order, flags, interrupts, HALT, STOP) and `lr35902_log_build` (the core as its own translation unit against the real `sys_log`). No ROMs.
+
+**Rules and traps.**
+
+- The tick callback runs before the access of its M-cycle.
+- `reset()` leaves PC at 0 and SP at $FFFE; set the post-boot registers yourself when there is no boot ROM.
+- A halted or stopped CPU still ticks through the callback.
+- Illegal opcodes run as NOPs and are logged; the chip locks up.
+- If it lacks something, extend this core and keep the tests passing.
 
 ---
 
@@ -557,7 +581,7 @@ Only combinations the modules' own docs support are listed.
 
 **Emulator.**
 
-- CPU: `ref6502` for a plain 6502 (callback memory, you schedule NMIs), which has no cycle counting: extend it there if a program needs cycle timing. `m68000` for a 68000, with cycle timing (handler-table memory, `exec(cycles)` slices, `irq_line`); it needs `sys_log` unless built with `CPU_M68000_NO_LOG`.
+- CPU: `ref6502` for a plain 6502 (callback memory, you schedule NMIs), which has no cycle counting: extend it there if a program needs cycle timing. `m68000` for a 68000, with cycle timing (handler-table memory, `exec(cycles)` slices, `irq_line`); it needs `sys_log` unless built with `CPU_M68000_NO_LOG`. `lr35902` for a Game Boy CPU, M-cycle timed through a tick callback (callback memory); it needs `sys_log` unless built with `CPU_LR35902_NO_LOG`.
 - ROM zips: `zip_reader` (`zipReadRom`, `ZipArchive`).
 - Output and input: `window`, `audio`, `input`/`rawinput` as above, `sys_log`, `inifile`. AAE is the program all of these were extracted from; its tree shows the working arrangement.
 - Video: Vulkan through `vk_core` with the surface from `window`. An emulator that paces itself to the emulated machine's frame rate asks for `VkPresentPref::LowLatency` and runs its limiter only while `VK_NeedsFrameLimiter(ctx)` is true (MAILBOX or IMMEDIATE); with FIFO (the default, or LowLatency's fallback) the display paces it and it runs no limiter.
@@ -587,6 +611,7 @@ Where the tests run:
 | `input` | `tests\build_and_run.bat`, `tests\build_mapper_tests.bat` | `wsl -e sh /mnt/c/path/to/this/repo/input/tests/build_and_run_linux.sh` (Git Bash: `MSYS_NO_PATHCONV=1`) |
 | `jpeg_loader` | `tests\build_and_run.bat` | `g++ ... tests/jpeg_loader_tests.cpp jpeg_loader.cpp ... && /tmp/t tests/data` |
 | `layered_settings` | `tests\build.bat` | none documented |
+| `lr35902` | `tests\build_and_run.bat` | `sh tests/build_and_run_linux.sh` |
 | `m68000` | `tests\build_and_run.bat` | `sh tests/build_and_run_linux.sh` |
 | `monitor_select` | `test\build.bat` (manual list tool) | not applicable |
 | `native_window` | not applicable | in WSL: `cmake -S /mnt/c/path/to/this/repo/native_window -B ~/build/native_window -G Ninja -DBUILD_TESTING=ON -DNATIVE_WINDOW_BUILD_EGL=ON`, build, `ctest --test-dir ~/build/native_window` (build under `~`, never under `/mnt/c`) |
