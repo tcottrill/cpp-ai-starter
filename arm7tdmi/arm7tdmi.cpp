@@ -322,10 +322,65 @@ uint32_t Arm7tdmi::shift_reg(uint32_t type, uint32_t v, uint32_t amount, bool& c
 	}
 }
 
-void Arm7tdmi::multiply_carry(uint32_t, bool, bool, bool)
+// C after a flag-setting multiply. ARMv4 calls it unpredictable; the ARM7TDMI
+// leaves there one bit of the carry word of its carry-save multiplier, the
+// last bit the barrel shifter moves out when it lines that word up for the
+// final addition. This follows the multiplier far enough to know that bit.
+//
+// The multiplier works on Rs two bits (one radix-4 Booth digit) per adder row,
+// four rows per cycle, on a 33-bit slice that moves up two bits per row:
+//  - bit 0 of Rs is dealt with before the first row: if it is set, NOT Rm
+//    starts in the carry word (and the final addition supplies the +1);
+//  - the accumulator starts in the sum word; in the long forms its bits above
+//    the slice enter two per row;
+//  - row j adds 0, Rm, 2Rm or the inverse of Rm or 2Rm, chosen by Rs bits
+//    2j..2j+2, and puts the +1 of an inverted addend in the free low bit of
+//    its carry output;
+//  - sign extension above the slice is folded into two bits per row (the
+//    inverted top bits of the carry word and of the addend).
+// C is bit 31 of the complete carry word, or bit 63 when a long multiply runs
+// all four cycles. Sources and test coverage: README.
+void Arm7tdmi::multiply_carry(uint32_t rm, uint32_t rs, uint64_t acc, bool sign, bool longmul)
 {
-	// The ARM7TDMI leaves C with a value its multiplier produces internally;
-	// ARMv4 calls it unpredictable. Unchanged for now (see README).
+	const int cycles = mul_cycles(rs, sign);
+	if (cycles == 4 && !longmul) {
+		// Bit 31 is the +1 of the last row: set when its digit is negative.
+		set_c((rs >> 30) == 2);
+		return;
+	}
+
+	const uint64_t SLICE = 0x1FFFFFFFFull;                 // 33 bits
+	const uint64_t a = sign ? (uint64_t)(int64_t)(int32_t)rm : rm;   // multiplicand
+	const uint64_t m = sign ? (uint64_t)(int64_t)(int32_t)rs : rs;   // multiplier
+	// The slice starts at bit 1 of the result.
+	uint64_t sum   = (acc >> 1) & SLICE;
+	uint64_t carry = (m & 1) ? (~a >> 1) & SLICE : 0;
+	uint64_t acc_hi = acc >> 34;                           // not yet in the slice
+
+	for (int row = 0; row < 4 * cycles; row++) {
+		uint64_t addend;
+		uint64_t plus1 = 0;
+		switch ((m >> (2 * row)) & 7) {
+		case 1: case 2: addend = a; break;
+		case 3:         addend = a << 1; break;
+		case 4:         addend = ~(a << 1); plus1 = 1; break;
+		case 5: case 6: addend = ~a; plus1 = 1; break;
+		default:        addend = 0; break;
+		}
+		const uint64_t x = addend & SLICE;
+		uint64_t s = sum ^ x ^ carry;
+		uint64_t c = (((sum & x) | (x & carry) | (carry & sum)) << 1) | plus1;
+		// Above the slice: the next accumulator bit and the two inverted sign
+		// bits go into the sum word, the accumulator bit after it (inverted)
+		// to the top of the carry word.
+		s |= ((acc_hi & 1) + ((~carry >> 32) & 1) + ((~addend >> 33) & 1)) << 33;
+		c |= ((~acc_hi >> 1) & 1) << 34;
+		acc_hi >>= 2;
+		sum   = s >> 2;
+		carry = c >> 2;
+	}
+	// The slice now starts at bit 8*cycles + 1 of the result.
+	set_c((carry >> (cycles == 4 ? 30 : 30 - 8 * cycles)) & 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -447,16 +502,17 @@ void Arm7tdmi::arm_mul(uint32_t op)
 	bool     s   = (op >> 20) & 1;
 	uint32_t rdi = (op >> 16) & 15;
 	uint32_t rn  = (op >> 12) & 15;
+	prefetch();
+	// The operands are read after the fetch: r15 as +12.
 	uint32_t rs  = r[(op >> 8) & 15];
 	uint32_t rm  = r[op & 15];
-	uint32_t res = rm * rs;
-	prefetch();
-	if (acc) res += r[rn];   // read after the fetch: r15 as +12
+	uint32_t addend = acc ? r[rn] : 0;
+	uint32_t res = rm * rs + addend;
 	int m = mul_cycles(rs, true) + (acc ? 1 : 0);
 	for (int i = 0; i < m; i++) idle();
 	if (s) {
 		set_nz(res);
-		multiply_carry(rs, true, acc, false);
+		multiply_carry(rm, rs, addend, true, false);
 	}
 	if (rdi == 15) { branch_to(res); return; }
 	r[rdi] = res;
@@ -469,21 +525,25 @@ void Arm7tdmi::arm_mull(uint32_t op)
 	bool     s    = (op >> 20) & 1;
 	uint32_t hi   = (op >> 16) & 15;
 	uint32_t lo   = (op >> 12) & 15;
+	prefetch();
+	// The operands are read after the fetch: r15 as +12.
 	uint32_t rs   = r[(op >> 8) & 15];
 	uint32_t rm   = r[op & 15];
 	uint64_t res;
 	if (sign) res = (uint64_t)((int64_t)(int32_t)rm * (int64_t)(int32_t)rs);
 	else      res = (uint64_t)rm * rs;
-	if (acc) res += ((uint64_t)r[hi] << 32) | r[lo];
-	prefetch();
+	uint64_t addend = acc ? ((uint64_t)r[hi] << 32) | r[lo] : 0;
+	res += addend;
 	int m = mul_cycles(rs, sign) + 1 + (acc ? 1 : 0);
 	for (int i = 0; i < m; i++) idle();
 	r[lo] = (uint32_t)res;
 	r[hi] = (uint32_t)(res >> 32);
 	if (s) {
 		cpsr = (cpsr & ~(FLAG_N | FLAG_Z)) | ((uint32_t)(res >> 32) & FLAG_N) | (res == 0 ? FLAG_Z : 0);
-		multiply_carry(rs, sign, acc, true);
+		multiply_carry(rm, rs, addend, sign, true);
 	}
+	// r15 as a destination (unpredictable in ARMv4) branches, as the suite records.
+	if (hi == 15 || lo == 15) branch_to(r[15]);
 }
 
 void Arm7tdmi::arm_swp(uint32_t op)
@@ -759,7 +819,7 @@ void Arm7tdmi::th_alu(uint32_t op)
 		for (int i = 0; i < m; i++) idle();
 		r[rdi] = res;
 		set_nz(res);
-		multiply_carry(a, true, false, false);
+		multiply_carry(b, a, 0, true, false);
 		return;
 	}
 	case 0xE: res = a & ~b; prefetch(); r[rdi] = res; set_nz(res); return;            // BIC

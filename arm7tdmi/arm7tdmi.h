@@ -142,7 +142,7 @@ private:
 	uint32_t op_sub(uint32_t a, uint32_t b, bool c, bool s);   // a - b - !c
 	uint32_t shift_imm(uint32_t type, uint32_t v, uint32_t amount, bool& c);
 	uint32_t shift_reg(uint32_t type, uint32_t v, uint32_t amount, bool& c);
-	void     multiply_carry(uint32_t rs, bool sign, bool acc, bool longmul);
+	void     multiply_carry(uint32_t rm, uint32_t rs, uint64_t acc, bool sign, bool longmul);
 
 	bool     spsr_valid() const;
 	uint32_t& cur_spsr() { return spsr[bank_of(cpsr & 0x1F)]; }
