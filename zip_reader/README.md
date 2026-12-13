@@ -80,7 +80,9 @@ or has a `..` component fails with `BadName`.
 * `openMemory` images up to 2 GB; a file opened by path has no archive size limit
   (64-bit offsets).
 * A central directory over 1 GiB is refused (`TooLarge`); a single entry is
-  limited to 256 MiB uncompressed.
+  limited to 2 GB uncompressed (2 GiB less 16 bytes). `read` holds the whole
+  entry in memory, and for a file opened by path the compressed bytes as well,
+  so a large Deflate entry needs its compressed plus its uncompressed size.
 * Every offset and size is checked against the real archive size; a short read
   is `Corrupt`.
 

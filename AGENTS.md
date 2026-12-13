@@ -557,7 +557,7 @@ wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/window && bash tests/
 
 **Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC). Linux: `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/zip_reader_tests.cpp zip_reader.cpp -o /tmp/t && /tmp/t`.
 
-**Rules and traps.** No encryption, no methods other than Stored and Deflate. Writing Zip64 is not supported (`TooLarge`). `ZipWriter` writes nothing until `close()`. One `ZipArchive` or `ZipWriter` is not thread-safe; the free functions are.
+**Rules and traps.** No encryption, no methods other than Stored and Deflate. Writing Zip64 is not supported (`TooLarge`). `ZipWriter` writes nothing until `close()`. One entry can be up to 2 GB uncompressed and is read and written whole in memory. One `ZipArchive` or `ZipWriter` is not thread-safe; the free functions are.
 
 ---
 

@@ -830,6 +830,78 @@ static void test_reader_files(const fs::path& dir) {
     }
 }
 
+// ---------------------------------------------------------------- large entries
+
+static void test_large_entry(const fs::path& dir) {
+    // An entry over the old 256 MiB limit goes through the writer and back
+    // through the reader. Mostly zeros so it compresses quickly, with the
+    // block number stamped every 4096 bytes so misplaced data is seen.
+    {
+        const size_t size = 300u * 1024u * 1024u + 12345u;
+        Bytes big(size, 0);
+        for (size_t i = 0; i + 4 <= size; i += 4096) {
+            const uint32_t n = (uint32_t)(i / 4096);
+            big[i] = (uint8_t)n; big[i + 1] = (uint8_t)(n >> 8);
+            big[i + 2] = (uint8_t)(n >> 16); big[i + 3] = (uint8_t)(n >> 24);
+        }
+        const fs::path zipPath = dir / "large.zip";
+        ZipWriter w;
+        CHECK(w.open(zipPath, ZipWriteMode::Create));
+        CHECK(w.add("big.bin", big.data(), big.size()));
+        CHECK(w.close());
+
+        ZipArchive a;
+        CHECK(a.open(zipPath));
+        const ZipEntry* e = a.find("big.bin");
+        CHECK(e != nullptr);
+        if (e) {
+            CHECK(e->size == size);
+            CHECK(e->method == 8);
+            Bytes out;
+            CHECK(a.read(*e, out));
+            CHECK(a.error() == ZipError::None);
+            CHECK(out.size() == size);
+            CHECK(out.size() == size && std::memcmp(out.data(), big.data(), size) == 0);
+        }
+        a.close();
+        std::error_code ec;
+        fs::remove(zipPath, ec);
+    }
+
+    // The limit itself, without the memory: a directory that claims a size
+    // over it is TooLarge before anything is allocated; one at the limit gets
+    // past that check and fails on the impossible expansion ratio instead.
+    {
+        TestEntry t;
+        t.name = "claim.bin";
+        t.data = "x";
+        t.method = 8;
+        Bytes z = buildZip({t});
+        const size_t cd = 30 + t.name.size() + t.data.size();   // central directory record
+        const auto setSize = [&](uint32_t v) {
+            z[cd + 24] = (uint8_t)v; z[cd + 25] = (uint8_t)(v >> 8);
+            z[cd + 26] = (uint8_t)(v >> 16); z[cd + 27] = (uint8_t)(v >> 24);
+        };
+        Bytes out;
+        setSize(0x7FFFFFF1u);
+        ZipArchive over;
+        CHECK(over.openMemory(z.data(), z.size()));
+        CHECK(over.entries().size() == 1);
+        if (over.entries().size() == 1) {
+            CHECK(!over.read(over.entries()[0], out));
+            CHECK(over.error() == ZipError::TooLarge);
+        }
+        setSize(0x7FFFFFF0u);
+        ZipArchive at;
+        CHECK(at.openMemory(z.data(), z.size()));
+        CHECK(at.entries().size() == 1);
+        if (at.entries().size() == 1) {
+            CHECK(!at.read(at.entries()[0], out));
+            CHECK(at.error() == ZipError::BadData);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- main
 
 int main() {
@@ -840,6 +912,7 @@ int main() {
     test_deflate();
     test_writer(dir);
     test_reader_files(dir);
+    test_large_entry(dir);
 
     std::error_code ec;
     fs::remove_all(dir, ec);

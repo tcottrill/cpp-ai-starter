@@ -416,7 +416,9 @@ std::string_view baseName(std::string_view s) {
     return slash == std::string_view::npos ? s : s.substr(slash + 1);
 }
 
-const size_t kMaxEntrySize = 256u * 1024u * 1024u;
+// Largest entry read() returns: 2 GiB less 16 bytes, the same size up to which
+// the compressor looks for matches, so anything read back can be written again.
+const size_t kMaxEntrySize = 0x7FFFFFF0u;
 const std::streamoff kMaxZipSize = 0x7FFFFFFF;
 
 // One central directory record, everything the reader and the writer need.

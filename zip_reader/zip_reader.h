@@ -27,7 +27,7 @@
 // an open archive cannot be replaced or deleted. openMemory() copies a zip
 // image instead (max 2 GB); a file opened by path has no whole-archive size
 // limit (offsets are 64-bit), but a central directory over 1 GiB is refused
-// (TooLarge), and a single entry is limited to 256 MiB uncompressed.
+// (TooLarge), and a single entry is limited to 2 GB uncompressed.
 // Every offset and size is checked against the real archive size, and a short
 // read is Corrupt. read() can be called for any number of entries. Zip64
 // records are read (some tools write them
@@ -51,7 +51,7 @@ enum class ZipError
 {
 	None,
 	OpenFailed,          // file missing or unreadable
-	TooLarge,            // memory image over 2 GB, directory over 1 GiB, or an entry over 256 MB (writing: over the non-Zip64 limits)
+	TooLarge,            // memory image over 2 GB, directory over 1 GiB, or an entry over 2 GB (writing: over the non-Zip64 limits)
 	NotZip,              // no end of central directory record
 	Corrupt,             // directory or headers inconsistent or truncated
 	NoEntry,             // no file in the zip (or none matching)
