@@ -34,6 +34,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | Module | What it gives you | Platforms | Use it when ... |
 |---|---|---|---|
 | `arm7tdmi` | ARM7TDMI (ARMv4T, ARM and Thumb) core, bus-cycle timed through access-level callbacks, clean-room, SingleStepTests runner | any (plain C++17) | any task needs an ARM7TDMI (GBA, Nintendo DS ARM7). Never write a new ARM core |
+| `arm946e` | ARM946E-S (ARMv5TE, ARM and Thumb) core built from `arm7tdmi`: CP15, ITCM/DTCM, high vectors, same bus callbacks | any (plain C++17) | any task needs an ARM9 / ARMv5TE (the Nintendo DS ARM9). Never write a new ARM core |
 | `audio` | Mixer (samples, streams, groups), software voice mixer, XAudio2 and WASAPI backends, ALSA/PipeWire backend, WAV capture, optional OGG and MP3 decode | Windows, Linux | the program plays sound, needs a mixer, or records its audio to WAV |
 | `gb_psg` | Game Boy sound channels (2 pulse, wave, noise), registers, frame sequencer; DMG, CGB and GBA models; channel layer only, the host mixes | any (plain C++17) | a GB, GBC or GBA program needs the PSG channels. Never write new GB sound channel code |
 | `glgen` | Python generator for a minimal OpenGL/WGL loader (`aae_gl.*`, `aae_wgl.*`) | Windows, Linux | a program calls OpenGL functions and needs a loader |
@@ -609,6 +610,7 @@ Where the tests run:
 |---|---|---|
 | `audio` | `tests\build_voice_mixer.bat`, `tests\build_mixer_decode.bat <ogg> <mp3>`; other scripts need path edits | none documented |
 | `arm7tdmi` | `tests\fetch_sst.ps1` once, then `tests\build_and_run.bat` | `sh tests/fetch_sst.sh`, then build `tests/sst_runner.cpp` with `arm7tdmi.cpp` |
+| `arm946e` | `..\arm7tdmi\tests\fetch_sst.ps1` once, then `tests\build_and_run.bat` | build `tests/arm946e_tests.cpp` and `tests/sst_runner.cpp` with `arm946e.cpp` |
 | `gb_psg` | `tests\build_and_run.bat` (also runs the GB sound ROMs through `Sharp_LR35902` when present) | none documented |
 | `glgen` | `tests\check_aae.bat <AAE repo>` | none documented |
 | `inifile` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -I. tests/inifile_tests.cpp iniFile.cpp -o /tmp/t && /tmp/t` |

@@ -86,4 +86,4 @@ Tests whose expected values come from encodings the ARMv4 ARM calls UNPREDICTABL
 
 ## Rules
 
-- If the core lacks something, extend it here and keep the tests passing. Do not start a second ARM core.
+- If the core lacks something, extend it here and keep the tests passing. Do not start another ARM core: the ARMv5TE sibling for the Nintendo DS ARM9 is `..\arm946e`, built from this code. A fix here to behaviour the two share goes into `arm946e` too (and its tests).
