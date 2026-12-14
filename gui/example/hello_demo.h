@@ -60,6 +60,8 @@ public:
     const std::string& Name() const { return name_; }
     int  Clicks() const { return clicks_; }
     bool ModalOpen() const { return modalOpen_; }
+    // The modal popup or the File menu was open when the last frame was built.
+    bool AnyPopupOpen() const { return modalOpen_ || menuOpen_; }
 
 private:
     UIInputState   input_;
@@ -80,5 +82,6 @@ private:
     std::string name_ = "type here";
     int         clicks_ = 0;
     bool        modalOpen_ = false;
+    bool        menuOpen_ = false;
     Rects       rects_;
 };

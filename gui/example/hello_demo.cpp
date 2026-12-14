@@ -126,10 +126,12 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
     {
         const UIId modalId = ui_.GetId("hello-modal");
 
+        menuOpen_ = false;
         if (ui_.BeginMenuBar())
         {
             if (ui_.BeginMenu("File"))
             {
+                menuOpen_ = true;
                 if (ui_.MenuItem("Open dialog"))
                     modalRequested_ = true;
                 if (ui_.MenuItem("Quit"))

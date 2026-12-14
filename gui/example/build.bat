@@ -43,7 +43,7 @@ set "GUIBACK="%G%\backends\ui_renderer_gl.cpp" "%G%\backends\ui_renderer_vk.cpp"
 set "SIBLINGS="%R%\sys_log\sys_log.cpp" "%R%\png_loader\png_loader.cpp" "%R%\zip_reader\zip_reader.cpp""
 set "VKCORE="%R%\vk_core\vk_loader.cpp" "%R%\vk_core\vk_device.cpp" "%R%\vk_core\vk_swapchain.cpp" "%R%\vk_core\vk_frame.cpp" "%R%\vk_core\vk_screen_pass.cpp" "%R%\vk_core\vk_memory.cpp" "%R%\vk_core\vk_upload.cpp" "%R%\vk_core\vk_texture.cpp" "%R%\vk_core\vk_pipeline.cpp" "%R%\vk_core\vk_frame_alloc.cpp" "%R%\vk_core\vk_hdr.cpp""
 set "WINDOW="%R%\window\window_layout.cpp" "%R%\window\window_args.cpp" "%R%\window\win32\*.cpp" "%R%\monitor_select\monitor_select.cpp""
-set "MINE=hello_gui.cpp hello_demo.cpp hello_vk.cpp hello_gl.cpp hello_win32.cpp"
+set "MINE=hello_gui.cpp hello_main_win32.cpp hello_demo.cpp hello_vk.cpp hello_gl.cpp hello_win32.cpp"
 set "LOADER=aae_gl.c aae_wgl.c"
 
 rem Module sources: warnings at /W4 (the level the module's tests use), never /WX.

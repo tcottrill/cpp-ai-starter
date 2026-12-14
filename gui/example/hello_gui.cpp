@@ -5,21 +5,25 @@
 // gui renderers and fonts, and the widgets of hello_demo.cpp.
 //
 //   hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input]
-//             [--validation] [--modal]
+//             [--validation] [--modal] [-x11|-wayland (Linux)]
 //
 //   --backend     vk (default) or gl
-//   --font        a TrueType file; default is Arial from the Windows fonts folder
+//   --font        a TrueType file; default is the platform's (Arial on Windows,
+//                 DejaVu Sans or another common font on Linux)
 //   --shot        draw a fixed number of frames, save the last one as a PNG, exit 0
 //   --script      resize: resize the window, open the modal popup, check it fits
 //                 minimize: minimize, run frames, restore, check a frame is drawn
 //                 input: feed pointer and key events through the same event
 //                 handlers the window calls, check what the widgets did
-//                 (all exit 1 on a failed check, and need no person)
+//                 (all exit 1 on a failed check, and need no person; a script that the
+//                 platform cannot run says SKIP with the reason and exits 77)
 //   --validation  Vulkan: the Khronos validation layer (with synchronization checks)
 //   --modal       open the modal popup at start
 //
 // This file is the host: window events in, frames out. The widgets are in
-// hello_demo.cpp; the two graphics backends are in hello_vk.cpp and hello_gl.cpp.
+// hello_demo.cpp; the two graphics backends are in hello_vk.cpp and hello_gl.cpp;
+// everything that differs per operating system is behind hello_platform.h.
+// It includes no OS header.
 // ===========================================================================
 #include <algorithm>
 #include <chrono>
@@ -37,9 +41,10 @@
 #include <thread>
 #include <vector>
 
+#include "hello_app.h"
 #include "hello_backend.h"
 #include "hello_demo.h"
-#include "hello_win32.h"
+#include "hello_platform.h"
 
 #include "png_loader.h"
 #include "sys_log.h"
@@ -49,11 +54,9 @@
 #include "ui_key_mods.h"
 #include "ui_navigation_events.h"
 #include "ui_navigation_win32.h"
-#include "ui_platform_win32.h"
 #include "ui_text_input_events.h"
 #include "vk_core.h"
 #include "window_keys.h"
-#include "win32/win32_args.h"
 
 namespace
 {
@@ -97,7 +100,7 @@ namespace
         s.clientWidth = ws.clientWidth;
         s.clientHeight = ws.clientHeight;
         s.focused = g_in.focused || g_in.assumeFocused;
-        s.keyMods = UIPlatformWin32_KeyMods();
+        s.keyMods = hello_platform::KeyMods();
         s.timeSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         return s;
     }
@@ -161,7 +164,21 @@ namespace
 
         bool OnKeyDown(uint32_t key, bool repeat) override
         {
-            const uint32_t mods = UIPlatformWin32_KeyMods();
+            hello_platform::NoteKey(key, true);
+            const uint32_t mods = hello_platform::KeyMods();
+
+            // Where a window has no title bar and no Alt+F4 (a desktop in Game Mode), Escape
+            // with nothing to close, or Ctrl+Q, ends the program. File > Quit does too.
+            if (hello_platform::EscapeQuits() && !repeat)
+            {
+                const bool nothingOpen = !UITextInputEvents::AnyFocused() && !demo_.AnyPopupOpen();
+                if ((key == WKEY_ESCAPE && nothingOpen) || (key == 'Q' && UIKeyMods_IsShortcut(mods)))
+                {
+                    LOG_INFO("quit requested by the keyboard");
+                    GetSystemWindow().RequestQuit(0);
+                    return true;
+                }
+            }
 
             UINavigationKey nav;
             if (UINavigationWin32::TryMapVirtualKey(key, nav, (mods & UI_KEYMOD_SHIFT) != 0))
@@ -192,7 +209,11 @@ namespace
             return false;
         }
 
-        void OnKeyUp(uint32_t key) override { g_in.heldNav.erase(key); }
+        void OnKeyUp(uint32_t key) override
+        {
+            hello_platform::NoteKey(key, false);
+            g_in.heldNav.erase(key);
+        }
 
         // ---- one frame -----------------------------------------------------
         // Returns true when a frame was presented.
@@ -254,6 +275,11 @@ namespace
         }
 
         bool Failed() const { return failed_; }
+        int  ChecksRun() const { return checks_; }
+        int  ChecksSkipped() const { return skippedChecks_; }
+        // The whole script could not run on this platform (SKIP, exit 77).
+        bool ScriptSkipped() const { return scriptSkipped_; }
+        const std::string& SkipReason() const { return skipReason_; }
         bool ShotTaken() const { return shotTaken_; }
         const HelloImage& Shot() const { return shot_; }
         int  Frames() const { return frames_; }
@@ -262,6 +288,17 @@ namespace
         bool ScriptDone() const { return step_ == Step::Done; }
 
     private:
+        // The script cannot go on here: say so, finish it, and let the exit code
+        // (77, not 0) and the summary line carry it.
+        void SkipScript(const std::string& reason, ISystemWindow& window)
+        {
+            LOG_WARN("script SKIPPED: %s", reason.c_str());
+            scriptSkipped_ = true;
+            skipReason_ = reason;
+            step_ = Step::Done;
+            window.RequestQuit(failed_ ? 1 : 0);
+        }
+
         void Fail(const char* fmt, ...)
         {
             char text[512];
@@ -286,8 +323,18 @@ namespace
             if (stageFrame_ == 0)
             {
                 const Stage& st = stages[stage_];
-                if (st.w > 0 && !hello_win32::ResizeClient(st.w, st.h))
-                    Fail("the OS refused to resize the window to %dx%d", st.w, st.h);
+                std::string why;
+                if (st.w > 0)
+                {
+                    const hello_platform::WindowOp op = hello_platform::ResizeClient(st.w, st.h, &why);
+                    if (op == hello_platform::WindowOp::Unsupported)
+                    {
+                        SkipScript("this platform cannot resize the window: " + why, window);
+                        return;
+                    }
+                    if (op == hello_platform::WindowOp::Refused)
+                        Fail("the OS refused to resize the window to %dx%d (%s)", st.w, st.h, why.c_str());
+                }
                 if (stage_ == 0)
                     demo_.RequestModal();   // the same flag a click on the button sets
             }
@@ -297,14 +344,17 @@ namespace
 
             const Stage& st = stages[stage_];
             const int cw = window.ClientWidth(), ch = window.ClientHeight();
+            ++checks_;
             if (st.w > 0 && (cw != st.w || ch != st.h))
                 Fail("asked for a %dx%d client area, the window has %dx%d", st.w, st.h, cw, ch);
 
             const Vec2 canvas = demo_.Context().CanvasSize();
+            ++checks_;
             if (static_cast<int>(canvas.x) != cw || static_cast<int>(canvas.y) != ch)
                 Fail("canvas %.0fx%.0f differs from the client area %dx%d", canvas.x, canvas.y, cw, ch);
 
             Rect2D modal;
+            ++checks_;
             if (!demo_.ModalRect(modal))
             {
                 Fail("%dx%d: the modal popup panel was not drawn", cw, ch);
@@ -340,13 +390,22 @@ namespace
             case Step::Warmup:
                 if (stageFrame_ == 8)
                 {
+                    ++checks_;
                     if (presentedFrames_ == 0)
                         Fail("no frame was presented before minimizing");
-                    if (!hello_win32::Minimize())
-                        Fail("the OS refused to minimize the window");
+                    std::string why;
+                    const hello_platform::WindowOp op = hello_platform::Minimize(&why);
+                    if (op == hello_platform::WindowOp::Unsupported)
+                    {
+                        SkipScript("this platform cannot minimize the window: " + why, window);
+                        break;
+                    }
+                    if (op == hello_platform::WindowOp::Refused)
+                        Fail("the OS refused to minimize the window (%s)", why.c_str());
                     step_ = Step::Minimized;
                     stageFrame_ = 0;
                     presentedAtMinimize_ = presentedFrames_;
+                    minimizeAsked_ = std::chrono::steady_clock::now();
                 }
                 break;
             case Step::Minimized:
@@ -354,13 +413,33 @@ namespace
                     LOG_WARN("minimize: the window does not report minimized yet");
                 if (stageFrame_ >= 40)   // frames run with a zero client area
                 {
+                    // Where the window manager may take its time (Linux), the answer is awaited
+                    // for a bounded number of seconds; a manager that never answers ignored the
+                    // request, which is a SKIP, not a pass and not a failure.
+                    const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - minimizeAsked_).count();
+                    if (!window.State().minimized && waited < hello_platform::MinimizeWaitSeconds())
+                    {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5));   // a bounded wait, not a spin
+                        break;
+                    }
                     LOG_INFO("minimize check: minimized=%d client=%dx%d, %d frames skipped, %d presented while minimized",
                              window.State().minimized ? 1 : 0, window.ClientWidth(), window.ClientHeight(),
                              skippedFrames_, presentedFrames_ - presentedAtMinimize_);
+                    if (!window.State().minimized && hello_platform::MinimizeWaitSeconds() > 0.0)
+                    {
+                        char reason[160];
+                        std::snprintf(reason, sizeof(reason),
+                                      "the window manager did not report the window minimized within %.0f s (it ignored the request)",
+                                      hello_platform::MinimizeWaitSeconds());
+                        SkipScript(reason, window);
+                        break;
+                    }
+                    ++checks_;
                     if (!window.State().minimized)
                         Fail("the window never reported minimized");
-                    if (!hello_win32::Restore())
-                        Fail("the OS refused to restore the window");
+                    std::string why;
+                    if (hello_platform::Restore(&why) != hello_platform::WindowOp::Done)
+                        Fail("the OS refused to restore the window (%s)", why.c_str());
                     step_ = Step::Restored;
                     stageFrame_ = 0;
                     presentedAtRestore_ = presentedFrames_;
@@ -372,6 +451,7 @@ namespace
                     const int drawn = presentedFrames_ - presentedAtRestore_;
                     LOG_INFO("minimize check: restored, client %dx%d, %d frames presented after the restore",
                              window.ClientWidth(), window.ClientHeight(), drawn);
+                    checks_ += 2;
                     if (window.State().minimized || window.ClientWidth() <= 0)
                         Fail("the window is still minimized after the restore");
                     if (drawn <= 0)
@@ -414,8 +494,29 @@ namespace
         void Check(std::function<bool()> test, std::string what)
         {
             inputSteps_.push_back([this, test, what]() {
+                ++checks_;
                 if (test()) LOG_INFO("input check ok: %s", what.c_str());
                 else        Fail("input check: %s", what.c_str());
+            });
+        }
+
+        // The cursor shape after the OS asked for it (Windows: WM_SETCURSOR). A platform
+        // with no cursor shapes (Linux) skips the check with its reason; it is counted
+        // as skipped, not as passed.
+        void CheckCursor(int expected, std::string what)
+        {
+            inputSteps_.push_back([this, expected, what]() {
+                std::string why;
+                const int now = hello_platform::CursorAfterSetCursor(&why);
+                if (now < 0)
+                {
+                    ++skippedChecks_;
+                    LOG_WARN("input check SKIPPED: %s (%s)", what.c_str(), why.c_str());
+                    return;
+                }
+                ++checks_;
+                if (now == expected) LOG_INFO("input check ok: %s", what.c_str());
+                else                 Fail("input check: %s", what.c_str());
             });
         }
 
@@ -435,7 +536,7 @@ namespace
             Check([this]() { return !demo_.Checked(); }, "a click on the checkbox cleared it");
             // The cursor: the OS asks the window (WM_SETCURSOR), the window module's
             // hook answers with the shape the gui chose for the widget under the pointer.
-            Check([]() { return hello_win32::CursorAfterSetCursor() == 1; }, "the cursor over a checkbox is the arrow");
+            CheckCursor(1, "the cursor over a checkbox is the arrow");
             // A text field: click it, go to the end, type two letters, delete one.
             inputSteps_.push_back([this, rects]() { Aim(rects().name); });
             inputSteps_.push_back([this]() { Press(); });
@@ -443,7 +544,7 @@ namespace
             inputSteps_.push_back([this]() { OnKeyDown(WKEY_END, false); OnKeyUp(WKEY_END); });
             inputSteps_.push_back([this]() { OnTextInput('A'); OnTextInput('B'); });
             Check([this]() { return demo_.Name() == "type hereAB"; }, "typed letters reached the text field");
-            Check([]() { return hello_win32::CursorAfterSetCursor() == 2; }, "the cursor over a text field is the text beam");
+            CheckCursor(2, "the cursor over a text field is the text beam");
             inputSteps_.push_back([this]() { OnKeyDown(WKEY_BACK, false); OnKeyUp(WKEY_BACK); });
             Check([this]() { return demo_.Name() == "type hereA"; }, "Backspace edited the text field");
             // The modal popup: open it with a click, close it with Escape.
@@ -466,6 +567,11 @@ namespace
         bool shotTaken_ = false;
         HelloImage shot_;
         int frames_ = 0, presentedFrames_ = 0, skippedFrames_ = 0;
+
+        int  checks_ = 0, skippedChecks_ = 0;
+        bool scriptSkipped_ = false;
+        std::string skipReason_;
+        std::chrono::steady_clock::time_point minimizeAsked_ = std::chrono::steady_clock::now();
 
         Step step_ = Step::Warmup;
         int  stage_ = 0;
@@ -490,6 +596,7 @@ namespace
             else if (StartsWith(a, "--script="))    o.script = a + 9;
             else if (std::strcmp(a, "--validation") == 0) o.validation = true;
             else if (std::strcmp(a, "--modal") == 0)      o.modal = true;
+            else if (hello_platform::IsPlatformArg(a))    {}   // the platform's own words (-x11, -wayland), read by PrepareWindow
             else
             {
                 std::fprintf(stderr, "hello_gui: unknown argument \"%s\"\n", a);
@@ -514,15 +621,13 @@ namespace
         return true;
     }
 
-    // The atlas lives beside the sources; look next to the executable first (a
-    // copy there wins), then one folder up (the build folder is inside the
-    // source folder). When neither exists the second path is passed on anyway,
-    // so the texture loader reports the missing file by name.
+    // The platform lists where the atlas may be, best first. When none exists the
+    // last path is passed on anyway, so the texture loader reports the missing
+    // file by name.
     void FindAtlas(HelloDemo::Options& d)
     {
-        const std::string exeDir = hello_win32::ExeDir();
-        const std::string candidates[] = { exeDir + "hello_atlas.png", exeDir + "..\\hello_atlas.png" };
-        std::string png = candidates[1];
+        const std::vector<std::string> candidates = hello_platform::AtlasCandidates();
+        std::string png = candidates.back();
         for (const std::string& c : candidates)
             if (std::filesystem::exists(std::filesystem::u8path(c))) { png = c; break; }
         d.atlasPng = png;
@@ -545,7 +650,7 @@ namespace
             return 2;
         g_in.assumeFocused = options.script == "input";
 
-        LogOpen((hello_win32::ExeDir() + "hello_gui.log").c_str());
+        LogOpen(hello_platform::LogPath().c_str());
         Window_SetLogCallback(ModuleLog);
         VK_SetLogCallback(ModuleLog);
         int result = 1;
@@ -553,11 +658,14 @@ namespace
         // The font is checked before any window exists, so a wrong path ends the
         // run with one clear line and no window flashing on screen.
         HelloDemo::Options demoOptions;
-        demoOptions.fontPath = options.font.empty() ? hello_win32::DefaultFontPath() : options.font;
+        std::string fontTried;
+        demoOptions.fontPath = options.font.empty() ? hello_platform::DefaultFontPath(&fontTried) : options.font;
+        if (!options.font.empty())
+            fontTried = options.font;
         if (demoOptions.fontPath.empty() ||
             !std::filesystem::is_regular_file(std::filesystem::u8path(demoOptions.fontPath)))
         {
-            LOG_ERROR("font file not found: %s", demoOptions.fontPath.c_str());
+            LOG_ERROR("font file not found: %s", fontTried.c_str());
             LogClose();
             return 1;
         }
@@ -575,6 +683,7 @@ namespace
         config.clientWidth = 960;
         config.clientHeight = 540;
         config.lockAspect = false;   // the scripted checks resize to other shapes
+        hello_platform::PrepareWindow(argc, argv, options.backend == "gl");
         ISystemWindow& window = GetSystemWindow();
         if (!window.Create(config, &app))
         {
@@ -582,18 +691,21 @@ namespace
             LogClose();
             return 1;
         }
+        const std::string windowSystem = hello_platform::DescribeWindowSystem();
+        if (!windowSystem.empty())
+            LOG_INFO("window system: %s", windowSystem.c_str());
 
         if (options.validation)
         {
             // Synchronization validation, as the vk_core tests switch it on.
-            _putenv_s("VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "true");
+            hello_platform::SetEnvVar("VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "true");
         }
 
         bool ready = false;
         if (backend->Init(window, options.validation))
         {
             LOG_INFO("backend: %s", backend->Describe());
-            hello_win32::InstallPlatform();            // clipboard, cursors, WM_SETCURSOR
+            hello_platform::InstallPlatform();         // clipboard, cursors, WM_SETCURSOR
             UIInput_SetSampler(&SampleInput);
             ready = demo.Init(backend->TextureBackend(), demoOptions, backend->Name());
         }
@@ -659,6 +771,18 @@ namespace
                 }
                 if (app.Failed())
                     ok = false;
+                // One summary line that says what ran and what did not.
+                if (app.ScriptSkipped())
+                    LOG_WARN("script %s: SKIP (%s); %d checks ran before it stopped", options.script.c_str(),
+                             app.SkipReason().c_str(), app.ChecksRun());
+                else if (!ok)
+                    LOG_ERROR("script %s: FAIL (%d checks ran, %d skipped)", options.script.c_str(),
+                              app.ChecksRun(), app.ChecksSkipped());
+                else if (app.ChecksSkipped() > 0)
+                    LOG_WARN("script %s: PASS with %d check(s) SKIPPED (%d ran and passed)", options.script.c_str(),
+                             app.ChecksSkipped(), app.ChecksRun());
+                else
+                    LOG_INFO("script %s: PASS (%d checks ran)", options.script.c_str(), app.ChecksRun());
             }
             if (backend->ProblemCount() > 0)
             {
@@ -666,13 +790,16 @@ namespace
                 ok = false;
             }
             result = ok ? 0 : 1;
+            // A script the platform could not run is a SKIP (77): not a pass, not a failure.
+            if (ok && scripted && app.ScriptSkipped())
+                result = 77;
         }
 
         // Shutdown in reverse: the atlas and fonts need the device, so they go
         // first; then the renderer, the font backend and the device; the window last.
         demo.Shutdown();
         backend->Shutdown();
-        hello_win32::RemovePlatform();
+        hello_platform::RemovePlatform();
         window.Destroy();
         if (ready)
             LOG_INFO("exit code %d (%d frames, %d presented, %d graphics problems)", result,
@@ -682,10 +809,7 @@ namespace
     }
 }
 
-int main()
+int HelloAppMain(int argc, char** argv)
 {
-    int argc = 0;
-    char** argv = nullptr;
-    Win32_BuildUtf8Args(argc, argv);
     return AppMain(argc, argv);
 }
