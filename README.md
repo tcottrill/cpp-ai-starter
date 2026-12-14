@@ -38,6 +38,7 @@ examples\hello_window\build.bat run
 | [layered_settings](layered_settings/README.md) | Ini store where the first section in a chain wins; unknown keys survive a save | any (C++17) |
 | [lr35902](lr35902/README.md) | Sharp LR35902 (Game Boy / Game Boy Color) CPU core, timed per M-cycle through a tick callback, tested opcode by opcode | any (C++17) |
 | [m68000](m68000/README.md) | Motorola MC68000 core with documented cycle timing, any number of instances, trace and address-error exceptions | any (C++17) |
+| [math](math/README.md) | Header-only 2D math in namespace `aae::math`: vectors, matrices, `ortho`, `Rect2D`, sRGB colour helpers (`MathUtils.h` keeps Erin Catto's notice) | any (C++17) |
 | [monitor_select](monitor_select/README.md) | Monitor selection that stays stable when the driver re-enumerates displays | Windows |
 | [native_window](native_window/README.md) | Wayland window and input library with an EGL binding | Linux |
 | [png_loader](png_loader/README.md) | PNG decoder and encoder | Windows, Linux |

@@ -20,6 +20,7 @@ Read `AGENTS.md` first. It has a table of what each module is for, one section p
 - [layered_settings](layered_settings/README.md): ini store with section-chain lookup that keeps unknown keys
 - [lr35902](lr35902/README.md): Sharp LR35902 (Game Boy / Game Boy Color) CPU core in C++17, M-cycle timed, callback memory
 - [m68000](m68000/README.md): Motorola MC68000 core in C++17 with cycle timing and handler-table memory
+- [math](math/README.md): header-only 2D math: vectors, matrices, ortho, Rect2D, sRGB colour helpers
 - [monitor_select](monitor_select/README.md): stable multi-monitor selection for Win32
 - [native_window](native_window/README.md): Wayland window and input library with EGL binding
 - [png_loader](png_loader/README.md): PNG decoder and encoder (needs zip_reader)
