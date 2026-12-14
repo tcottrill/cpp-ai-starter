@@ -54,6 +54,15 @@ public:
     // or the capture failed.
     virtual bool EndFrame(HelloImage* shot) = 0;
 
+    // Called once after each frame that was presented. A backend whose present
+    // does not block (Vulkan with a MAILBOX or IMMEDIATE present mode) paces the
+    // loop here; the others do nothing.
+    virtual void PaceFrame() {}
+
+    // What presentation did, for the one summary line at exit: the present mode
+    // and whether a frame limiter ran. Valid until the next call.
+    virtual const char* PacingNote() const { return "present mode not applicable (swap interval 1), frame limiter not used"; }
+
     // Orderly teardown: renderer, font backend, then device or context.
     // The caller has already shut the demo down (atlas, fonts).
     virtual void Shutdown() = 0;

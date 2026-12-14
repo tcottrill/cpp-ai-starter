@@ -2,13 +2,16 @@
 // hello_vk.cpp - the Vulkan backend of hello_gui: vk_core device, swapchain and
 // frame loop, with the gui module's Vulkan renderer, font backend and texture
 // loader drawing into the screen pass.
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <utility>
 
 #include "hello_backend.h"
+#include "hello_frame_limiter.h"
 
 #include "MathUtils.h"
+#include "display_refresh.h"
 #include "sys_log.h"
 #include "sys_window.h"
 #include "ui_renderer_vk.h"
@@ -18,6 +21,19 @@
 
 namespace
 {
+    // The present mode in words, for the log.
+    const char* PresentModeName(VkPresentModeKHR mode)
+    {
+        switch (mode)
+        {
+        case VK_PRESENT_MODE_IMMEDIATE_KHR:    return "IMMEDIATE";
+        case VK_PRESENT_MODE_MAILBOX_KHR:      return "MAILBOX";
+        case VK_PRESENT_MODE_FIFO_KHR:         return "FIFO";
+        case VK_PRESENT_MODE_FIFO_RELAXED_KHR: return "FIFO_RELAXED";
+        default:                               return "another mode";
+        }
+    }
+
     class VulkanBackend final : public IHelloBackend
     {
     public:
@@ -29,9 +45,16 @@ namespace
             info.surface = window.Presentation();
             info.appName = "hello_gui";
             info.validation = validation;
+            // Low latency: MAILBOX where the surface offers it, so the newest frame is the one
+            // shown and the UI does not trail the mouse by the frames FIFO would queue. Such a
+            // mode never blocks, so PaceFrame runs a frame limiter while vk_core says it is needed.
+            info.vsync = true;
+            info.presentPref = VkPresentPref::LowLatency;
             if (!VK_Init(ctx_, info))
                 return false;
             deviceUp_ = true;
+            window_ = &window;
+            NotePresentMode();
             if (validation && !ctx_.validationEnabled)
             {
                 // A run that asked for validation must not pass without it.
@@ -64,6 +87,7 @@ namespace
             if (!deviceUp_ || ctx_.deviceLost)
                 return false;
             const VkFrameStatus s = VK_BeginFrame(ctx_, frame_);
+            NotePresentMode();   // a swapchain recreate can change the mode
             if (s != VkFrameStatus::Ok)
                 return false;   // Skipped: minimized or the swapchain was just rebuilt
             if (canvasW <= 0 || canvasH <= 0)
@@ -132,6 +156,41 @@ namespace
             return true;
         }
 
+        void PaceFrame() override
+        {
+            // Asked every frame: FIFO paces the loop itself (no limiter, never two pacers); MAILBOX
+            // and IMMEDIATE do not block.
+            if (!VK_NeedsFrameLimiter(ctx_))
+            {
+                limiter_.Reset();
+                limiterOn_ = false;
+                return;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (!limiterOn_ || now >= nextRefreshPoll_)
+            {
+                // The display's refresh rate, read again about once a second so the rate follows the
+                // window to another monitor; 60 when the platform does not know it.
+                const double hz = window_ ? Display_QueryRefreshHz(window_->NativeHandle()) : 0.0;
+                const double rate = HelloFrameLimiter::RateForRefresh(hz);
+                if (!limiterOn_ || rate != limiter_.Rate())
+                    LOG_INFO("frame limiter on at %.2f Hz (display refresh %.2f Hz)", rate, hz);
+                limiter_.SetRate(rate);
+                nextRefreshPoll_ = now + std::chrono::seconds(1);
+                limiterOn_ = true;
+            }
+            limiter_.Throttle();
+            ++limitedFrames_;
+        }
+
+        const char* PacingNote() const override
+        {
+            std::snprintf(note_, sizeof(note_), "present mode %s, frame limiter %s",
+                          PresentModeName(ctx_.presentMode),
+                          limitedFrames_ > 0 ? "ran" : "did not run");
+            return note_;
+        }
+
         void Shutdown() override
         {
             if (!deviceUp_)
@@ -155,7 +214,25 @@ namespace
         const char* Describe() const override { return describe_; }
 
     private:
+        // Logs the present mode in use once at start and again when it changes.
+        void NotePresentMode()
+        {
+            if (!deviceUp_ || ctx_.presentMode == loggedMode_)
+                return;
+            loggedMode_ = ctx_.presentMode;
+            LOG_INFO("present mode: %s (%s)", PresentModeName(loggedMode_),
+                     VK_NeedsFrameLimiter(ctx_) ? "does not block, a frame limiter paces the loop"
+                                                : "the display paces the loop, no frame limiter");
+        }
+
         VkContext ctx_;
+        ISystemWindow* window_ = nullptr;
+        HelloFrameLimiter limiter_;
+        VkPresentModeKHR loggedMode_ = VK_PRESENT_MODE_MAX_ENUM_KHR;
+        bool limiterOn_ = false;
+        int limitedFrames_ = 0;
+        std::chrono::steady_clock::time_point nextRefreshPoll_{};
+        mutable char note_[160] = "";
         VkFrame frame_{};
         UIRendererVK renderer_;
         winfont::VulkanFontBackend* fontBackend_ = nullptr;   // owned by winfont's default slot

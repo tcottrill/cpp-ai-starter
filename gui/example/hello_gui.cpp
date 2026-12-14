@@ -832,6 +832,7 @@ namespace
             const bool shooting = !options.shot.empty();
             const bool automated = scripted || shooting;   // only these have a frame budget
             int automatedFrames = 0;
+            const auto loopStart = std::chrono::steady_clock::now();
             while (window.PumpEvents())
             {
                 if (automated && ++automatedFrames > kFrameBudget)
@@ -849,9 +850,14 @@ namespace
                     break;
                 if (demo.QuitRequested())
                     window.RequestQuit(0);
-                if (!presented)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));   // minimized: do not spin
+                if (presented)
+                    backend->PaceFrame();   // Vulkan: the frame limiter, while the present mode does not block
+                else
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));   // minimized or rebuilding: do not spin
             }
+            const double loopSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - loopStart).count();
+            LOG_INFO("pacing: %d frames presented in %.2f s, %.1f frames/s average; %s", app.PresentedFrames(),
+                     loopSeconds, loopSeconds > 0.0 ? app.PresentedFrames() / loopSeconds : 0.0, backend->PacingNote());
 
             app.NoteLoopEnded();
             bool ok = true;
