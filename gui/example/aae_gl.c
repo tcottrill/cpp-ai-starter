@@ -44,6 +44,7 @@ PFNGLDELETESYNCPROC aaegl_glDeleteSync = 0;
 PFNGLDELETEVERTEXARRAYSPROC aaegl_glDeleteVertexArrays = 0;
 PFNGLENABLEVERTEXARRAYATTRIBPROC aaegl_glEnableVertexArrayAttrib = 0;
 PFNGLFENCESYNCPROC aaegl_glFenceSync = 0;
+PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC aaegl_glGetFramebufferAttachmentParameteriv = 0;
 PFNGLGETPROGRAMINFOLOGPROC aaegl_glGetProgramInfoLog = 0;
 PFNGLGETPROGRAMIVPROC aaegl_glGetProgramiv = 0;
 PFNGLGETSHADERINFOLOGPROC aaegl_glGetShaderInfoLog = 0;
@@ -104,6 +105,7 @@ int aaegl_load(aaegl_getproc_fn getproc)
     aaegl_glDeleteVertexArrays = 0;
     aaegl_glEnableVertexArrayAttrib = 0;
     aaegl_glFenceSync = 0;
+    aaegl_glGetFramebufferAttachmentParameteriv = 0;
     aaegl_glGetProgramInfoLog = 0;
     aaegl_glGetProgramiv = 0;
     aaegl_glGetShaderInfoLog = 0;
@@ -153,6 +155,7 @@ int aaegl_load(aaegl_getproc_fn getproc)
     AAEGL_LOAD(aaegl_glDeleteVertexArrays, "glDeleteVertexArrays");
     AAEGL_LOAD(aaegl_glEnableVertexArrayAttrib, "glEnableVertexArrayAttrib");
     AAEGL_LOAD(aaegl_glFenceSync, "glFenceSync");
+    AAEGL_LOAD(aaegl_glGetFramebufferAttachmentParameteriv, "glGetFramebufferAttachmentParameteriv");
     AAEGL_LOAD(aaegl_glGetProgramInfoLog, "glGetProgramInfoLog");
     AAEGL_LOAD(aaegl_glGetProgramiv, "glGetProgramiv");
     AAEGL_LOAD(aaegl_glGetShaderInfoLog, "glGetShaderInfoLog");

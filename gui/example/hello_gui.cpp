@@ -175,7 +175,9 @@ namespace
                 if ((key == WKEY_ESCAPE && nothingOpen) || (key == 'Q' && UIKeyMods_IsShortcut(mods)))
                 {
                     LOG_INFO("quit requested by the keyboard");
-                    GetSystemWindow().RequestQuit(0);
+                    ++quitKeys_;
+                    if (!captureQuit_)   // the input script counts these instead, to try both keys
+                        GetSystemWindow().RequestQuit(0);
                     return true;
                 }
             }
@@ -322,6 +324,8 @@ namespace
 
             if (stageFrame_ == 0)
             {
+                stageAsked_ = std::chrono::steady_clock::now();
+                lateSize_ = false;
                 const Stage& st = stages[stage_];
                 std::string why;
                 if (st.w > 0)
@@ -344,6 +348,23 @@ namespace
 
             const Stage& st = stages[stage_];
             const int cw = window.ClientWidth(), ch = window.ClientHeight();
+            // Where the window manager answers a resize request later (Linux), wait for the
+            // new size for a bounded number of seconds, then give the swapchain and the popup
+            // their settling frames at that size. A size that never comes is a failure below.
+            const bool sizeOk = st.w == 0 || (cw == st.w && ch == st.h);
+            const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - stageAsked_).count();
+            if (!sizeOk && waited < hello_platform::ResizeWaitSeconds())
+            {
+                lateSize_ = true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));   // a bounded wait, not a spin
+                return;
+            }
+            if (sizeOk && lateSize_)
+            {
+                lateSize_ = false;
+                stageFrame_ = 1;   // the size just arrived: settle again at it
+                return;
+            }
             ++checks_;
             if (st.w > 0 && (cw != st.w || ch != st.h))
                 Fail("asked for a %dx%d client area, the window has %dx%d", st.w, st.h, cw, ch);
@@ -555,6 +576,32 @@ namespace
             Check([this]() { return demo_.ModalOpen(); }, "a click on the button opened the modal popup");
             inputSteps_.push_back([this]() { OnKeyDown(WKEY_ESCAPE, false); OnKeyUp(WKEY_ESCAPE); });
             Check([this]() { return !demo_.ModalOpen(); }, "Escape closed the modal popup");
+
+            // Where Escape and Ctrl+Q quit the program (no title bar to close it by): neither
+            // key may quit while the popup or a text field has the keyboard; with nothing open
+            // both count as a quit request (counted, not acted on); then Escape quits for real.
+            if (hello_platform::EscapeQuits())
+            {
+                inputSteps_.push_back([this]() { captureQuit_ = true; quitKeys_ = 0; });
+                Check([this]() { return quitKeys_ == 0; }, "Escape that closed the popup did not also quit");
+                inputSteps_.push_back([this]() { OnKeyDown(WKEY_ESCAPE, false); OnKeyUp(WKEY_ESCAPE); });
+                Check([this]() { return quitKeys_ == 1; }, "Escape with nothing open is a quit request");
+                inputSteps_.push_back([this]() {
+                    OnKeyDown(WKEY_CONTROL, false);
+                    OnKeyDown('Q', false);
+                    OnKeyUp('Q');
+                    OnKeyUp(WKEY_CONTROL);
+                });
+                Check([this]() { return quitKeys_ == 2; }, "Ctrl+Q is a quit request");
+                inputSteps_.push_back([this]() {
+                    captureQuit_ = false;
+                    OnKeyDown(WKEY_ESCAPE, false);   // the window quits by itself from here
+                    OnKeyUp(WKEY_ESCAPE);
+                    ++checks_;
+                    LOG_INFO("input check ok: Escape with nothing open quit the window");
+                    step_ = Step::Done;
+                });
+            }
         }
 
         IHelloBackend& backend_;
@@ -569,7 +616,11 @@ namespace
         int frames_ = 0, presentedFrames_ = 0, skippedFrames_ = 0;
 
         int  checks_ = 0, skippedChecks_ = 0;
+        bool captureQuit_ = false;   // input script: count quit keys instead of quitting
+        int  quitKeys_ = 0;
         bool scriptSkipped_ = false;
+        bool lateSize_ = false;
+        std::chrono::steady_clock::time_point stageAsked_ = std::chrono::steady_clock::now();
         std::string skipReason_;
         std::chrono::steady_clock::time_point minimizeAsked_ = std::chrono::steady_clock::now();
 
@@ -669,6 +720,7 @@ namespace
             LogClose();
             return 1;
         }
+        LOG_INFO("font: %s", demoOptions.fontPath.c_str());
         FindAtlas(demoOptions);
         demoOptions.openModal = options.modal;
 
@@ -679,7 +731,7 @@ namespace
 
         WindowConfig config;
         config.title = std::string("hello_gui - ") + backend->Name();
-        config.nativeClassName = "HelloGui";
+        config.nativeClassName = hello_platform::WindowClassName();
         config.clientWidth = 960;
         config.clientHeight = 540;
         config.lockAspect = false;   // the scripted checks resize to other shapes

@@ -128,6 +128,7 @@ typedef void (AAEGL_APIENTRY *GLVULKANPROCNV)(void);
 #define GL_TRIANGLES 0x0004
 #define GL_SRC_ALPHA 0x0302
 #define GL_ONE_MINUS_SRC_ALPHA 0x0303
+#define GL_BACK_LEFT 0x0402
 #define GL_BACK 0x0405
 #define GL_DEPTH_TEST 0x0B71
 #define GL_BLEND 0x0BE2
@@ -150,6 +151,7 @@ typedef void (AAEGL_APIENTRY *GLVULKANPROCNV)(void);
 #define GL_TEXTURE_WRAP_S 0x2802
 #define GL_TEXTURE_WRAP_T 0x2803
 #define GL_CLAMP_TO_EDGE 0x812F
+#define GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING 0x8210
 #define GL_NUM_EXTENSIONS 0x821D
 #define GL_R8 0x8229
 #define GL_DEBUG_OUTPUT_SYNCHRONOUS 0x8242
@@ -161,7 +163,9 @@ typedef void (AAEGL_APIENTRY *GLVULKANPROCNV)(void);
 #define GL_COMPILE_STATUS 0x8B81
 #define GL_LINK_STATUS 0x8B82
 #define GL_INFO_LOG_LENGTH 0x8B84
+#define GL_SRGB 0x8C40
 #define GL_SRGB8_ALPHA8 0x8C43
+#define GL_FRAMEBUFFER 0x8D40
 #define GL_FRAMEBUFFER_SRGB 0x8DB9
 #define GL_SYNC_GPU_COMMANDS_COMPLETE 0x9117
 #define GL_ALREADY_SIGNALED 0x911A
@@ -210,6 +214,7 @@ typedef void (AAEGL_APIENTRY *PFNGLDELETESYNCPROC)(GLsync);
 typedef void (AAEGL_APIENTRY *PFNGLDELETEVERTEXARRAYSPROC)(GLsizei, const GLuint *);
 typedef void (AAEGL_APIENTRY *PFNGLENABLEVERTEXARRAYATTRIBPROC)(GLuint, GLuint);
 typedef GLsync (AAEGL_APIENTRY *PFNGLFENCESYNCPROC)(GLenum, GLbitfield);
+typedef void (AAEGL_APIENTRY *PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC)(GLenum, GLenum, GLenum, GLint *);
 typedef void (AAEGL_APIENTRY *PFNGLGETPROGRAMINFOLOGPROC)(GLuint, GLsizei, GLsizei *, GLchar *);
 typedef void (AAEGL_APIENTRY *PFNGLGETPROGRAMIVPROC)(GLuint, GLenum, GLint *);
 typedef void (AAEGL_APIENTRY *PFNGLGETSHADERINFOLOGPROC)(GLuint, GLsizei, GLsizei *, GLchar *);
@@ -252,6 +257,7 @@ extern PFNGLDELETESYNCPROC aaegl_glDeleteSync;
 extern PFNGLDELETEVERTEXARRAYSPROC aaegl_glDeleteVertexArrays;
 extern PFNGLENABLEVERTEXARRAYATTRIBPROC aaegl_glEnableVertexArrayAttrib;
 extern PFNGLFENCESYNCPROC aaegl_glFenceSync;
+extern PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC aaegl_glGetFramebufferAttachmentParameteriv;
 extern PFNGLGETPROGRAMINFOLOGPROC aaegl_glGetProgramInfoLog;
 extern PFNGLGETPROGRAMIVPROC aaegl_glGetProgramiv;
 extern PFNGLGETSHADERINFOLOGPROC aaegl_glGetShaderInfoLog;
@@ -294,6 +300,7 @@ extern PFNGLVERTEXARRAYVERTEXBUFFERPROC aaegl_glVertexArrayVertexBuffer;
 #define glDeleteVertexArrays aaegl_glDeleteVertexArrays
 #define glEnableVertexArrayAttrib aaegl_glEnableVertexArrayAttrib
 #define glFenceSync aaegl_glFenceSync
+#define glGetFramebufferAttachmentParameteriv aaegl_glGetFramebufferAttachmentParameteriv
 #define glGetProgramInfoLog aaegl_glGetProgramInfoLog
 #define glGetProgramiv aaegl_glGetProgramiv
 #define glGetShaderInfoLog aaegl_glGetShaderInfoLog

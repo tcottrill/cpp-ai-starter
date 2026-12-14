@@ -48,6 +48,10 @@ namespace hello_platform
     // (Linux: the OpenGL request).
     void PrepareWindow(int argc, char** argv, bool wantOpenGL);
 
+    // The window's class name: the Win32 class, and on Linux the X11 WM_CLASS and
+    // the Wayland app id (it must match the .desktop file name).
+    const char* WindowClassName();
+
     // After the window exists: one line saying which window system it is on.
     std::string DescribeWindowSystem();
 
@@ -88,6 +92,12 @@ namespace hello_platform
     enum class WindowOp { Done, Refused, Unsupported };
 
     WindowOp ResizeClient(int clientW, int clientH, std::string* reasonOut);
+
+    // How long after ResizeClient() the window may still have its old size
+    // before it is taken to have refused: 0 on Windows (SetWindowPos is
+    // synchronous); on Linux the resize is a request that the window manager or
+    // compositor answers later, as OnResize.
+    double ResizeWaitSeconds();
     WindowOp Minimize(std::string* reasonOut);
     WindowOp Restore(std::string* reasonOut);
 

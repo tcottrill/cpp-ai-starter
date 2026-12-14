@@ -100,6 +100,8 @@ namespace hello_platform
         _putenv_s(name, value);
     }
 
+    const char* WindowClassName() { return "HelloGui"; }
+
     void PrepareWindow(int, char**, bool) {}
 
     std::string DescribeWindowSystem() { return std::string(); }
@@ -284,6 +286,8 @@ namespace hello_platform
             *reasonOut = "ShowWindow failed";
         return WindowOp::Refused;
     }
+
+    double ResizeWaitSeconds() { return 0.0; }
 
     double MinimizeWaitSeconds() { return 0.0; }
 }
