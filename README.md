@@ -32,7 +32,7 @@ examples\hello_window\build.bat run
 |---|---|---|
 | [audio](audio/README.md) | Mixer (samples, streams, groups), XAudio2 and WASAPI backends, ALSA/PipeWire backend, WAV capture, optional OGG and MP3 decode | Windows, Linux |
 | [glgen](glgen/README.md) | Python generator for a minimal OpenGL/WGL loader that holds only the names your program uses | Windows, Linux |
-| [gui](gui/README.md) | C++ GUI toolkit: immediate-mode `UIContext` (windows, menus, text fields, lists, tabs), retained widgets, themes, draw list, UI documents, the `winfont` text system, OpenGL 4.5 and Vulkan renderers with PNG texture loaders, Win32 and Linux platform files | Windows (core and font are plain C++17, not yet built on Linux) |
+| [gui](gui/README.md) | C++ GUI toolkit: immediate-mode `UIContext` (windows, menus, text fields, lists, tabs), retained widgets, themes, draw list, UI documents, the `winfont` text system, OpenGL 4.5 and Vulkan renderers with PNG texture loaders, Win32 and Linux platform files | Windows; core, font and tests also pass with g++ on Linux (GPU backends compile there, not run) |
 | [inifile](inifile/README.md) | Ini reader and writer with batching and atomic save | Windows, Linux |
 | [input](input/README.md) | Gamepads and joysticks (XInput, DirectInput, WinMM, evdev), Linux keyboard and mouse, an action mapper and a rebinding-menu model | Windows, Linux |
 | [jpeg_loader](jpeg_loader/README.md) | JPEG decoder (baseline and progressive) | Windows, Linux |
