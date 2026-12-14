@@ -1,4 +1,5 @@
 @echo off
+rem SPDX-License-Identifier: MIT
 rem Builds and runs the math tests with MSVC.
 rem Usage: build_and_run.bat [c++17|c++20]
 setlocal

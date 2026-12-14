@@ -46,7 +46,9 @@ echo
 echo "===== gen_gui_spirv.py --check ====="
 python3 ../shaders/gen_gui_spirv.py --check
 RC=$?
+SHADER_SKIPPED=0
 if [ "$RC" = 77 ]; then
+    SHADER_SKIPPED=1
     echo "SKIP shader check: glslangValidator or glslc not found"
 elif [ "$RC" != 0 ]; then
     echo "FAIL shader check: exit code $RC"
@@ -59,5 +61,9 @@ if ! python3 run_suites.py --gcc "$STD" $PROOF; then
     echo "SOME GUI TESTS FAILED"
     exit 1
 fi
-echo "All gui tests passed."
+if [ "$SHADER_SKIPPED" = 1 ]; then
+    echo "All gui tests passed (shader check skipped: no shader compiler found)."
+else
+    echo "All gui tests passed."
+fi
 exit 0

@@ -57,7 +57,9 @@ echo.
 echo ===== gen_gui_spirv.py --check =====
 python ..\shaders\gen_gui_spirv.py --check
 set "RC=%errorlevel%"
+set "SHADER_SKIPPED="
 if "%RC%"=="77" (
+	set "SHADER_SKIPPED=1"
 	echo SKIP shader check: glslangValidator or glslc not found
 ) else if not "%RC%"=="0" (
 	echo FAIL shader check: exit code %RC%
@@ -72,5 +74,5 @@ if not "%RC%"=="0" (
 	echo SOME GUI TESTS FAILED
 	exit /b 1
 )
-echo All gui tests passed.
+if defined SHADER_SKIPPED (echo All gui tests passed ^(shader check skipped: no shader compiler found^).) else (echo All gui tests passed.)
 exit /b 0
