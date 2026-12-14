@@ -48,7 +48,7 @@ static bool GuiInit(Gui& g, const char* ttf)
     SetActiveScreenTheme("windows-dark");      // fills g_screenTheme and g_uiTheme
     UIInput_SetSampler(SampleInput);           // the host's input sample
 
-    g.fonts.CreateAll();                       // no SetBackendAll: baking a font clears the font's own backend
+    g.fonts.CreateAll();                       // the fonts use winfont's default backend (or call SetBackendAll(&backend) here)
     g.fonts.SetYDownAll(true);                 // the UI canvas is Y-down
     if (!g.fonts.InitUI(18, ttf) || !g.fonts.InitHUD(16, ttf) ||
         !g.fonts.InitTitle(30, ttf) || !g.fonts.InitDebug(14, ttf))

@@ -50,7 +50,7 @@ The build goes to `~/build/hello_gui` (`HELLO_GUI_BUILD_DIR` changes it; never u
 bash build-flatpak.sh
 ```
 
-This builds the program inside `org.freedesktop.Sdk//26.08` and writes `dist/HelloGui-x86_64.flatpak` and `.sha256` (app id `io.github.tcottrill.HelloGui`, branch `testing`, runtime `org.freedesktop.Platform//26.08`). Needs `flatpak` with the SDK and platform 26.08 installed (`flatpak-builder` is not used). Permissions: ipc, x11, wayland, dri, and `~/HelloGui` (created) for the log and the screenshots. No network. The bundle carries the program, the atlas (found under `share/hello_gui`), a script that runs the scripted checks (`hello_gui_selftest`), the desktop file, the metainfo and the icon (`flatpak/`). `dist/` is git-ignored; the bundle is not committed. See "Running on a SteamOS machine" below for what to do with it.
+This builds the program inside `org.freedesktop.Sdk//26.08` and writes `dist/HelloGui-x86_64.flatpak` and `.sha256` (app id `io.github.tcottrill.HelloGui`, branch `testing`, runtime `org.freedesktop.Platform//26.08`). Needs `flatpak` with the SDK and platform 26.08 installed (`flatpak-builder` is not used). Permissions: ipc, x11, wayland, dri, and `~/HelloGui` (created) for the log and the screenshots. No network. The bundle carries the program, the atlas (found under `share/hello_gui`), a script that runs the scripted checks (`hello_gui_selftest`), the desktop file, the metainfo and the icon (`flatpak/`). `dist/` is git-ignored; the bundle is not committed. No current bundle exists. The only bundle ever built (at commit 151275f, on WSL) predates the two defect fixes (a font's bound backend survives baking; the GL shaders are `#version 450 core`) and the switch of the Linux example back to a core OpenGL context, so it tests the old code and proves nothing about the core path; it was set aside as `dist/HelloGui-x86_64.STALE-built-at-151275f.flatpak` and is not to be used. Build a new one with `bash build-flatpak.sh` on a Linux machine, from commit `8f9a8ef` or later (the last source change; the commit that made the shaders core profile is `c02a0c0`), before the SteamOS run. See "Running on a SteamOS machine" below for what to do with it.
 
 ## Arguments
 
@@ -125,6 +125,8 @@ Regenerate the OpenGL loader with `python ../../glgen/glgen.py --config glgen.js
 What this is for: the first run of the gui module on a real Linux GPU and a real SteamOS session. Everything below was prepared and tested only under WSLg on Windows with Mesa's CPU drivers (see "What was verified"); your results are the ones that count. If something fails, the log is what is needed.
 
 ### Install
+
+**Build the bundle first.** No current bundle exists. The only bundle ever built (at commit 151275f, on WSL) predates the two defect fixes (a font's bound backend survives baking; the GL shaders are `#version 450 core`) and the switch of the Linux example back to a core OpenGL context, so it tests the old code and proves nothing about the core path; it was set aside as `dist/HelloGui-x86_64.STALE-built-at-151275f.flatpak` and is not to be used. Build a new one with `bash build-flatpak.sh` on a Linux machine, from commit `8f9a8ef` or later (the last source change; the commit that made the shaders core profile is `c02a0c0`), before the SteamOS run.
 
 Copy `dist/HelloGui-x86_64.flatpak` and `dist/HelloGui-x86_64.flatpak.sha256` to the machine (USB stick, `scp`). In Desktop Mode, in a terminal in that folder:
 

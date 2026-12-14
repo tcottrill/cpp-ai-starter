@@ -59,9 +59,9 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
 
     SetActiveScreenTheme(atlasLoaded_ ? kSkinThemeName : "windows-dark");
 
-    // No UIFontSet::SetBackendAll here: baking a font clears the font's own
-    // backend pointer, so the fonts use winfont's default backend, which the
-    // graphics backend installed with UseGL or UseVK.
+    // No UIFontSet::SetBackendAll needed here: the fonts use winfont's default
+    // backend, which the graphics backend installed with UseGL or UseVK. (A
+    // backend bound with SetBackendAll would survive baking as well.)
     fonts_.CreateAll();
     fonts_.SetYDownAll(true);   // the UI canvas is Y-down
     const char* ttf = options.fontPath.c_str();
