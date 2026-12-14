@@ -80,7 +80,7 @@ Rules a maintainer must not relearn. Each has the symptom, the rule, and where i
 
 ## 14. Navigation: two sources, kept apart
 
-**Rule.** Raw navigation keys (`UINavigationEvents`) and named actions (`UIInputState::actionNav`, filled by the host or by `UIInputMapperAdapter_Fill`) are separate streams. `UIContext` merges them; widgets that read only actions (menu models, focus groups) ignore a raw key, so a raw arrow key typed in a text field does not move a focus group, and a key the user unbound from `ui_up` does not navigate. Do not merge the streams inside the widgets.
+**Rule.** Raw navigation keys (`UINavigationEvents`) and named actions (`UIInputState::actionNav`, filled by the host or by `UIInputMapperAdapter_Fill`) are separate streams. `UIContext` merges them; widgets that read only actions (`UIFocusGroup` and the modal helper in `ui_modal.h`; `UIContext` reads both streams) ignore a raw key, so a raw arrow key typed in a text field does not move a focus group, and a key the user unbound from `ui_up` does not navigate. Do not merge the streams inside the widgets.
 
 ## 15. Layout files and documents
 

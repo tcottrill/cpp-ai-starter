@@ -60,13 +60,13 @@ static bool GuiInit(Gui& g, winfont::IFontBackend& fontBackend, const char* ttf)
     return true;
 }
 
-// One frame of widgets; the same for both backends. w and h are the canvas
-// size in UI pixels.
-static void GuiBuild(Gui& g, int w, int h, float dt)
+// One frame of widgets; the same for both backends. canvasW and canvasH are the
+// canvas size in UI pixels (also given to SetCanvasSize and BeginFrame).
+static void GuiBuild(Gui& g, int canvasW, int canvasH, float dt)
 {
-    g.input.BeginFrame(false, w, h);           // reads the sampler; maps client pixels to w x h
+    g.input.BeginFrame(false, canvasW, canvasH);           // reads the sampler; maps client pixels to canvasW x canvasH
     // With the input module: UIInputMapperAdapter_Fill(g.input);
-    g.ui.SetCanvasSize(Vec2((float)w, (float)h));
+    g.ui.SetCanvasSize(Vec2((float)canvasW, (float)canvasH));
     g.ui.Begin(dt);
     if (g.ui.BeginWindow("Hello", Rect2D(40.f, 40.f, 320.f, 200.f), UIWindow_Movable))
     {
@@ -82,44 +82,44 @@ static void GuiBuild(Gui& g, int w, int h, float dt)
 // Render of the frame. Call it exactly once; a second call after a Render resets the
 // vertex write heads and the next draws overwrite vertices the first ones still read.
 static void GuiBeginFrameVk(UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
-                            VkContext& ctx, const VkFrame& f, int w, int h)
+                            VkContext& ctx, const VkFrame& f, int canvasW, int canvasH)
 {
     renderer.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex);
     fontBackend.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex);
-    renderer.SetScreenSize(w, h);              // size of the target the canvas is drawn into
-    fontBackend.SetScreenSize(w, h);           // not taken from the renderer
+    renderer.SetScreenSize(canvasW, canvasH);              // the canvas size in UI pixels, not the swapchain size
+    fontBackend.SetScreenSize(canvasW, canvasH);           // the canvas size again; not taken from the renderer
 }
 
 // Vulkan, once per draw list, with the screen pass open (VK_BeginScreenPass or
 // VK_EnsureScreenPass). sx and sy are framebuffer pixels per canvas pixel.
 static void GuiDrawVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
-                      int w, int h, float sx, float sy, float dt)
+                      int canvasW, int canvasH, float sx, float sy, float dt)
 {
     renderer.SetFramebufferScale(sx, sy);
     fontBackend.SetFramebufferScale(sx, sy);
-    GuiBuild(g, w, h, dt);
+    GuiBuild(g, canvasW, canvasH, dt);
     renderer.Render(g.ui.DrawList(), g.fonts, g.styles,
-                    aae::math::ortho(0.f, (float)w, (float)h, 0.f, -1.f, 1.f));
+                    aae::math::ortho(0.f, (float)canvasW, (float)canvasH, 0.f, -1.f, 1.f));
     renderer.SetFramebufferScale(1.f, 1.f);    // back to 1:1 for later draws in the frame
     fontBackend.SetFramebufferScale(1.f, 1.f);
 }
 
 // OpenGL, once per frame, before the first draw.
-static void GuiBeginFrameGl(UIRendererGL& renderer, winfont::GLFontBackend& fontBackend, int w, int h)
+static void GuiBeginFrameGl(UIRendererGL& renderer, winfont::GLFontBackend& fontBackend, int canvasW, int canvasH)
 {
     fontBackend.OnFrameBegin();                // resets the font vertex buffer tail
-    renderer.SetScreenSize(w, h);
+    renderer.SetScreenSize(canvasW, canvasH);
 }
 
 // OpenGL, once per draw list, with the host's context current.
 static void GuiDrawGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend,
-                      int w, int h, float sx, float sy, float dt)
+                      int canvasW, int canvasH, float sx, float sy, float dt)
 {
     renderer.SetFramebufferScale(sx, sy);
     fontBackend.SetFramebufferScale(sx, sy);
-    GuiBuild(g, w, h, dt);
+    GuiBuild(g, canvasW, canvasH, dt);
     renderer.Render(g.ui.DrawList(), g.fonts, g.styles,
-                    aae::math::ortho(0.f, (float)w, (float)h, 0.f, -1.f, 1.f));
+                    aae::math::ortho(0.f, (float)canvasW, (float)canvasH, 0.f, -1.f, 1.f));
     renderer.SetFramebufferScale(1.f, 1.f);
     fontBackend.SetFramebufferScale(1.f, 1.f);
 }

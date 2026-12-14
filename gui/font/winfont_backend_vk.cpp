@@ -738,9 +738,8 @@ void VulkanFontBackend::BeginPass(const Mat4& mvp, AtlasId atlas)
 
     VkContext& ctx = *m_ctx;
 
-    // Active framebuffer dims. Set per frame by SetScreenSize. Inside a
-    // render-target pass, that's the RT canvas size (1920x1080). Outside the
-    // RT pass (drawing direct to swapchain), that's the swapchain size.
+    // Canvas size in UI pixels, set per frame by SetScreenSize (for example
+    // 1920x1080 whatever the real target size is; the scale is applied below).
     // Reading ctx.swapchainExtent here was the previous bug -- when drawing
     // into an RT smaller than the swapchain, the viewport overflowed the
     // framebuffer and text landed at wrong pixel positions relative to the
@@ -814,7 +813,7 @@ void VulkanFontBackend::BeginPass(const Mat4& mvp, AtlasId atlas)
     // call's memcpy overwrite the previous draw's verts while they're
     // still pending on the GPU, silently dropping earlier text.
     //
-    // SetFrameContext (called once per frame by winfont::OnFrameBegin) does
+    // SetFrameContext (called once per frame by the host) does
     // the reset. That's the one place where we know the previous frame's
     // GPU work is finished (vk_core's VK_BeginFrame waited on the slot's
     // fence before calling us).

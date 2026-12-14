@@ -2,7 +2,7 @@
 // winfont_backend_vk.h
 // Vulkan implementation of winfont::IFontBackend.
 //
-// Architecture mirrors the program's bitmap-font Vulkan renderer:
+// Architecture:
 //   - One pipeline, one descriptor set layout, kFramesInFlight descriptor sets.
 //   - Per-frame projection UBO, host-visible, persistently mapped.
 //   - Host-visible vertex buffer, persistently mapped, grown on demand.
@@ -41,8 +41,7 @@ namespace winfont
 struct VulkanFontBackendCreateInfo
 {
     // Flip the viewport Y so the winfont core's y-down ortho produces the
-    // expected image orientation on a Vulkan framebuffer. Matches every other
-    // Vulkan subsystem of the program this came from.
+    // expected image orientation on a Vulkan framebuffer.
     bool flipViewportY = true;
 
     // Initial vertex buffer capacity, in FontVertex units. Grows as needed.
@@ -89,8 +88,9 @@ public:
 
     // Called per-frame to tell the backend what framebuffer the upcoming
     // draws will rasterize into. Used to size the viewport and scissor in
-    // BeginPass. The host calls it once per frame with the size of
-    // the target it draws into (the canvas dims inside a render-target pass).
+    // BeginPass. The host calls it once per frame with the CANVAS size in UI
+    // pixels (the size the projection is built for), not the real target size:
+    // the viewport and scissor are this size times SetFramebufferScale.
     void SetScreenSize(int w, int h);
 
     // -------------------------------------------------------------------------
@@ -207,11 +207,10 @@ private:
     uint32_t        m_frameIndex = 0;
     bool            m_frameCtxValid = false;
 
-    // Active framebuffer dims. Set by SetScreenSize each frame to whatever
-    // the host is currently drawing into (the scene RT's canvas dims when
-    // inside an RT pass; the swapchain dims otherwise). Read by BeginPass to
-    // size the viewport/scissor correctly. Falls back to swapchainExtent if
-    // unset.
+    // Canvas size in UI pixels, set by SetScreenSize each frame. Read by
+    // BeginPass to size the viewport/scissor (times the framebuffer scale).
+    // Falls back to swapchainExtent if unset, which is only right when the
+    // canvas is the swapchain at scale 1.
     int m_screenW = 0;
     int m_screenH = 0;
 

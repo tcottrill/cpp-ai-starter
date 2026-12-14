@@ -119,8 +119,7 @@ bool UIAtlas_Register(const std::string& atlasName,
 // Empty path means "no prefix": callers pass the file paths through
 // verbatim, preserving legacy behavior. When non-empty, the configured
 // path is prepended to both the pngPath and jsonPath arguments inside
-// UIAtlas_Register. The caller is responsible for the trailing slash
-// (the AssetPath constants already include it).
+// UIAtlas_Register. The caller is responsible for the trailing slash.
 // -----------------------------------------------------------------------------
 void               UIAtlas_SetPath(const std::string& path);
 const std::string& UIAtlas_GetPath();

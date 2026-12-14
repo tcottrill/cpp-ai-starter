@@ -1101,7 +1101,7 @@ void UIRendererVK::ApplyScissorForClip()
 
     // UIDrawList clip rects are in y-down UI coords. VK scissor is y-down
     // from the top-left of the render area -- same convention, so we just
-    // clamp and pass through. Clamp against the active framebuffer's dims
+    // clamp and pass through. Clamp against the canvas size in UI pixels
     // (set via SetScreenSize), not the swapchain.
     const UIClipRect& r = clipStack_.back();
     int surfW = screenW_;
@@ -1137,7 +1137,7 @@ void UIRendererVK::DisableScissor()
     if (!frameCtxValid_ || !ctx_) return;
 
     // Full-framebuffer scissor. Use screenW_/H_ when available (set by the
-    // host to the active framebuffer's dims) and fall back to swapchain
+    // host to the canvas size in UI pixels; the scale is applied below) and fall back to swapchain
     // extent only if uninitialized.
     float w = (screenW_ > 0) ? (float)screenW_ : (float)ctx_->swapchainExtent.width;
     float h = (screenH_ > 0) ? (float)screenH_ : (float)ctx_->swapchainExtent.height;
@@ -1167,9 +1167,10 @@ void UIRendererVK::BeginRenderPass()
 
     VkContext& ctx = *ctx_;
 
-    // Size viewport from the active framebuffer dims (set by the host via
-    // SetScreenSize). Inside an RT pass, that's the RT's dims; outside one,
-    // the host sets it to the swapchain dims. Reading ctx.swapchainExtent
+    // Size the viewport from the canvas size in UI pixels (set by the host via
+    // SetScreenSize), times the framebuffer scale below. When the host draws
+    // the canvas 1:1 into its target that is the target's size; the swapchain
+    // size is never the right input. Reading ctx.swapchainExtent
     // here is wrong when drawing into an RT smaller than the swapchain --
     // the viewport overflows the framebuffer and content lands at wrong
     // pixel positions relative to the caller's mvp.

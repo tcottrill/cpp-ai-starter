@@ -25,7 +25,7 @@ gui/
   tests/       native tests, build_and_run.bat
 ```
 
-The renderers are not called `gui_renderer_*` and there is no `gui_platform_linux`: file names were not changed when the code left the engine. The engine's own `UIRenderer` facade (a thin switch between the GL and Vulkan renderer, taking an engine render context) is not part of this module; header comments that mention it describe that facade. Use `UIRendererGL` or `UIRendererVK` directly.
+The renderers are not called `gui_renderer_*` and there is no `gui_platform_linux`: file names were not changed when the code left the engine. The engine's own `UIRenderer` facade (a thin switch between the GL and Vulkan renderer, taking an engine render context) is not part of this module. Use `UIRendererGL` or `UIRendererVK` directly.
 
 ## Include paths
 
@@ -76,7 +76,7 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 **Both backends**
 
 1. `UIFontSet` and fonts. Create the font backend first (`winfont::GLFontBackend::Init()` with a current GL context, or `winfont::VulkanFontBackend::Init(ctx)`), then `UIFontSet::CreateAll()`, `SetBackendAll(&backend)`, `SetYDownAll(true)` and `InitUI` / `InitHUD` / `InitTitle` / `InitDebug` with a TrueType file. The module ships no font file. Text roles map to the `ui`, `title` and `debug` fonts.
-2. Canvas size, every frame. `UIContext::SetCanvasSize(Vec2)`; `UIInputState::BeginFrame(false, logicalW, logicalH)` (the logical size the pointer is mapped into); the renderer's `SetScreenSize(w, h)` and, on Vulkan, the font backend's own `VulkanFontBackend::SetScreenSize(w, h)` (the size of the target being drawn into; the font backend does not take it from the renderer, and left unset it uses the swapchain extent and then multiplies by the framebuffer scale, which doubles the text viewport when the canvas is smaller than the swapchain); `SetFramebufferScale(sx, sy)` on the renderer and on the font backend before `Render` (framebuffer pixels per canvas pixel; `1, 1` when the canvas is the framebuffer), and back to `1, 1` after `Render` if later draws in the frame are 1:1. The default canvas is 1920 x 1080 until `SetCanvasSize` is called. The `UIRetainedHost::canvas` has the same default.
+2. Canvas size, every frame. `UIContext::SetCanvasSize(Vec2)`; `UIInputState::BeginFrame(false, logicalW, logicalH)` (the logical size the pointer is mapped into); the renderer's `SetScreenSize(canvasW, canvasH)` and, on Vulkan, the font backend's own `VulkanFontBackend::SetScreenSize(canvasW, canvasH)`. The argument of every `SetScreenSize` is the CANVAS size in UI pixels: the same width and height given to `UIContext::SetCanvasSize`, to `BeginFrame` as the logical size, and used for the projection. It is not the size of the window or the swapchain. The Vulkan viewport and scissor, and the GL scissor, are the canvas size times the framebuffer scale, so passing the real target size as well as a scale applies the scale twice. `SetFramebufferScale(sx, sy)` on the renderer and on the font backend (call it before `Render`) carries the ratio of real target pixels to canvas pixels: target = canvas x scale. Example: a 1920 x 1080 canvas drawn into a 3840 x 2160 target passes `SetScreenSize(1920, 1080)` and `SetFramebufferScale(2, 2)`. `1, 1` when the canvas is the framebuffer; set it back to `1, 1` after `Render` if later draws in the frame are 1:1. The Vulkan font backend does not take its size from the renderer, so call its `SetScreenSize` too; left unset it falls back to the swapchain extent and then multiplies by the scale, which is wrong whenever the canvas differs from the swapchain. The GL font backend has no `SetScreenSize`: it takes the canvas size from the font set (`UIFontSet::SetScreenSizeAll`, which `Render` calls with the renderer's size), uses the host's `glViewport`, and scales only its scissor by `SetFramebufferScale`. The default canvas is 1920 x 1080 until `SetCanvasSize` is called. The `UIRetainedHost::canvas` has the same default.
 3. An input sample: `UIInput_SetSampler(sampler)` with `UIInputSample (*)(bool asOpenGLCoords)`. Fill `x`, `y` (client pixels), `clientWidth`, `clientHeight`, `leftDown`, `rightDown`, `middleDown`, `wheelAccum` (a running counter), `focused`, `keyMods` (`UIPlatformWin32_KeyMods()` on Windows) and `timeSeconds`. Without a sampler every frame reads as an empty sample.
 4. Text and key events, from the window: `UITextInputEvents::PushChar(utf16CodeUnit)` for characters and `PushEditKey(vk, modifiers)` for edit keys (numbers are Win32 virtual-key values); `UINavigationEvents::Push(UINavigationKey)` for navigation keys and `UINavigationEvents::SetHeld(keys)` for keys currently held (`UINavigationWin32::TryMapVirtualKey` maps a virtual key to a `UINavigationKey`). The queues are drained by `UIInputState::BeginFrame`.
 5. Textures. Install a `UITextureBackend` (`Load`, `Destroy`, `FlippedV`) with `UIAtlas_SetTextureBackend(&backend)` before the first `UIAtlas_Register`, and call `UIAtlas_ShutdownAll()` before the graphics device goes away. `UITextureId` is what the renderer hands to the GPU: on OpenGL the texture name, on Vulkan `(uintptr_t)const VkTexture*`. `FlippedV()` must say whether row 0 of the loaded image is at v = 1 (true for the usual OpenGL upload with a vertical flip; false for Vulkan with no flip); the atlas cache flips the region V values to match (see `LESSONS.md`). Colour textures are sRGB.
@@ -86,12 +86,12 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 **OpenGL**
 
 - A header named `gui_gl_loader.h` on the include path, which includes the program's OpenGL loader (a generated one from `glgen`, glew, glad). The module ships none; the GL files include it and need OpenGL 4.5 functions (DSA, persistent mapping).
-- `winfont::GLFontBackend::OnFrameBegin()` once per frame, before any text is drawn, and `renderer.SetScreenSize(w, h)`. Start-up: `fontBackend.Init()` and `renderer.Init()` with the context current, then the font set. Shutdown while the context is still current: `UIAtlas_ShutdownAll()`, `UIFontSet::Destroy()`, `renderer.Shutdown()`, `fontBackend.Shutdown()`.
+- `winfont::GLFontBackend::OnFrameBegin()` once per frame, before any text is drawn, and `renderer.SetScreenSize(canvasW, canvasH)` (canvas size, see item 2). Start-up: `fontBackend.Init()` and `renderer.Init()` with the context current, then the font set. Shutdown while the context is still current: `UIAtlas_ShutdownAll()`, `UIFontSet::Destroy()`, `renderer.Shutdown()`, `fontBackend.Shutdown()`.
 
 **Vulkan**
 
 - A `vk_core` context. `UIRendererVK::Init(ctx)` and `VulkanFontBackend::Init(ctx)` after `VK_Init`.
-- Once per frame, after `VK_BeginFrame` and before the first `Render`: `renderer.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex)`, `fontBackend.SetFrameContext(...)` with the same values, then `renderer.SetScreenSize(w, h)` and `fontBackend.SetScreenSize(w, h)`. Without the frame context `Render` does nothing. Call `SetFrameContext` exactly once per frame, before the first `Render`: both functions reset the frame slot's vertex write heads, so a second call after a `Render` makes the next draws overwrite vertices the earlier draws still read. Several `Render` calls in one frame (several draw lists) are fine after one `SetFrameContext`.
+- Once per frame, after `VK_BeginFrame` and before the first `Render`: `renderer.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex)`, `fontBackend.SetFrameContext(...)` with the same values, then `renderer.SetScreenSize(canvasW, canvasH)` and `fontBackend.SetScreenSize(canvasW, canvasH)` (the canvas size, not the swapchain size; see item 2). Without the frame context `Render` does nothing. Call `SetFrameContext` exactly once per frame, before the first `Render`: both functions reset the frame slot's vertex write heads, so a second call after a `Render` makes the next draws overwrite vertices the earlier draws still read. Several `Render` calls in one frame (several draw lists) are fine after one `SetFrameContext`.
 - A screen pass open when `Render` is called (`VK_BeginScreenPass` or `VK_EnsureScreenPass`): the renderer draws into the open pass and never opens or ends one. Its pipelines come from `vk_pipeline_variants` per target format (SDR and HDR scene format are both built).
 - Start-up: `fontBackend.Init(ctx)` (baking a font creates its atlas through it), `renderer.Init(ctx)`, then the font set. Shutdown: `UIAtlas_ShutdownAll()`, `UIFontSet::Destroy()` (the fonts' atlases), `renderer.Shutdown(ctx)`, `fontBackend.Shutdown(ctx)`, then `VK_Shutdown`.
 
@@ -100,7 +100,7 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 - `UIPlatformWin32_Install(hwnd, gameCursor)` once, `UIPlatformWin32_Shutdown()` at exit. The cursor shape the UI wants is chosen per frame; the host forwards `WM_SETCURSOR` for the client area: `SetCursor(UIPlatformWin32_Cursor(gameCursor))` and return `TRUE`. Without it the cursor never changes shape (text beam, resize, move).
 - Clipboard and double-click time come from the same backend. Without `UIPlatformWin32_Install` (and on a platform with no backend, as intended on Linux) `UIPlatform` is an in-memory default: copy and paste work inside the program only, no cursor change, a fixed double-click time. A different platform layer can implement `UIPlatform` and pass it to `UIPlatform_Set`.
 
-**With the `input` module** (optional): `UIInputMapperAdapter_Install(&mapper)` once and `UIInputMapperAdapter_Fill(input)` each frame right after `input.BeginFrame(...)`. It copies the actions `ui_left`, `ui_right`, `ui_up`, `ui_down`, `ui_next`, `ui_prev`, `ui_accept` and `ui_back` (pressed and held) into `input.actionNav`, and routes text-field navigation suppression to `InputMapper::SetSuppressed`. Register those eight actions in your mapper. Without the adapter, raw keys pushed through `UINavigationEvents` still navigate (arrows, Tab, Enter, Escape); gamepads and rebinding are what you lose, and widgets that read only the action fields (menu models, focus groups) do not respond to the keyboard.
+**With the `input` module** (optional): `UIInputMapperAdapter_Install(&mapper)` once and `UIInputMapperAdapter_Fill(input)` each frame right after `input.BeginFrame(...)`. It copies the actions `ui_left`, `ui_right`, `ui_up`, `ui_down`, `ui_next`, `ui_prev`, `ui_accept` and `ui_back` (pressed and held) into `input.actionNav`, and routes text-field navigation suppression to `InputMapper::SetSuppressed`. Register those eight actions in your mapper. Without the adapter, raw keys pushed through `UINavigationEvents` still navigate (arrows, Tab, Enter, Escape); gamepads and rebinding are what you lose, and widgets that read only the action fields (`UIFocusGroup`, the modal helper in `ui_modal.h`) do not respond to the keyboard.
 
 ## A minimal frame loop
 
@@ -156,13 +156,13 @@ static bool GuiInit(Gui& g, winfont::IFontBackend& fontBackend, const char* ttf)
     return true;
 }
 
-// One frame of widgets; the same for both backends. w and h are the canvas
-// size in UI pixels.
-static void GuiBuild(Gui& g, int w, int h, float dt)
+// One frame of widgets; the same for both backends. canvasW and canvasH are the
+// canvas size in UI pixels (also given to SetCanvasSize and BeginFrame).
+static void GuiBuild(Gui& g, int canvasW, int canvasH, float dt)
 {
-    g.input.BeginFrame(false, w, h);           // reads the sampler; maps client pixels to w x h
+    g.input.BeginFrame(false, canvasW, canvasH);           // reads the sampler; maps client pixels to canvasW x canvasH
     // With the input module: UIInputMapperAdapter_Fill(g.input);
-    g.ui.SetCanvasSize(Vec2((float)w, (float)h));
+    g.ui.SetCanvasSize(Vec2((float)canvasW, (float)canvasH));
     g.ui.Begin(dt);
     if (g.ui.BeginWindow("Hello", Rect2D(40.f, 40.f, 320.f, 200.f), UIWindow_Movable))
     {
@@ -178,44 +178,44 @@ static void GuiBuild(Gui& g, int w, int h, float dt)
 // Render of the frame. Call it exactly once; a second call after a Render resets the
 // vertex write heads and the next draws overwrite vertices the first ones still read.
 static void GuiBeginFrameVk(UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
-                            VkContext& ctx, const VkFrame& f, int w, int h)
+                            VkContext& ctx, const VkFrame& f, int canvasW, int canvasH)
 {
     renderer.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex);
     fontBackend.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex);
-    renderer.SetScreenSize(w, h);              // size of the target the canvas is drawn into
-    fontBackend.SetScreenSize(w, h);           // not taken from the renderer
+    renderer.SetScreenSize(canvasW, canvasH);              // the canvas size in UI pixels, not the swapchain size
+    fontBackend.SetScreenSize(canvasW, canvasH);           // the canvas size again; not taken from the renderer
 }
 
 // Vulkan, once per draw list, with the screen pass open (VK_BeginScreenPass or
 // VK_EnsureScreenPass). sx and sy are framebuffer pixels per canvas pixel.
 static void GuiDrawVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
-                      int w, int h, float sx, float sy, float dt)
+                      int canvasW, int canvasH, float sx, float sy, float dt)
 {
     renderer.SetFramebufferScale(sx, sy);
     fontBackend.SetFramebufferScale(sx, sy);
-    GuiBuild(g, w, h, dt);
+    GuiBuild(g, canvasW, canvasH, dt);
     renderer.Render(g.ui.DrawList(), g.fonts, g.styles,
-                    aae::math::ortho(0.f, (float)w, (float)h, 0.f, -1.f, 1.f));
+                    aae::math::ortho(0.f, (float)canvasW, (float)canvasH, 0.f, -1.f, 1.f));
     renderer.SetFramebufferScale(1.f, 1.f);    // back to 1:1 for later draws in the frame
     fontBackend.SetFramebufferScale(1.f, 1.f);
 }
 
 // OpenGL, once per frame, before the first draw.
-static void GuiBeginFrameGl(UIRendererGL& renderer, winfont::GLFontBackend& fontBackend, int w, int h)
+static void GuiBeginFrameGl(UIRendererGL& renderer, winfont::GLFontBackend& fontBackend, int canvasW, int canvasH)
 {
     fontBackend.OnFrameBegin();                // resets the font vertex buffer tail
-    renderer.SetScreenSize(w, h);
+    renderer.SetScreenSize(canvasW, canvasH);
 }
 
 // OpenGL, once per draw list, with the host's context current.
 static void GuiDrawGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend,
-                      int w, int h, float sx, float sy, float dt)
+                      int canvasW, int canvasH, float sx, float sy, float dt)
 {
     renderer.SetFramebufferScale(sx, sy);
     fontBackend.SetFramebufferScale(sx, sy);
-    GuiBuild(g, w, h, dt);
+    GuiBuild(g, canvasW, canvasH, dt);
     renderer.Render(g.ui.DrawList(), g.fonts, g.styles,
-                    aae::math::ortho(0.f, (float)w, (float)h, 0.f, -1.f, 1.f));
+                    aae::math::ortho(0.f, (float)canvasW, (float)canvasH, 0.f, -1.f, 1.f));
     renderer.SetFramebufferScale(1.f, 1.f);
     fontBackend.SetFramebufferScale(1.f, 1.f);
 }
