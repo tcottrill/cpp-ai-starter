@@ -6,7 +6,15 @@
 #include "sys_dir.h"
 #include "winfont.h"
 
+#ifdef _WIN32
 #include <Windows.h>
+#else
+// Elsewhere only the process id and four Win32 virtual-key codes are needed,
+// with the same values Windows gives them (the checks below compare against them).
+#include <unistd.h>
+static unsigned long GetCurrentProcessId() { return (unsigned long)getpid(); }
+static const unsigned VK_NEXT = 0x22, VK_F1 = 0x70, VK_RETURN = 0x0D, VK_ESCAPE = 0x1B;
+#endif
 #include <cassert>
 #include <chrono>
 #include <filesystem>

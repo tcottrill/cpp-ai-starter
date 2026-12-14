@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Builds and runs the gui module's native test suites with MSVC.
+"""Builds and runs the gui module's native test suites with MSVC or g++.
 
-    python run_suites.py [c++17|c++20] [--no-proof] [--only a,b] [--list]
+    python run_suites.py [c++17|c++20] [--no-proof] [--only=a,b] [--list] [--msvc|--gcc]
 
-Normally started by build_and_run.bat, which puts cl.exe on PATH (vcvars64).
+Normally started by build_and_run.bat (MSVC; it puts cl.exe on PATH with
+vcvars64) or by build_and_run_linux.sh (g++). The compiler is g++ on every
+system except Windows, or when --gcc is given; --msvc forces MSVC. The suite
+list below is the one list both compilers use.
 Every suite is built from the module sources and the sibling modules in this
-repository only; output goes to build\\<suite>\\ beside this script. A suite
+repository only; output goes to build\\<suite>\\ beside this script (g++: the
+folder GUI_BUILD_DIR, default ~/build/gui, never beside the sources). A suite
 passes when its program exits 0. After the plain runs, the mutation / removal
 proofs run unless --no-proof: each one disables one behaviour in a copy of one
 source and requires the named assertion to fail. Exit code 0 only when every
-suite and every proof passed.
+suite and every proof passed. With g++ the GPU backends and the Linux platform
+file are also compiled (compile only, see compile_checks).
 
-Suites needing a TrueType font use arial.ttf from the Windows font folder, or
-the file named by the environment variable GUI_TEST_FONT.
+Suites needing a TrueType font use arial.ttf from the Windows font folder (g++:
+a DejaVu font found at run time), or the file named by the environment
+variable GUI_TEST_FONT.
 """
+import concurrent.futures
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,7 +34,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MODULE = HERE.parent
 SHARED = MODULE.parent
-BUILD = HERE / 'build'
 
 STD = 'c++17'
 for _a in sys.argv[1:]:
@@ -34,12 +41,32 @@ for _a in sys.argv[1:]:
         STD = _a
 NO_PROOF = '--no-proof' in sys.argv
 ONLY = next((a.split('=', 1)[1].split(',') for a in sys.argv if a.startswith('--only=')), None)
+GCC = ('--gcc' in sys.argv) or (not sys.platform.startswith('win') and '--msvc' not in sys.argv)
+EXE = '' if GCC else '.exe'
+OBJ = '.o' if GCC else '.obj'
+BUILD = Path(os.environ.get('GUI_BUILD_DIR') or (Path.home() / 'build' / 'gui')) if GCC else HERE / 'build'
+
+# g++ finds a TrueType font like this when GUI_TEST_FONT is not set: fc-match
+# for DejaVu Sans, else the first of these that exists.
+GCC_FONT_PATHS = ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+                  '/usr/share/fonts/TTF/DejaVuSans.ttf',
+                  '/usr/share/fonts/dejavu/DejaVuSans.ttf',
+                  '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf',
+                  '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf']
 
 
 def font_path():
     env = os.environ.get('GUI_TEST_FONT')
     if env:
         return env
+    if GCC:
+        if shutil.which('fc-match'):
+            r = subprocess.run(['fc-match', '-f', '%{file}', 'DejaVu Sans:fontformat=TrueType'], capture_output=True,
+                               text=True, errors='replace')
+            found = r.stdout.strip()
+            if r.returncode == 0 and found.lower().endswith('.ttf') and Path(found).is_file():
+                return found
+        return next((p for p in GCC_FONT_PATHS if Path(p).is_file()), GCC_FONT_PATHS[0])
     windir = os.environ.get('WINDIR') or os.environ.get('SystemRoot') or ''
     return str(Path(windir) / 'Fonts' / 'arial.ttf')
 
@@ -173,12 +200,23 @@ if STD != 'c++17':
     BASE_FLAGS.append('/Zc:char8_t-')
 
 
+# g++: the same switches in g++ spelling. No -Werror and no warning is switched
+# off: the build logs keep every warning, and the summary counts them by kind.
+# (/W4 in a suite's 'warn' has no g++ counterpart: -Wall -Wextra is on for all.)
+GCC_FLAGS = ['-std=' + STD, '-O2', '-Wall', '-Wextra', '-pthread', '-DNOMINMAX', '-DVK_NO_PROTOTYPES']
+if STD != 'c++17':
+    GCC_FLAGS.append('-fno-char8_t')    # same reason as /Zc:char8_t- above
+
+
 class Failure(Exception):
     pass
 
 
 def need_compiler():
-    if shutil.which('cl.exe') is None:
+    if GCC:
+        if shutil.which('g++') is None:
+            raise SystemExit('g++ is not on PATH.')
+    elif shutil.which('cl.exe') is None:
         raise SystemExit('cl.exe is not on PATH. Run build_and_run.bat, which sets up the MSVC environment.')
     if not Path(FONT).is_file():
         raise SystemExit('Test font not found: ' + FONT + ' (set GUI_TEST_FONT to a .ttf file)')
@@ -189,12 +227,73 @@ def flags_for(suite):
     return BASE_FLAGS + suite.get('warn', []) + ['/I"%s"' % p for p in includes]
 
 
+def gcc_flags_for(suite, pre_includes=()):
+    includes = suite.get('includes', DEFAULT_INCLUDES)
+    return GCC_FLAGS + ['-I' + str(p) for p in list(pre_includes) + list(includes)]
+
+
+def gcc_compile(flags, sources, outdir, log):
+    """Compiles each source to outdir/<stem>.o, all at once on every core. Returns the objects."""
+    outdir.mkdir(parents=True, exist_ok=True)
+    jobs = []
+    for src in dict.fromkeys(str(s) for s in sources):
+        jobs.append((src, outdir / (Path(src).stem + '.o')))
+
+    def one(job):
+        src, obj = job
+        r = subprocess.run(['g++'] + flags + ['-c', src, '-o', str(obj)], capture_output=True, text=True,
+                           errors='replace')
+        return r.returncode, r.stdout + r.stderr
+
+    ok = True
+    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool, \
+            log.open('a', encoding='utf-8') as out:
+        for rc, text in pool.map(one, jobs):
+            out.write(text)
+            ok = ok and rc == 0
+    if not ok:
+        raise Failure('compile failed (see %s)' % log)
+    return [o for _, o in jobs]
+
+
+def gcc_link(objects, exe, log):
+    r = subprocess.run(['g++', '-pthread'] + [str(o) for o in objects] + ['-o', str(exe)], capture_output=True,
+                       text=True, errors='replace')
+    with log.open('a', encoding='utf-8') as out:
+        out.write(r.stdout + r.stderr)
+    if r.returncode != 0:
+        raise Failure('link failed (see %s)' % log)
+
+
+def gcc_compile_only(name, flags, sources, workdir, failmsg):
+    """g++ -c of the sources into workdir, never linked or run. Returns the result note."""
+    log = workdir / 'build.log'
+    log.write_text('', encoding='utf-8')
+    try:
+        gcc_compile(flags, sources, workdir, log)
+    except Failure:
+        print('\n'.join(log.read_text(encoding='utf-8').splitlines()[-30:]))
+        raise Failure('%s: %s (see %s)' % (name, failmsg, log))
+    return 'compiles (compile only, %d file(s))' % len(set(map(str, sources)))
+
+
 def sh(path):
     return '"%s"' % (SHARED / path)
 
 
-def build_suite(name, suite, workdir):
+def build_suite(name, suite, workdir, pre_includes=()):
     workdir.mkdir(parents=True, exist_ok=True)
+    if GCC:
+        log = workdir / 'build.log'
+        log.write_text('', encoding='utf-8')
+        try:
+            objs = gcc_compile(gcc_flags_for(suite, pre_includes), [SHARED / s for s in suite['sources']], workdir,
+                               log)
+            gcc_link(objs, workdir / name, log)
+        except Failure:
+            print('\n'.join(log.read_text(encoding='utf-8').splitlines()[-30:]))
+            raise Failure('%s: compile or link failed (see %s)' % (name, log))
+        return
     rsp = workdir / 'tests.rsp'
     link = ['/link', '/OPT:REF'] + suite.get('libs', ['user32.lib'])
     rsp.write_text('\n'.join(flags_for(suite) + [sh(s) for s in dict.fromkeys(suite['sources'])] +
@@ -230,7 +329,7 @@ def run_suite(name, suite):
     if workdir.exists():
         shutil.rmtree(workdir, ignore_errors=True)
     build_suite(name, suite, workdir)
-    r = run_exe(workdir / (name + '.exe'), program_args(suite), workdir)
+    r = run_exe(workdir / (name + EXE), program_args(suite), workdir)
     (workdir / 'run.log').write_text(r.stdout + r.stderr, encoding='utf-8')
     if r.returncode != 0:
         print('\n'.join((r.stdout + r.stderr).splitlines()[-30:]))
@@ -245,6 +344,10 @@ def compile_readme_example():
     if workdir.exists():
         shutil.rmtree(workdir, ignore_errors=True)
     workdir.mkdir(parents=True, exist_ok=True)
+    if GCC:
+        return gcc_compile_only('readme_example', GCC_FLAGS + ['-I' + str(HERE / 'readme_stub')] +
+                                ['-I' + str(p) for p in inc_dirs(CONTRACT)], [HERE / 'readme_example.cpp'], workdir,
+                                'the README sketch does not compile')
     rsp = workdir / 'compile.rsp'
     rsp.write_text('\n'.join(['/nologo', '/EHsc', '/std:' + STD, '/W3', '/WX', '/utf-8', '/DNOMINMAX'] + (['/Zc:char8_t-'] if STD != 'c++17' else []) + [
                               '/DVK_NO_PROTOTYPES', '/c', '/I"%s"' % (HERE / 'readme_stub')] +
@@ -266,6 +369,10 @@ def compile_texture_vk():
     if workdir.exists():
         shutil.rmtree(workdir, ignore_errors=True)
     workdir.mkdir(parents=True, exist_ok=True)
+    if GCC:
+        return gcc_compile_only('texture_vk_compile', GCC_FLAGS + ['-I' + str(p) for p in inc_dirs(CONTRACT)],
+                                [MODULE / 'backends' / 'ui_texture_vk.cpp'], workdir,
+                                'ui_texture_vk.cpp does not compile')
     rsp = workdir / 'compile.rsp'
     rsp.write_text('\n'.join(['/nologo', '/EHsc', '/std:' + STD, '/W3', '/WX', '/utf-8', '/DNOMINMAX'] +
                              (['/Zc:char8_t-'] if STD != 'c++17' else []) +
@@ -280,6 +387,62 @@ def compile_texture_vk():
     return 'compiles (compile only, no device)'
 
 
+def compile_group(name, extra_flags, sources, loader_dir=None, failmsg='does not compile'):
+    """One compile-only group (g++ only): fresh folder, object files, nothing linked."""
+    workdir = BUILD / name
+    if workdir.exists():
+        shutil.rmtree(workdir, ignore_errors=True)
+    workdir.mkdir(parents=True, exist_ok=True)
+    flags = GCC_FLAGS + extra_flags + ['-I' + str(p) for p in ([loader_dir] if loader_dir else []) +
+                                       DEFAULT_INCLUDES]
+    if loader_dir:
+        # The throwaway host loader header: the system's core-profile GL header, with prototypes.
+        Path(loader_dir).mkdir(parents=True, exist_ok=True)
+        (Path(loader_dir) / 'gui_gl_loader.h').write_text(
+            '// Generated by run_suites.py for the compile-only check; not a real loader.\n'
+            '#pragma once\n#define GL_GLEXT_PROTOTYPES 1\n#include <GL/glcorearb.h>\n', encoding='utf-8')
+    return gcc_compile_only(name, flags, [MODULE / s for s in sources], workdir, failmsg)
+
+
+def compile_gl_backends():
+    return compile_group('gl_backends_compile', [], ['backends/ui_renderer_gl.cpp', 'font/winfont_backend_gl.cpp',
+                                                     'font/winfont_gl4_impl.cpp', 'backends/ui_texture_gl.cpp'],
+                         BUILD / 'gl_backends_compile' / 'loader', 'a GL backend does not compile')
+
+
+def compile_vk_backends():
+    return compile_group('vk_backends_compile', [], ['backends/ui_renderer_vk.cpp', 'font/winfont_backend_vk.cpp'],
+                         None, 'a Vulkan backend does not compile')
+
+
+def compile_linux_platform():
+    return compile_group('linux_platform_compile', [], ['backends/ui_platform_linux.cpp',
+                                                        'backends/ui_input_mapper_adapter.cpp'],
+                         None, 'the Linux platform file or the input adapter does not compile')
+
+
+# Compile-only checks run first, after the standalone-include check; g++ only
+# (on Windows the same backends are built by the hosts and the example).
+COMPILE_ONLY = [('readme_example', compile_readme_example), ('texture_vk_compile', compile_texture_vk)]
+GCC_ONLY_COMPILE = [('gl_backends_compile', compile_gl_backends), ('vk_backends_compile', compile_vk_backends),
+                    ('linux_platform_compile', compile_linux_platform)]
+
+
+def warning_tally():
+    """Warning kinds across every build log, for the summary: {kind: count}. A warning in a header that
+    several sources include is counted once (by file, line and kind)."""
+    seen = set()
+    for log in BUILD.glob('**/build.log'):
+        if 'mutations' in log.parts:
+            continue
+        text = log.read_text(encoding='utf-8', errors='replace')
+        seen.update(re.findall(r'^(\S+?:\d+(?::\d+)?): warning: .*\[(-W[a-z0-9+-]+)\]', text, re.M))
+    kinds = {}
+    for _, kind in seen:
+        kinds[kind] = kinds.get(kind, 0) + 1
+    return kinds
+
+
 # ----------------------------------------------------------------------------
 # Mutation / removal proofs. Each one rebuilds a copy of one source with one
 # behaviour disabled and requires the named assertion to fail.
@@ -291,11 +454,21 @@ def read(rel):
 
 def compile_mutant(suite, workdir, mutdir, copied, stems, extra_includes=()):
     """Compile copied sources, link them with the suite's other objects."""
+    if GCC:
+        log = mutdir / 'build.log'
+        log.write_text('', encoding='utf-8')
+        exe = mutdir / ('mutant' + EXE)
+        try:
+            mutated = gcc_compile(gcc_flags_for(suite, extra_includes), copied, mutdir, log)
+            gcc_link([p for p in workdir.glob('*.o') if p.stem not in stems] + mutated, exe, log)
+        except Failure:
+            raise Failure('mutant did not build: see %s' % log)
+        return exe
     flags = [f for f in flags_for(suite) if f != '/MP']
     rsp = mutdir / 'compile.rsp'
     rsp.write_text('\n'.join(list(extra_includes) + flags + ['/c'] + ['"%s"' % c for c in copied]), encoding='utf-8')
     objects = [p for p in workdir.glob('*.obj') if p.stem not in stems]
-    exe = mutdir / 'mutant.exe'
+    exe = mutdir / ('mutant' + EXE)
     link_rsp = mutdir / 'link.rsp'
     mutated_objs = [mutdir / (Path(c).stem + '.obj') for c in copied]
     libs = suite.get('libs', ['user32.lib'])
@@ -478,17 +651,27 @@ def proof_platform(name, suite, workdir):
             target.write_text(text.replace(before, after), encoding='utf-8')
             test = mutant / 'ui_platform_test.cpp'
             shutil.copyfile(HERE / 'ui_platform_test.cpp', test)
-            rsp = mutant / 'tests.rsp'
-            rsp.write_text('\n'.join(['/nologo', '/EHsc', '/std:' + STD, '/MD', '/O2', '/utf-8'] +
-                                     [f for f in BASE_FLAGS if f.startswith('/Zc:')] +
-                                     ['/I"%s"' % (mutant / 'core'), '"%s"' % test] +
-                                     ['"%s"' % (mutant / s) for s in sources] + ['/Fe:ui_platform_tests.exe']),
-                           encoding='utf-8')
-            c = subprocess.run('cl.exe @"%s"' % rsp, shell=True, cwd=mutant, capture_output=True, text=True,
-                               errors='replace')
-            if c.returncode != 0:
-                raise Failure('platform mutant "%s" did not compile:\n%s' % (mname, c.stdout + c.stderr))
-            r = subprocess.run([str(mutant / 'ui_platform_tests.exe')], cwd=mutant, capture_output=True,
+            if GCC:
+                log = mutant / 'build.log'
+                log.write_text('', encoding='utf-8')
+                try:
+                    objs = gcc_compile(GCC_FLAGS + ['-I' + str(mutant / 'core')],
+                                       [test] + [mutant / s for s in sources], mutant / 'obj', log)
+                    gcc_link(objs, mutant / 'ui_platform_tests', log)
+                except Failure:
+                    raise Failure('platform mutant "%s" did not compile:\n%s' % (mname, log.read_text(encoding='utf-8')))
+            else:
+                rsp = mutant / 'tests.rsp'
+                rsp.write_text('\n'.join(['/nologo', '/EHsc', '/std:' + STD, '/MD', '/O2', '/utf-8'] +
+                                         [f for f in BASE_FLAGS if f.startswith('/Zc:')] +
+                                         ['/I"%s"' % (mutant / 'core'), '"%s"' % test] +
+                                         ['"%s"' % (mutant / s) for s in sources] + ['/Fe:ui_platform_tests.exe']),
+                               encoding='utf-8')
+                c = subprocess.run('cl.exe @"%s"' % rsp, shell=True, cwd=mutant, capture_output=True, text=True,
+                                   errors='replace')
+                if c.returncode != 0:
+                    raise Failure('platform mutant "%s" did not compile:\n%s' % (mname, c.stdout + c.stderr))
+            r = subprocess.run([str(mutant / ('ui_platform_tests' + EXE))], cwd=mutant, capture_output=True,
                                timeout=30)
             if r.returncode == 0:
                 raise Failure('platform regression escaped the tests: ' + mname)
@@ -517,18 +700,27 @@ def proof_text_editing(name, suite, workdir):
     ]
     mutation_dir = workdir / 'mutations'
     mutation_dir.mkdir(exist_ok=True)
-    original_rsp = (workdir / 'tests.rsp').read_text(encoding='utf-8')
-    mutation_rsp = mutation_dir / 'mutation.rsp'
-    mutation_rsp.write_text('/I"%s"\n' % mutation_dir + original_rsp, encoding='utf-8')
+    if not GCC:
+        original_rsp = (workdir / 'tests.rsp').read_text(encoding='utf-8')
+        mutation_rsp = mutation_dir / 'mutation.rsp'
+        mutation_rsp.write_text('/I"%s"\n' % mutation_dir + original_rsp, encoding='utf-8')
     for mname, before, after, assertion in mutations:
         if before not in header:
             raise Failure('Mutation target missing: ' + mname)
         (mutation_dir / 'ui_text_input.h').write_text(header.replace(before, after), encoding='utf-8')
-        c = subprocess.run('cl.exe @"%s" /link /OPT:REF user32.lib' % mutation_rsp, shell=True, cwd=workdir,
-                           capture_output=True, text=True, errors='replace')
-        if c.returncode:
-            raise Failure(c.stdout + c.stderr)
-        r = run_exe(workdir / (name + '.exe'), program_args(suite), workdir)
+        if GCC:
+            # The whole suite is rebuilt in its own folder with the mutated header first on the path.
+            built = mutation_dir / 'build'
+            if built.exists():
+                shutil.rmtree(built, ignore_errors=True)
+            build_suite(name, suite, built, pre_includes=[mutation_dir])
+            r = run_exe(built / name, program_args(suite), built)
+        else:
+            c = subprocess.run('cl.exe @"%s" /link /OPT:REF user32.lib' % mutation_rsp, shell=True, cwd=workdir,
+                               capture_output=True, text=True, errors='replace')
+            if c.returncode:
+                raise Failure(c.stdout + c.stderr)
+            r = run_exe(workdir / (name + EXE), program_args(suite), workdir)
         if r.returncode == 0 or ('FAIL: ' + assertion) not in r.stdout:
             raise Failure('Mutation survived: %s\n%s' % (mname, r.stdout))
         print('PROVEN RED: %s: %s' % (mname, assertion), flush=True)
@@ -627,29 +819,21 @@ def main():
             print(n)
         return 0
     need_compiler()
-    BUILD.mkdir(exist_ok=True)
+    BUILD.mkdir(parents=True, exist_ok=True)
     names = [n for n in SUITES if ONLY is None or n in ONLY]
     results = []
     failed = False
     start = time.time()
     if ONLY is None:
-        try:
-            note = compile_readme_example()
-            results.append(('PASS', 'readme_example', note, ''))
-            print('PASS readme_example: ' + note, flush=True)
-        except Failure as f:
-            failed = True
-            results.append(('FAIL', 'readme_example', str(f), ''))
-            print('FAIL readme_example: %s' % f, flush=True)
-    if ONLY is None:
-        try:
-            note = compile_texture_vk()
-            results.append(('PASS', 'texture_vk_compile', note, ''))
-            print('PASS texture_vk_compile: ' + note, flush=True)
-        except Failure as f:
-            failed = True
-            results.append(('FAIL', 'texture_vk_compile', str(f), ''))
-            print('FAIL texture_vk_compile: %s' % f, flush=True)
+        for cname, cfn in COMPILE_ONLY + (GCC_ONLY_COMPILE if GCC else []):
+            try:
+                note = cfn()
+                results.append(('PASS', cname, note, ''))
+                print('PASS %s: %s' % (cname, note), flush=True)
+            except Failure as f:
+                failed = True
+                results.append(('FAIL', cname, str(f), ''))
+                print('FAIL %s: %s' % (cname, f), flush=True)
     for n in names:
         t0 = time.time()
         try:
@@ -676,6 +860,10 @@ def main():
     print('\n===== gui native test summary (%s) =====' % STD)
     for status, n, detail, took in results:
         print('%s %s: %s %s' % (status, n, detail, took))
+    if GCC:
+        kinds = warning_tally()
+        print('g++ warnings (every build log, each file:line counted once): ' +
+              (', '.join('%s %d' % (k, kinds[k]) for k in sorted(kinds)) or 'none'))
     print('total: %d passed, %d failed in %.0fs' % (sum(1 for r in results if r[0] == 'PASS'),
                                                   sum(1 for r in results if r[0] == 'FAIL'), time.time() - start))
     return 1 if failed else 0
