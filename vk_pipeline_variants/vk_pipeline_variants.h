@@ -13,9 +13,9 @@
 // behaviour). Everything is built up front, so nothing is compiled mid-frame
 // and an HDR on/off switch needs no rebuild.
 //
-// Subsystems that can also meet a pass nobody predicted (sprite, winfont,
-// debug draw, fast poly, the screen-quad rect path, the platformer backend)
-// prewarm VKX_PrewarmKeys at init and look up with VKX_PipelineForActivePass,
+// Subsystems that can also meet a pass nobody predicted (a sprite, text,
+// debug-draw, polygon or screen-quad renderer, or a second rendering backend
+// of the same program) prewarm VKX_PrewarmKeys at init and look up with VKX_PipelineForActivePass,
 // which builds a missing variant on the spot and logs one info line
 // "pipeline created mid-frame" naming the subsystem and the key, so a gap in
 // the prewarm set shows in the log.
@@ -197,9 +197,9 @@ inline uint32_t VKX_ScreenKeys(const VkContext& ctx, VkPipelineKey out[2])
 }
 
 // The keys a lazily filled subsystem prewarms: VKX_ScreenKeys (every pass
-// the program opens today has one of those two formats; the platformer's own
-// R8G8B8A8_UNORM targets, which needed a third key, were removed when it moved
-// to linear light). Returns the number written (2).
+// the program opens has one of those two formats; a program whose passes use
+// another format, such as R8G8B8A8_UNORM, needs a third key of its own).
+// Returns the number written (2).
 inline uint32_t VKX_PrewarmKeys(const VkContext& ctx, VkPipelineKey out[2])
 {
     return VKX_ScreenKeys(ctx, out);

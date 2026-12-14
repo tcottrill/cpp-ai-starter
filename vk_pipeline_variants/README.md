@@ -45,4 +45,4 @@ It builds real pipelines on a headless context (vertex shader only, rasterizer d
 - The failed-key list is process-wide inline state keyed by the table's address, for one owner thread. A table must go through `VKX_DestroyAll` (or `VKX_ForgetTable` in a destructor) before its storage is reused, or a new table at that address inherits the entries. The list holds 32 entries; when full it logs once and retries at each use.
 - Never bind a pipeline built for another format: it is undefined behaviour. A null result means skip the draw.
 - Nothing selects or builds a pipeline while no pass is open; `VKX_PassOpen` says so.
-- The header is a copy of the engine's former `sys_graphics/vk_pipeline_variants.h` with a licence line added; programs that vendor it keep it byte-identical to this master.
+- The header was first written inside a game program and had a licence line added when it became this module; programs that vendor it keep it byte-identical to this master.
