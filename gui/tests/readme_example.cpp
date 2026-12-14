@@ -39,16 +39,16 @@ struct Gui
     bool         checked = false;
 };
 
-// Steps shared by both backends. The font backend is created and Init'ed by
-// the caller first, because baking a font creates its atlas through it.
-static bool GuiInit(Gui& g, winfont::IFontBackend& fontBackend, const char* ttf)
+// Steps shared by both backends. The font backend is created, Init'ed and made
+// winfont's default backend by the caller first (winfont::UseVK or UseGL),
+// because baking a font creates its atlas through that default backend.
+static bool GuiInit(Gui& g, const char* ttf)
 {
     RegisterAllScreenThemes();                 // default, windows-light, windows-dark
     SetActiveScreenTheme("windows-dark");      // fills g_screenTheme and g_uiTheme
     UIInput_SetSampler(SampleInput);           // the host's input sample
 
-    g.fonts.CreateAll();
-    g.fonts.SetBackendAll(&fontBackend);
+    g.fonts.CreateAll();                       // no SetBackendAll: baking a font clears the font's own backend
     g.fonts.SetYDownAll(true);                 // the UI canvas is Y-down
     if (!g.fonts.InitUI(18, ttf) || !g.fonts.InitHUD(16, ttf) ||
         !g.fonts.InitTitle(30, ttf) || !g.fonts.InitDebug(14, ttf))
@@ -124,18 +124,21 @@ static void GuiDrawGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fo
     fontBackend.SetFramebufferScale(1.f, 1.f);
 }
 
-// Start-up and shutdown order, Vulkan: font backend Init, renderer Init, GuiInit;
+// Start-up and shutdown order, Vulkan: font backend (UseVK), renderer Init, GuiInit;
 // shutdown is the reverse (UIAtlas_ShutdownAll first, then fonts.Destroy(),
-// renderer.Shutdown(ctx), fontBackend.Shutdown(ctx), VK_Shutdown).
-static bool StartVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
+// renderer.Shutdown(ctx), fontBackend.Shutdown(ctx), winfont::Shutdown(), VK_Shutdown).
+// winfont's default-backend slot owns the font backend UseVK / UseGL made.
+static bool StartVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend*& fontBackend,
                     VkContext& ctx, const char* ttf)
 {
-    return fontBackend.Init(ctx) && renderer.Init(ctx) && GuiInit(g, fontBackend, ttf);
+    fontBackend = winfont::UseVK(ctx);
+    return fontBackend && renderer.Init(ctx) && GuiInit(g, ttf);
 }
 
-static bool StartGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend, const char* ttf)
+static bool StartGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend*& fontBackend, const char* ttf)
 {
-    return fontBackend.Init() && renderer.Init() && GuiInit(g, fontBackend, ttf);
+    fontBackend = winfont::UseGL();
+    return fontBackend && renderer.Init() && GuiInit(g, ttf);
 }
 
 static void StopVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend, VkContext& ctx)
@@ -144,6 +147,7 @@ static void StopVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& f
     g.fonts.Destroy();
     renderer.Shutdown(ctx);
     fontBackend.Shutdown(ctx);
+    winfont::Shutdown();                       // deletes the backend UseVK made; fontBackend is dangling now
 }
 
 static void StopGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend)
@@ -152,6 +156,7 @@ static void StopGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontB
     g.fonts.Destroy();
     renderer.Shutdown();
     fontBackend.Shutdown();
+    winfont::Shutdown();                       // deletes the backend UseGL made; fontBackend is dangling now
 }
 
 // Keeps the example functions referenced so /W4 does not warn about unused statics.

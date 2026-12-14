@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+// hello_backend.h - what hello_gui needs from a graphics backend. The OpenGL
+// and Vulkan implementations are in hello_gl.cpp and hello_vk.cpp; the demo and
+// the main loop use only this interface.
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "ui_atlas_cache.h"
+#include "ui_draw.h"
+#include "winfont.h"
+#include "winfont_textbox.h"
+
+class ISystemWindow;
+
+// A captured frame: RGBA8, tightly packed, top row first.
+struct HelloImage
+{
+    int w = 0;
+    int h = 0;
+    std::vector<uint8_t> rgba;
+};
+
+class IHelloBackend
+{
+public:
+    virtual ~IHelloBackend() = default;
+
+    virtual const char* Name() const = 0;
+
+    // Device or context, the font backend and the UI renderer. validation asks
+    // the Vulkan backend for the Khronos layer (ignored by OpenGL, which turns
+    // on its debug output instead).
+    virtual bool Init(ISystemWindow& window, bool validation) = 0;
+
+    virtual UITextureBackend* TextureBackend() = 0;
+
+    // The window was resized.
+    virtual void OnResize() = 0;
+
+    // Opens a frame at this canvas size (the client size, scale 1). False means
+    // nothing can be drawn now (minimized, swapchain being rebuilt, device
+    // lost): the caller builds no UI and calls neither Render nor EndFrame.
+    virtual bool BeginFrame(int canvasW, int canvasH) = 0;
+
+    // Draws one UI draw list into the open frame.
+    virtual void Render(UIDrawList& list, UIFontSet& fonts, const GameTextStyles& styles,
+                        int canvasW, int canvasH) = 0;
+
+    // Closes the frame and presents it. With a non-null shot, the presented
+    // image is copied into it first. False when the frame was not presented
+    // or the capture failed.
+    virtual bool EndFrame(HelloImage* shot) = 0;
+
+    // Orderly teardown: renderer, font backend, then device or context.
+    // The caller has already shut the demo down (atlas, fonts).
+    virtual void Shutdown() = 0;
+
+    // Problems the backend counted: Vulkan validation errors and warnings, GL
+    // debug messages of error severity and glGetError results. Zero is clean.
+    virtual int  ProblemCount() const = 0;
+    virtual bool DeviceLost() const { return false; }
+
+    // One line saying what ran (validation layer active or not, GL version).
+    virtual const char* Describe() const = 0;
+};
+
+std::unique_ptr<IHelloBackend> CreateVulkanBackend();
+std::unique_ptr<IHelloBackend> CreateOpenGLBackend();

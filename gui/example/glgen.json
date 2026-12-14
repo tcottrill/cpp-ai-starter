@@ -1,0 +1,8 @@
+{
+  "program": "hello_gui",
+  "root": "..",
+  "scan": ["core", "font", "backends", "example"],
+  "skip_dirs": ["build"],
+  "out_dir": "example",
+  "extra_names": "example/glgen_extra_names.txt"
+}

@@ -1,0 +1,65 @@
+{
+  "frames": [
+    {
+      "filename": "button_normal",
+      "frame": {
+        "x": 4,
+        "y": 4,
+        "w": 64,
+        "h": 32
+      },
+      "border": [
+        10,
+        10,
+        10,
+        10
+      ]
+    },
+    {
+      "filename": "button_hover",
+      "frame": {
+        "x": 76,
+        "y": 4,
+        "w": 64,
+        "h": 32
+      },
+      "border": [
+        10,
+        10,
+        10,
+        10
+      ]
+    },
+    {
+      "filename": "button_pressed",
+      "frame": {
+        "x": 4,
+        "y": 40,
+        "w": 64,
+        "h": 32
+      },
+      "border": [
+        10,
+        10,
+        10,
+        10
+      ]
+    },
+    {
+      "filename": "icon",
+      "frame": {
+        "x": 76,
+        "y": 40,
+        "w": 64,
+        "h": 64
+      }
+    }
+  ],
+  "meta": {
+    "app": "make_atlas.py",
+    "size": {
+      "w": 144,
+      "h": 112
+    }
+  }
+}
