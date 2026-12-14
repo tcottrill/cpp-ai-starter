@@ -104,6 +104,8 @@ A host that installs its own `UITextureBackend` needs neither `png_loader` nor `
 - A screen pass open when `Render` is called (`VK_BeginScreenPass` or `VK_EnsureScreenPass`): the renderer draws into the open pass and never opens or ends one. Its pipelines come from `vk_pipeline_variants` per target format (SDR and HDR scene format are both built).
 - Start-up: `fontBackend.Init(ctx)` (baking a font creates its atlas through it), `renderer.Init(ctx)`, then the font set. Shutdown: `UIAtlas_ShutdownAll()`, `UIFontSet::Destroy()` (the fonts' atlases), `renderer.Shutdown(ctx)`, `fontBackend.Shutdown(ctx)`, then `VK_Shutdown`.
 
+- Input latency. With `vk_core`'s default present policy (`VkPresentPref::Strict` with `vsync`, which gives FIFO) the display paces the loop and finished frames wait in a queue, so the UI trails the mouse by the frames queued: a dragged slider visibly lags the cursor. Ask for `VkInitInfo::presentPref = VkPresentPref::LowLatency` (MAILBOX where the surface offers it; keep `vsync = true`), and run a frame limiter while `VK_NeedsFrameLimiter(ctx)` is true, asked every frame (such a mode never blocks, so without a limiter the loop renders thousands of frames a second; with FIFO run none, never two pacers: `vk_core\LESSONS.md` item 16). The module itself does not pace frames. `example\hello_vk.cpp` and `example\hello_frame_limiter.h` do this; see `example\README.md`, "Presentation and frame pacing".
+
 **Textures** (optional: the module's own loaders)
 
 - `UITextureGL_Backend()` (`backends\ui_texture_gl.h`) and `UITextureVK_Backend(VkContext& ctx)` (`backends\ui_texture_vk.h`) each return a `UITextureBackend*` that the module owns (one object per process; do not delete it). Install it with `UIAtlas_SetTextureBackend(...)`.
@@ -298,6 +300,7 @@ The OpenGL frame needs the host's `gui_gl_loader.h`; the compile test supplies a
 - The texture loaders decode with `png_loader`, which reads PNG only, and upload RGBA8 only; no compressed formats, no texture arrays, no anisotropic filtering, and no zip archive paths (a path is a file).
 - UI documents default their theme name to `kenney`, a theme this module does not ship. A host that uses documents registers its own theme under the name the document asks for (`RegisterScreenTheme`), or sets the document's `theme` field before it is resolved. An unknown name falls back to `default` and logs an error.
 - Regenerating `shaders\gui_spirv.h` needs `glslangValidator` and `glslc` of the versions named in `shaders\gen_gui_spirv.py`; the output bytes depend on the compiler version. The committed header is the source of truth, and `python shaders\gen_gui_spirv.py --check` says whether this machine's tools reproduce it. `winfont_common.glsl` exists twice, in `font\` and in `shaders\`; keep the two identical (`tests\check_standalone.py` checks).
+- The shared repository has no frame-limiter module, so each host writes its own (the example's is `example\hello_frame_limiter.h`, about 40 lines of `<chrono>` and `<thread>`). The `window` module gives the display's refresh rate (`display_refresh.h`; 0 on Linux when unknown) and `vk_core` says whether a limiter is needed (`VK_NeedsFrameLimiter`); nothing paces the loop for the host.
 - See "What has been tested, and what has not" below for what has and has not run.
 
 ## Example
