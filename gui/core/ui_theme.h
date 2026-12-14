@@ -6,7 +6,7 @@
 
 #include "rect2d.h"
 #include "MathUtils.h"
-#include "color_srgb.h"   // SRGB / SRGBHex helpers usable engine-wide
+#include "color_srgb.h"   // SRGB / SRGBHex helpers usable program-wide
 
 using Vec4 = aae::math::vec4;
 

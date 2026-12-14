@@ -22,7 +22,7 @@ void UIInputState::BeginFrame(bool asOpenGLCoords, int logicalW, int logicalH)
 	UITextInputEvents::DrainFrameInput(textEvents, typedCodepoints, pressedEditKeys);
 	UINavigationEvents::DrainFrame(pressedNavigationKeys, navigationEdges);
 	navigationEdgesAvailable = true;
-	// Sampled by the platform layer (winmain), not polled here.
+	// Sampled by the platform layer (the host's window code), not polled here.
 	heldNavigationKeys = UINavigationEvents::HeldKeys();
 
 	const UIInputSample ms = sampler ? sampler(asOpenGLCoords) : UIInputSample{};

@@ -11,8 +11,8 @@
 #include "sys_log.h"
 
 // -----------------------------------------------------------------------------
-// File-static shader helpers (same behaviour and log text as the engine's
-// shader_util.h, so this file stands alone).
+// File-static shader helpers (compile and link with log output), so this
+// file stands alone.
 // -----------------------------------------------------------------------------
 static GLuint CompileShader(GLenum type, const char* src, const char* label = nullptr)
 {
@@ -516,8 +516,8 @@ void UIRendererGL::DrawSpriteRect(const UIDrawList& list, size_t start, size_t c
 
     // The factors of the Vulkan UI sprite pipeline (SRC_ALPHA /
     // ONE_MINUS_SRC_ALPHA for colour and alpha; see FlushPrimitives), set
-    // here rather than inherited, and the engine's standard function put
-    // back after the draw.
+    // here rather than inherited, and the standard function the rest of the
+    // frame uses put back after the draw.
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDrawArrays(GL_TRIANGLES, firstVertex, (GLsizei)vertexCount);
@@ -598,7 +598,7 @@ void UIRendererGL::ApplyCurrentClip()
     const UIClipRect& r = clipStack_.back();
 
     // Clip is computed in canvas pixels (y-down UI space flipped to GL y-up
-    // here). Scale up to the real framebuffer -- the compositor's glViewport
+    // here). Scale up to the real framebuffer -- the host's glViewport
     // already covers the window. 1.0 in the RT pass; window/canvas natively.
     int sx = r.x;
     int sy = screenH_ - (r.y + r.h);
@@ -913,7 +913,7 @@ void UIRendererGL::FlushPrimitives(const aae::math::mat4& mvp)
     // for colour and alpha alike. The UI pass draws into the default
     // framebuffer (Vulkan: the swapchain), whose alpha is not presented, so
     // the alpha factor changes no visible pixel; it is kept equal to Vulkan.
-    // Put back the engine's standard function (alpha ONE /
+    // Put back the standard function the rest of the frame uses (alpha ONE /
     // ONE_MINUS_SRC_ALPHA) after the draw.
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
@@ -1048,7 +1048,7 @@ void UIRendererGL::Render(
         return;
 
     // The host must call SetScreenSize before Render. If it never did, warn
-    // once and draw nothing this frame (there is no engine fallback any more).
+    // once and draw nothing this frame (there is no fallback).
     if (screenW_ <= 0 || screenH_ <= 0)
     {
         static bool warned = false;

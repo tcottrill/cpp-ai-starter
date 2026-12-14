@@ -83,7 +83,7 @@ std::string UIDrawScope_Describe(UIDrawLayer level, uint32_t seq);
 void UIDrawOrder_FindOverlapInversions(const UIDrawList& list, const UIDrawOrder& order,
     std::vector<std::pair<size_t, size_t>>& out, size_t maxOut = 64);
 
-// Opt-in audit (the game sets it from --ui-order-audit). Backends call
+// Opt-in audit (the host sets it, for example from a command-line switch). Backends call
 // UIDrawOrder_AuditFrame after Build; each newly seen inversion is logged once
 // as "[uiorder] ..." so screens that relied on emission order show up.
 void UIDrawOrder_SetAuditEnabled(bool enabled);

@@ -44,7 +44,7 @@ struct UIInputState;
 //
 // Visuals are emitted entirely into the shared g_uiDrawList on the same
 // UI layers UIButton uses, so this dialog integrates cleanly with the rest
-// of the engine's UI rendering without needing a separate renderer or layer.
+// of the UI rendering without needing a separate renderer or layer.
 //
 // ASCII-only comments.
 // -----------------------------------------------------------------------------
@@ -135,7 +135,7 @@ private:
     //
     // STACK-OF-ONE: priorActive_ is a single pointer, not a stack. Nested
     // modals (a ConfirmDialog opened on top of another) would clobber the
-    // saved group. This is acceptable for the engine's current UI model
+    // saved group. This is acceptable for the current UI model
     // where only one modal can be open at a time. A future nested-modal
     // requirement would need to upgrade this to a small stack.
     //

@@ -3,8 +3,8 @@
 // winfont_backend_vk.cpp
 // Vulkan implementation of winfont::IFontBackend. See header for contract.
 //
-// Shape of the pipeline matches the other VK subsystems in the engine
-// (BMFont, Sprite, Fpoly): one pipeline per backend, dynamic viewport/scissor,
+// Shape of the pipeline matches the other Vulkan subsystems of the program
+// this came from (bitmap fonts, sprites, polygons): one pipeline per backend, dynamic viewport/scissor,
 // host-visible UBO and VBO, single descriptor set per frame-in-flight with
 // binding 0 = UBO and binding 1 = sampler2D.
 
@@ -199,10 +199,10 @@ VkResult VulkanFontBackend::BuildPipelines(VkContext& ctx, const VkPipelineKey* 
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
     // Straight SRC_ALPHA / ONE_MINUS_SRC_ALPHA for colour; alpha blends with
-    // ONE / ONE_MINUS_SRC_ALPHA (as the sprite and BMFont pipelines do), so
+    // ONE / ONE_MINUS_SRC_ALPHA (as the sprite pipelines do), so
     // text drawn into an opaque target leaves it opaque. With SRC_ALPHA for
-    // alpha too, the anti-aliased glyph edges of the platformer's HUD text
-    // left the scene target's alpha below 1 there, and the compositor (which
+    // alpha too, the anti-aliased glyph edges of HUD text drawn into a scene target
+    // left the target's alpha below 1 there, and the compositing pass (which
     // blends the scene target with its alpha) let the screen clear through.
     // Text drawn straight into the swapchain (the UI pass) is unaffected:
     // its alpha is not presented.
@@ -297,8 +297,7 @@ bool VulkanFontBackend::Init(VkContext& ctx, const VulkanFontBackendCreateInfo* 
         return false;
     }
 
-    // Prewarm every pass text meets: the SDR scene RT (the platformer's HUD,
-    // RenderBackendVK::PrintText) / swapchain and the HDR scene image. Shader
+    // Prewarm every pass text meets: the SDR scene RT (HUD text) / swapchain and the HDR scene image. Shader
     // problems surface at init and nothing is compiled mid-frame.
 
     {
@@ -739,8 +738,8 @@ void VulkanFontBackend::BeginPass(const Mat4& mvp, AtlasId atlas)
 
     VkContext& ctx = *m_ctx;
 
-    // Active framebuffer dims. Set per frame by SetScreenSize. Inside the
-    // engine's RT pass, that's the RT canvas size (1920x1080). Outside the
+    // Active framebuffer dims. Set per frame by SetScreenSize. Inside a
+    // render-target pass, that's the RT canvas size (1920x1080). Outside the
     // RT pass (drawing direct to swapchain), that's the swapchain size.
     // Reading ctx.swapchainExtent here was the previous bug -- when drawing
     // into an RT smaller than the swapchain, the viewport overflowed the

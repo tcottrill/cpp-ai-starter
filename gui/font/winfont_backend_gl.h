@@ -10,7 +10,7 @@
 //     winfont_common.glsl body (read from disk) concatenated into the frag.
 //   - DSA-created VAO + persistent-mapped, host-visible VBO that grows on
 //     demand. One memcpy + one glDrawArrays per DrawGeometry.
-//   - GL_FRAMEBUFFER_SRGB must be enabled by the engine (already is). Text
+//   - GL_FRAMEBUFFER_SRGB must be enabled by the host. Text
 //     coverage stays linear; the shared shader applies the same pow(1/2.2)
 //     perceptual bias as the VK path.
 //
@@ -58,8 +58,8 @@ public:
     // -------------------------------------------------------------------------
     // Frame boundary hook.
     //
-    // Resets the append-only VBO tail. The engine must call this once per
-    // frame (via winfont::OnFrameBegin) so the VBO stops growing without
+    // Resets the append-only VBO tail. The host must call this once per
+    // frame so the VBO stops growing without
     // bound across frames. It's safe here because by the time the app
     // starts a new frame, SwapBuffers has happened and the GPU is done
     // reading anything from last frame.
@@ -117,7 +117,7 @@ private:
     bool    m_passOpen     = false;
 
     // Framebuffer scale (see IFontBackend::SetFramebufferScale). The GL backend
-    // inherits the caller's glViewport (the compositor sets it to the full
+    // inherits the caller's glViewport (the host sets it to the full
     // window), so only the scissor needs scaling; the core hands us canvas-px
     // clip rects. 1.0 in the RT pass; window/canvas in the native-res UI pass.
     float m_fbScaleX = 1.0f;

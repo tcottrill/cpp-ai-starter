@@ -28,7 +28,7 @@
 // Aseprite JSON shapes
 // --------------------
 // Aseprite can emit "frames" as a JSON array or as a JSON object (key =
-// filename). We handle both, mirroring the pattern in spritesheet.cpp:467-482.
+// filename). We handle both.
 //
 // ASCII-only comments.
 
@@ -65,8 +65,8 @@ static std::unordered_map<std::string, AtlasEntry> s_atlases;
 
 // Directory prefix prepended to both pngPath and jsonPath inside
 // UIAtlas_Register. Empty string means "no prefix" (legacy behavior:
-// caller-supplied paths are used verbatim). Wired from AssetPath::Sprites
-// in game_init via UIAtlas_SetPath.
+// caller-supplied paths are used verbatim). Set with
+// UIAtlas_SetPath.
 static std::string s_uiAtlasPath;
 
 // Installed by the host; not owned.
@@ -93,8 +93,8 @@ static void DestroyEntry(AtlasEntry& entry)
 // the GL path's stbi_set_flip_vertically_on_load(true), which uploads the
 // texture upside-down relative to JSON atlas coords. VK loads with
 // flipY=false and does NOT need this compensation; the backend reports which
-// via FlippedV(). Mirrors the same compensation in spritesheet.cpp
-// (vT = 1.0f - vT, vB = 1.0f - vB).
+// via FlippedV(). The compensation is
+// vT = 1.0f - vT, vB = 1.0f - vB.
 static void ParseAndInsertFrame(
     const std::string& regionName,
     const json&        frameObj,
@@ -129,9 +129,8 @@ static void ParseAndInsertFrame(
         // back to v0 < v1 -- the prior "preserve v0 < v1" version stored
         // the smaller value at uv.y and rendered upside-down.
         //
-        // This matches the convention in sys_graphics/spritesheet.cpp's
-        // loader (vT = 1 - vT, vB = 1 - vB; the LARGER value ends up
-        // assigned to the TL corner).
+        // The convention is vT = 1 - vT, vB = 1 - vB; the LARGER value ends up
+        // assigned to the TL corner.
         //
         // For 9-slice (AddNinePatch in ui_draw.h), vH = uv.w - uv.y is
         // negative on this path, which means each cell's sub-UV has
@@ -313,14 +312,13 @@ bool UIAtlas_Register(const std::string& atlasName,
 
     // The GL path uploads atlas textures upside-down relative to JSON atlas
     // coords (stbi_set_flip_vertically_on_load(true)). The sprite renderer
-    // compensates with vT = 1.0f - vT in spritesheet.cpp; the UI atlas does
+    // compensates with vT = 1.0f - vT; the UI atlas does
     // the same compensation by passing flipV=true to ParseAndInsertFrame when
     // the backend reports FlippedV(). VK loads with flipY=false, no flip.
     const bool flipV = s_backend->FlippedV();
 
     // Aseprite (and TexturePacker) can emit "frames" as a JSON array
-    // or as a JSON object keyed by filename. Handle both shapes,
-    // mirroring the pattern in spritesheet.cpp:467-482.
+    // or as a JSON object keyed by filename. Handle both shapes.
     try
     {
         if (j["frames"].is_array())

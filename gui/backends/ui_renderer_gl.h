@@ -6,8 +6,8 @@
 
 // -----------------------------------------------------------------------------
 // UIRendererGL
-// OpenGL 4.5 compatibility backend for UIRenderer. Not called directly by
-// game code -- consumers use UIRenderer from ui_renderer.h, which owns one
+// OpenGL 4.5 compatibility backend for the UI draw list. A host program
+// either calls it directly or wraps it in its own facade that owns one
 // of these internally.
 //
 // Uses DSA everywhere (glCreateBuffers, glNamedBufferStorage,
@@ -112,8 +112,8 @@ private:
     int  screenW_     = 0;
     int  screenH_     = 0;
 
-    // Framebuffer scale (see UIRenderer::SetFramebufferScale). The GL backend
-    // inherits the compositor's window glViewport, so only glScissor needs
+    // Framebuffer scale (see SetFramebufferScale). The GL backend
+    // inherits the host's window glViewport, so only glScissor needs
     // scaling. 1.0 in the RT pass; window/canvas in the native-res UI pass.
     float fbScaleX_   = 1.0f;
     float fbScaleY_   = 1.0f;

@@ -9,7 +9,7 @@
 // -----------------------------------------------------------------------------
 // UIRendererVK
 //
-// Vulkan backend for UIRenderer. Parallels UIRendererGL in structure and
+// Vulkan backend for the UI draw list. Parallels UIRendererGL in structure and
 // VulkanFontBackend in shape:
 //   - One colored-triangle pipeline, one descriptor set layout
 //   - Per-frame projection UBO, host-visible, persistently mapped
@@ -17,7 +17,7 @@
 //   - Dynamic viewport/scissor
 //   - Dynamic rendering
 //
-// IMPORTANT: the engine must call ui_renderer::OnFrameBegin(rc) once per
+// IMPORTANT: the host must call SetFrameContext() once per
 // frame after VK_BeginFrame so this backend has the current command buffer
 // and swapchain image. Without that, Render() is a no-op.
 //
@@ -67,7 +67,7 @@ public:
     int  GetScreenHeight() const { return screenH_; }
     void SetFramebufferScale(float sx, float sy);
 
-    // Called by the engine glue once per frame.
+    // Called by the host once per frame, before the first Render.
     void SetFrameContext(VkContext& ctx, VkCommandBuffer cmd,
         uint32_t imageIndex, uint32_t frameIndex);
 
@@ -121,7 +121,7 @@ private:
     // frame N-1's content from the same memory. The submit then comes back
     // VK_ERROR_DEVICE_LOST. One VBO per frame slot makes each frame's
     // writes touch memory the GPU isn't currently reading -- VK_BeginFrame
-    // already waited on ctx.inFlight[fi] before the engine got here, so
+    // already waited on ctx.inFlight[fi] before the host got here, so
     // the buffer at vbo_[fi] is safe to overwrite. When a slot's VBO grows,
     // the old buffer may already be referenced by vkCmdBindVertexBuffers
     // calls earlier in the same cmd buffer, so the new one is created with
@@ -172,7 +172,7 @@ private:
     int  screenW_        = 0;
     int  screenH_        = 0;
 
-    // Framebuffer scale (see UIRenderer::SetFramebufferScale). 1.0 in the RT
+    // Framebuffer scale (see SetFramebufferScale). 1.0 in the RT
     // pass; window/canvas in the native-resolution UI pass. Applied to the
     // viewport (BeginRenderPass) and scissor (ApplyScissorForClip).
     float fbScaleX_      = 1.0f;

@@ -23,9 +23,8 @@ reproduced byte for byte):
                                   glslang 16.6.0, Vulkan SDK 1.4.363.0
   ui_sprite_vk.*                  glslc                 (Google shaderc)
                                   shaderc v2026.4, Vulkan SDK 1.4.363.0
-                                  (the shaderc v2023.8 build the engine used
-                                  before this module existed gives the same
-                                  bytes for these two shaders)
+                                  (an earlier build, shaderc v2023.8, gives the
+                                  same bytes for these two shaders)
 Lookup order for each tool: $GLSLANG_VALIDATOR or $GLSLC, $VULKAN_SDK, PATH,
 then the generic SDK install folders. Exit codes: 0 ok, 1 --check found a
 difference or a shader failed to compile, 77 a tool was not found (the test

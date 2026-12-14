@@ -176,25 +176,25 @@ struct ScreenTheme
 //      RegisterAllScreenThemes() in screen_theme.cpp
 //
 // The old enum-style switch in MakeScreenThemeByName is gone; lookup goes
-// through the registry populated by RegisterAllScreenThemes() at game_init.
+// through the registry populated by RegisterAllScreenThemes() at start-up.
 // -----------------------------------------------------------------------------
 ScreenTheme MakeDefaultScreenTheme();
 ScreenTheme MakeWindowsLightScreenTheme();
 ScreenTheme MakeWindowsDarkScreenTheme();
-// Art-dependent presets (sunset, forest, skinned, kenney, manor) are the
-// game's: see project/game_screen_themes.h.
+// Art-dependent presets are the host program's: it registers them with
+// RegisterScreenTheme (below).
 
 
 // -----------------------------------------------------------------------------
 // Registry API
 //
 // ScreenThemeFactory is a plain function pointer to a ScreenTheme builder.
-// Games / engine init can register custom themes alongside the built-ins by
+// A host program can register custom themes alongside the built-ins by
 // calling RegisterScreenTheme(name, factory) BEFORE any SetActiveScreenTheme
 // call that wants to resolve to that name.
 //
 // RegisterAllScreenThemes() registers every built-in preset and is the
-// single canonical place engine init should invoke. Idempotent -- calling
+// single canonical place a host's start-up should call. Idempotent -- calling
 // twice just overwrites the same name->factory entries.
 // -----------------------------------------------------------------------------
 using ScreenThemeFactory = ScreenTheme (*)();

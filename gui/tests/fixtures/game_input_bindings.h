@@ -7,7 +7,7 @@
 // -----------------------------------------------------------------------------
 // game_input_bindings.h
 //
-// The engine's input actions as one InputActionSpec table (name, context,
+// The program's input actions as one InputActionSpec table (name, context,
 // label, per-player, default binding text), plus cached action handles for
 // per-frame gameplay.
 //

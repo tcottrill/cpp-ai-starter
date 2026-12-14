@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Native test for the UI atlas cache against a fake UITextureBackend.
-// No GPU, no TEX, no RenderContext.
+// No GPU and no texture class.
 #include "ui_atlas_cache.h"
 
 #include <cstdio>

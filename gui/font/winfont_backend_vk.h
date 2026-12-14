@@ -2,14 +2,14 @@
 // winfont_backend_vk.h
 // Vulkan implementation of winfont::IFontBackend.
 //
-// Architecture mirrors BMFontVKRenderer:
+// Architecture mirrors the program's bitmap-font Vulkan renderer:
 //   - One pipeline, one descriptor set layout, kFramesInFlight descriptor sets.
 //   - Per-frame projection UBO, host-visible, persistently mapped.
 //   - Host-visible vertex buffer, persistently mapped, grown on demand.
 //   - Dynamic viewport/scissor (set per pass).
 //   - Dynamic rendering (no render pass / framebuffer object).
 //
-// The engine must call SetFrameContext(ctx, cmd, imageIndex, frameIndex)
+// The host must call SetFrameContext(ctx, cmd, imageIndex, frameIndex)
 // once per frame AFTER VK_BeginFrame() and BEFORE any winfont draw calls.
 // Not doing so will log an error and drop every draw until it's set.
 //
@@ -20,8 +20,6 @@
 //   backend is reusable via a fresh Init(ctx). All member handles are
 //   nulled, all cached atlas ids are invalidated. The same instance may
 //   be Init/Shutdown repeatedly.
-//
-// Part of Game Engine Alpha.
 
 #pragma once
 
@@ -38,13 +36,13 @@ namespace winfont
 
 // -----------------------------------------------------------------------------
 // VulkanFontBackendCreateInfo
-// Mirrors BMFontVKRendererCreateInfo. The shaders are compiled in.
+// Mirrors the bitmap-font renderer's create info. The shaders are compiled in.
 // -----------------------------------------------------------------------------
 struct VulkanFontBackendCreateInfo
 {
     // Flip the viewport Y so the winfont core's y-down ortho produces the
     // expected image orientation on a Vulkan framebuffer. Matches every other
-    // VK subsystem in the engine (BMFont, Sprite, Fpoly).
+    // Vulkan subsystem of the program this came from.
     bool flipViewportY = true;
 
     // Initial vertex buffer capacity, in FontVertex units. Grows as needed.
@@ -60,7 +58,7 @@ struct VulkanFontBackendCreateInfo
 //   BeginPass -> DrawGeometry* -> EndPass     -- one pass per Font::Begin/End
 //   SetScissor / DisableScissor   -- mid-pass dynamic state
 //
-// The Vulkan-specific engine plumbing goes through SetFrameContext().
+// The Vulkan-specific host plumbing goes through SetFrameContext().
 // -----------------------------------------------------------------------------
 class VulkanFontBackend : public IFontBackend
 {
@@ -91,16 +89,16 @@ public:
 
     // Called per-frame to tell the backend what framebuffer the upcoming
     // draws will rasterize into. Used to size the viewport and scissor in
-    // BeginPass. The engine's winfont::OnFrameBegin propagates rc.screenW/H
-    // here, which is the canvas dim when called inside an RT pass.
+    // BeginPass. The host calls it once per frame with the size of
+    // the target it draws into (the canvas dims inside a render-target pass).
     void SetScreenSize(int w, int h);
 
     // -------------------------------------------------------------------------
     // External pass mode (DEPRECATED -- now a no-op)
     //
     // Historically this toggled whether BeginPass opened its own render pass
-    // or assumed an outer caller had one open. The whole engine now uses a
-    // single frame-owned render pass (opened by VK_BeginFrame, closed by
+    // or assumed an outer caller had one open. The whole frame now uses a
+    // single host-owned render pass (opened by VK_BeginFrame, closed by
     // VK_EndFrame) and no subsystem opens its own pass. These setters are
     // kept as no-ops so existing callers compile; they can be removed from
     // call sites at leisure.
@@ -138,7 +136,7 @@ private:
     // once, and bind the right one per draw. We never have to update a
     // descriptor set after creation, which sidesteps the entire class of
     // "modifying a descriptor that is in use by a pending command buffer"
-    // races that bit BMFont.
+    // races that bit the bitmap-font renderer.
     struct AtlasEntry
     {
         // R8_UNORM image, its allocation and its view (vk_core VK_CreateImage);
@@ -161,7 +159,7 @@ private:
     VkDescriptorPool      m_descPool   = VK_NULL_HANDLE;
 
     // Pipeline variants keyed on the open pass (VK_ActivePipelineKey): text
-    // draws in the sRGB scene-RT pass (the platformer's HUD), the swapchain
+    // draws in the sRGB scene-RT pass (HUD text), the swapchain
     // and the HDR scene image. Init prewarms the two screen keys; any
     // other is built at first use (one "pipeline created mid-frame" info
     // line). Destroyed only at Shutdown.
@@ -210,7 +208,7 @@ private:
     bool            m_frameCtxValid = false;
 
     // Active framebuffer dims. Set by SetScreenSize each frame to whatever
-    // the engine is currently drawing into (the scene RT's canvas dims when
+    // the host is currently drawing into (the scene RT's canvas dims when
     // inside an RT pass; the swapchain dims otherwise). Read by BeginPass to
     // size the viewport/scissor correctly. Falls back to swapchainExtent if
     // unset.
@@ -253,7 +251,7 @@ private:
 // -----------------------------------------------------------------------------
 // UseVK
 // Convenience mirror of UseGL(). Creates a VulkanFontBackend, Init()s it
-// against the engine's VkContext, installs it as the default backend, and
+// against the host's VkContext, installs it as the default backend, and
 // returns the raw pointer so the caller can keep SetFrameContext()'ing it.
 //
 // The returned pointer is owned by the winfont default-backend slot and is

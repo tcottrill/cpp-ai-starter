@@ -96,7 +96,7 @@ ScreenTheme MakeWindowsDarkScreenTheme() { return MakeWindowsScreenTheme(true); 
 namespace
 {
     // Map of name -> factory. Populated by RegisterAllScreenThemes() at
-    // game_init. Until then, MakeScreenThemeByName falls back to default for
+    // start-up. Until then, MakeScreenThemeByName falls back to default for
     // any non-empty name (with a log) -- and to default silently for empty.
     std::unordered_map<std::string, ScreenThemeFactory>& Registry_()
     {

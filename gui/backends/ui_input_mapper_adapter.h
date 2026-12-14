@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-// The one place the GUI knows the engine's InputMapper. The GUI reads the named
+// The one place the GUI knows the input module's InputMapper. The GUI reads the named
 // navigation actions only from UIInputState::actionNav; this adapter fills them.
 // ASCII-only comments.
 

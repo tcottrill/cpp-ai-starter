@@ -3,7 +3,7 @@
 #include "ui_platform.h"
 #include "ui_key_mods.h"
 #include <Windows.h>
-#include "utf8conv.h"   // shared master (vk_core/utf8conv.h, first on the include path)
+#include "utf8conv.h"   // the shared utf8conv module's header
 #include <cstring>
 
 namespace

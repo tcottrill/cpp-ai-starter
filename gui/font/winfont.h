@@ -229,7 +229,7 @@ namespace winfont
 		// call. Without this, a Font that cached a backend pointer from the
 		// previous session dereferences a dangling pointer (e.g., in
 		// ApplyCurrentClip's scissor calls) and crashes -- exactly the bug
-		// hit when exiting the platformer scene back to the menu in GL mode.
+		// hit when a screen was left and a new GL backend replaced the old one.
 		IFontBackend* GetBackend() const
 		{
 			return backend ? backend : GetDefaultBackend();
@@ -1900,7 +1900,7 @@ struct UIFontSet
 
 	// Same as InitAll, but applies the bake-quality knobs to every font before
 	// baking. Use this when you want to tune sharpness/softness/weight for a
-	// whole font set from one call site (see the FONT TUNING block in game.cpp).
+	// whole font set from one call site.
 	bool InitAllEx(
 		const char* uiPath, int uiSize,
 		const char* hudPath, int hudSize,

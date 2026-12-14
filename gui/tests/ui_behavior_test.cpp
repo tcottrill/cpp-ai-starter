@@ -20,7 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-// g_screenTheme and g_uiTheme are defined by the module (ui/screen_theme.cpp);
+// g_screenTheme and g_uiTheme are defined by the module (core/screen_theme.cpp);
 // the dialog's draw list, input and fonts come from the UIRetainedHost below.
 // The style editor is not exercised here; screen_theme.cpp only needs these two.
 UIStyleEditor& UIStyleEditor::Get() { static UIStyleEditor instance; return instance; }
@@ -72,7 +72,7 @@ int main() {
         Check(edges.size() == 1, "navigation repeat never repeats accept");
     }
     auto theme = MakeDefaultUITheme();
-    // The engine asks vk_core for VkPresentPref::LowLatency (game.cpp VkInitInfo).
+    // A host may ask vk_core for VkPresentPref::LowLatency.
     {
         const VkPresentModeKHR fifoMailbox[] = {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_MAILBOX_KHR};
         const VkPresentModeKHR fifoImmediate[] = {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR};

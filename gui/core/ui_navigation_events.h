@@ -66,7 +66,7 @@ namespace UINavigationEvents
 	}
 
 	// Navigation keys currently held, sampled once per frame by the platform
-	// layer (winmain on Win32) for the held-key repeat clock. Not a queue: the
+	// layer (the host's window code) for the held-key repeat clock. Not a queue: the
 	// last sample stands until replaced.
 	inline std::vector<UINavigationKey>& HeldKeys()
 	{

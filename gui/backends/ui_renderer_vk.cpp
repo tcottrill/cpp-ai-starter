@@ -779,8 +779,8 @@ void UIRendererVK::SetFrameContext(VkContext& ctx, VkCommandBuffer cmd,
                      (imageIndex < VK_SwapchainImageCount(ctx)) &&
                      (frameIndex < VkContext::kFramesInFlight);
 
-    // A null command buffer means "between frames" (game.cpp re-applies the
-    // cleared RenderContext after the frame ends): drop the cached context,
+    // A null command buffer means "between frames" (the host clears the
+    // frame's command buffer after the frame ends): drop the cached context,
     // touch no slot.
     if (frameCtxValid_)
     {
@@ -791,7 +791,7 @@ void UIRendererVK::SetFrameContext(VkContext& ctx, VkCommandBuffer cmd,
 
         // Reset this slot's descriptor pools (reset, never destroyed). Once
         // per frame, before any Alloc: this is the only call site of
-        // SetFrameContext (ui_renderer::OnFrameBegin, once per frame).
+        // SetFrameContext (the host calls it once per frame).
         if (spriteDescRingInited_)
             spriteDescRing_.BeginFrame(ctx, frameIndex);
         spriteAllocFailLogged_ = false;
@@ -1137,7 +1137,7 @@ void UIRendererVK::DisableScissor()
     if (!frameCtxValid_ || !ctx_) return;
 
     // Full-framebuffer scissor. Use screenW_/H_ when available (set by the
-    // engine to the active framebuffer's dims) and fall back to swapchain
+    // host to the active framebuffer's dims) and fall back to swapchain
     // extent only if uninitialized.
     float w = (screenW_ > 0) ? (float)screenW_ : (float)ctx_->swapchainExtent.width;
     float h = (screenH_ > 0) ? (float)screenH_ : (float)ctx_->swapchainExtent.height;
@@ -1154,7 +1154,7 @@ void UIRendererVK::DisableScissor()
 
 // Render pass management.
 //
-// The engine frame owns exactly one render pass (opened by VK_BeginFrame,
+// The host's frame owns exactly one render pass (opened by VK_BeginFrame,
 // closed by VK_EndFrame). The UI renderer does NOT open its own pass and
 // does NOT transition the swapchain image. BeginRenderPass() sets a
 // UI-specific viewport and clears our scissor; EndRenderPass() is a no-op
@@ -1167,9 +1167,9 @@ void UIRendererVK::BeginRenderPass()
 
     VkContext& ctx = *ctx_;
 
-    // Size viewport from the active framebuffer dims (set by the engine via
+    // Size viewport from the active framebuffer dims (set by the host via
     // SetScreenSize). Inside an RT pass, that's the RT's dims; outside one,
-    // the engine sets it to the swapchain dims. Reading ctx.swapchainExtent
+    // the host sets it to the swapchain dims. Reading ctx.swapchainExtent
     // here is wrong when drawing into an RT smaller than the swapchain --
     // the viewport overflows the framebuffer and content lands at wrong
     // pixel positions relative to the caller's mvp.
@@ -1182,7 +1182,7 @@ void UIRendererVK::BeginRenderPass()
     }
 
     // UI uses y-down pixel ortho on the CPU side. If flipViewportY_ is set
-    // (the default across all VK subsystems in this engine), we flip the
+    // (the default, matching the other Vulkan code), we flip the
     // framebuffer Y so y-down shader output lands right-side-up on the image.
     // Scale canvas dims up to the real framebuffer. 1.0 in the RT pass (canvas
     // IS the framebuffer); window/canvas in the native-res UI pass.
@@ -1388,7 +1388,7 @@ void UIRendererVK::Render(
 
     // Historical note: we used to look up the VK font backend here and
     // toggle SetExternalPass on it so winfont wouldn't open a nested render
-    // pass. No longer needed -- the engine frame owns the single pass.
+    // pass. No longer needed -- the host's frame owns the single pass.
 
     if (screenW_ <= 0 || screenH_ <= 0)
     {
@@ -1411,7 +1411,7 @@ void UIRendererVK::Render(
 
     // NOTE: the old code toggled SetExternalPass(true/false) on the VK font
     // backend around this block so winfont wouldn't try to open a nested
-    // render pass. The whole engine now uses a single frame-owned pass
+    // render pass. The whole frame now uses a single host-owned pass
     // (opened by VK_BeginFrame) and no subsystem opens its own. The flag
     // is a no-op now.
 

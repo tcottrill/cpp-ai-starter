@@ -7,8 +7,8 @@
 // to get an opaque texture id and normalized UV rect suitable for passing to a
 // textured-quad draw call.
 //
-// Lifetime: spans game_init through game_end. UIAtlas_ShutdownAll() must be
-// called from game_end BEFORE VK_Shutdown / DeleteGLContext so that the texture
+// Lifetime: spans the host's start-up through its shutdown. UIAtlas_ShutdownAll()
+// must be called at shutdown BEFORE VK_Shutdown / DeleteGLContext so that the texture
 // backend can still reach the live Vulkan device.
 //
 // The cache does not know about GL or Vulkan: textures are loaded and destroyed
@@ -78,7 +78,7 @@ struct UITextureBackend
     virtual bool Load(const std::string& pngPath, bool nearest,
                       UITextureId& outId, int& outW, int& outH) = 0;
     virtual void Destroy(UITextureId id) = 0;
-    // True when image row 0 is at v = 1 (the engine's GL convention).
+    // True when image row 0 is at v = 1 (the usual OpenGL upload convention).
     virtual bool FlippedV() const = 0;
 };
 
@@ -100,8 +100,8 @@ void UIAtlas_SetTextureBackend(UITextureBackend* backend);
 // Re-registering the same name destroys the previous registration first
 // (GPU resources are freed before the new ones are created).
 //
-// Path convention: pass paths relative to the working directory the game runs
-// from (typically x64\Release\). Skin assets under data\ should be passed as
+// Path convention: pass paths relative to the working directory the program runs
+// from. Skin assets under data\ should be passed as
 // "data/skin_default.png" and "data/skin_default.json".
 // -----------------------------------------------------------------------------
 bool UIAtlas_Register(const std::string& atlasName,
@@ -113,9 +113,8 @@ bool UIAtlas_Register(const std::string& atlasName,
 // UIAtlas_SetPath / UIAtlas_GetPath
 //
 // Configure the directory where UIAtlas_Register looks for atlas JSON +
-// PNG pairs. Wired from AssetPath::Sprites in game_init by default
-// (UI atlases are currently sprite sheets reused as atlases). A future
-// dedicated UI atlas category can switch this to AssetPath::Ui.
+// PNG pairs. The default is empty (no prefix); a host that keeps its UI atlases in one
+// folder sets it once at start-up.
 //
 // Empty path means "no prefix": callers pass the file paths through
 // verbatim, preserving legacy behavior. When non-empty, the configured
@@ -148,7 +147,7 @@ bool UIAtlas_IsRegistered(const std::string& atlasName);
 // UIAtlas_ShutdownAll
 //
 // Destroys all GPU resources for every registered atlas and clears the cache.
-// Must be called from game_end BEFORE VK_Shutdown / DeleteGLContext so that
+// Must be called at shutdown BEFORE VK_Shutdown / DeleteGLContext so that
 // the backend can reach the live Vulkan device. Safe to call multiple times
 // (the second call is a no-op because the map is empty).
 // -----------------------------------------------------------------------------

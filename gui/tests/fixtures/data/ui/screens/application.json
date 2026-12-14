@@ -251,7 +251,7 @@
           {
             "id": "aboutText",
             "kind": "label",
-            "label": "Engine Alpha\nReusable application window template",
+            "label": "Sample Application\nReusable application window template",
             "x": 16,
             "y": 32,
             "width": 480,

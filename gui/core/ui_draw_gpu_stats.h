@@ -2,7 +2,7 @@
 #pragma once
 #include <cstdint>
 
-// Main-thread counters at API draw sites, scoped to UIRenderer::Render.
+// Main-thread counters at API draw sites, scoped to the renderers' Render.
 // Font uploads that fail before an API draw are never counted.
 namespace UIDrawGPUStats {
 struct State { uint64_t frame = 0, last = 0, current = 0; bool recording = false; };

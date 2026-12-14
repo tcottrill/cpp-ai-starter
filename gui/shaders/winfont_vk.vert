@@ -8,7 +8,7 @@
 // exactly two vec2 followed by a vec4 of normalized float color.
 //
 // The projection matrix uProj converts from winfont's pixel coordinates
-// (y-down by default; the engine builds the ortho to match) straight to
+// (y-down by default; the host builds the ortho to match) straight to
 // clip space. No viewport flip games needed here -- the backend's dynamic
 // viewport handles Y orientation.
 

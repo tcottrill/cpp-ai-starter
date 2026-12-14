@@ -406,8 +406,8 @@ void GLFontBackend::BeginPass(const Mat4& mvp, AtlasId atlas)
 
     glDisable(GL_DEPTH_TEST);
     // Alpha blends with ONE / ONE_MINUS_SRC_ALPHA, as the Vulkan winfont
-    // pipeline does: text drawn into the opaque scene target (the
-    // platformer's HUD) leaves it opaque.
+    // pipeline does: text drawn into an opaque scene target
+    // leaves it opaque.
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
@@ -484,7 +484,7 @@ void GLFontBackend::SetScissor(int x, int y, int w, int h)
 {
     // Core hands us y-up GL-style coords already, in canvas pixels. Scale to
     // the real framebuffer (1.0 in the RT pass; window/canvas in the native-res
-    // UI pass, where the compositor's glViewport already covers the window).
+    // UI pass, where the host's glViewport already covers the window).
     if (w < 0) w = 0;
     if (h < 0) h = 0;
 
