@@ -20,15 +20,21 @@
 //   interface without touching this file.
 //
 // Usage:
-//   winfont::GLFontBackend gl;                    // or VulkanFontBackend
+//   winfont::UseGL();               // or winfont::UseVK(vkContext); once, before
+//                                   // creating fonts: it makes the backend the
+//                                   // default that every font resolves to
 //   winfont::Font font;
-//   font.SetBackend(&gl);
 //   font.InitFromFile(18.0f, "fonts/ui.ttf");
 //   font.SetScreenSize(w, h);
 //
 //   font.Begin(mvp);
 //     font.DrawTextScaled(10, 10, color, 1.0f, "Hello");
 //   font.End();
+//
+// Do not call font.SetBackend(&backend) before InitFromFile: baking calls
+// Destroy(), which clears the font's own backend pointer, so the call is lost
+// without a message and the font falls back to the default backend (a known
+// defect).
 //
 // stb_truetype:
 //   In EXACTLY one translation unit, define WINFONT_IMPLEMENTATION (or the
@@ -1204,7 +1210,7 @@ namespace winfont
 	};
 
 	// Process-wide default backend. Ownership lives here. Set once at startup
-	// via winfont::UseGL() / winfont::UseVulkan(...). Cleared by Shutdown().
+	// via winfont::UseGL() / winfont::UseVK(...). Cleared by Shutdown().
 	inline std::unique_ptr<IFontBackend>& DefaultBackendSlot()
 	{
 		static std::unique_ptr<IFontBackend> slot;

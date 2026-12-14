@@ -12,8 +12,8 @@
 //     clip-rect stack across font switches.
 //   - GameTextClipScope: RAII push/pop for clip rects.
 //   - GameTextPanel: padded title/body/footer layout container.
-//   - ScrollTextBox: wrapped-text scroll region with mouse/keyboard input.
-//   - DialogButton / DialogBox: simple modal dialog built on panel + scroll.
+//   - ScrollTextBox: wrapped-text scroll region (drawing, scroll clamping and
+//     scrollbar geometry; it reads no input, the caller moves scrollY).
 //   - PanelCursor / PanelRowCursor: flow layout and two-column row helpers.
 //
 // This header is renderer-agnostic. It only depends on winfont.h (which
