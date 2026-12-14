@@ -78,32 +78,50 @@ static void GuiBuild(Gui& g, int w, int h, float dt)
     g.ui.End();
 }
 
-// Vulkan. ctx is the vk_core context, f the VkFrame from VK_BeginFrame, and the
-// screen pass is already open (VK_BeginScreenPass or VK_EnsureScreenPass).
-static void GuiFrameVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
-                       VkContext& ctx, const VkFrame& f, int w, int h, float dt)
+// Vulkan, once per frame: after VK_BeginFrame (f is its VkFrame), before the first
+// Render of the frame. Call it exactly once; a second call after a Render resets the
+// vertex write heads and the next draws overwrite vertices the first ones still read.
+static void GuiBeginFrameVk(UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
+                            VkContext& ctx, const VkFrame& f, int w, int h)
 {
     renderer.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex);
     fontBackend.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex);
-    renderer.SetScreenSize(w, h);
-    renderer.SetFramebufferScale(1.f, 1.f);    // framebuffer pixels per canvas pixel
-    fontBackend.SetFramebufferScale(1.f, 1.f);
+    renderer.SetScreenSize(w, h);              // size of the target the canvas is drawn into
+    fontBackend.SetScreenSize(w, h);           // not taken from the renderer
+}
+
+// Vulkan, once per draw list, with the screen pass open (VK_BeginScreenPass or
+// VK_EnsureScreenPass). sx and sy are framebuffer pixels per canvas pixel.
+static void GuiDrawVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
+                      int w, int h, float sx, float sy, float dt)
+{
+    renderer.SetFramebufferScale(sx, sy);
+    fontBackend.SetFramebufferScale(sx, sy);
     GuiBuild(g, w, h, dt);
     renderer.Render(g.ui.DrawList(), g.fonts, g.styles,
                     aae::math::ortho(0.f, (float)w, (float)h, 0.f, -1.f, 1.f));
+    renderer.SetFramebufferScale(1.f, 1.f);    // back to 1:1 for later draws in the frame
+    fontBackend.SetFramebufferScale(1.f, 1.f);
 }
 
-// OpenGL, with the host's context current.
-static void GuiFrameGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend,
-                       int w, int h, float dt)
+// OpenGL, once per frame, before the first draw.
+static void GuiBeginFrameGl(UIRendererGL& renderer, winfont::GLFontBackend& fontBackend, int w, int h)
 {
     fontBackend.OnFrameBegin();                // resets the font vertex buffer tail
     renderer.SetScreenSize(w, h);
-    renderer.SetFramebufferScale(1.f, 1.f);
-    fontBackend.SetFramebufferScale(1.f, 1.f);
+}
+
+// OpenGL, once per draw list, with the host's context current.
+static void GuiDrawGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend,
+                      int w, int h, float sx, float sy, float dt)
+{
+    renderer.SetFramebufferScale(sx, sy);
+    fontBackend.SetFramebufferScale(sx, sy);
     GuiBuild(g, w, h, dt);
     renderer.Render(g.ui.DrawList(), g.fonts, g.styles,
                     aae::math::ortho(0.f, (float)w, (float)h, 0.f, -1.f, 1.f));
+    renderer.SetFramebufferScale(1.f, 1.f);
+    fontBackend.SetFramebufferScale(1.f, 1.f);
 }
 
 // Start-up and shutdown order, Vulkan: font backend Init, renderer Init, GuiInit;
@@ -128,8 +146,17 @@ static void StopVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& f
     fontBackend.Shutdown(ctx);
 }
 
+static void StopGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend)
+{
+    UIAtlas_ShutdownAll();
+    g.fonts.Destroy();
+    renderer.Shutdown();
+    fontBackend.Shutdown();
+}
+
 // Keeps the example functions referenced so /W4 does not warn about unused statics.
 void ReadmeExampleEntryPoints()
 {
-    (void)&StartVk; (void)&StartGl; (void)&StopVk; (void)&GuiFrameVk; (void)&GuiFrameGl;
+    (void)&StartVk; (void)&StartGl; (void)&StopVk; (void)&StopGl; (void)&GuiBeginFrameVk; (void)&GuiDrawVk;
+    (void)&GuiBeginFrameGl; (void)&GuiDrawGl;
 }

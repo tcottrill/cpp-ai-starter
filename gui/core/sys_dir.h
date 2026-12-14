@@ -50,7 +50,7 @@ bool EnumerateDrives(std::vector<DirEntry>& out);
 // EnumerateDirectory
 // Populate 'out' with the contents of 'path'.
 //
-//   path   Absolute path to enumerate (e.g. "C:\\Users\\Colleen"). On Windows
+//   path   Absolute path to enumerate (e.g. "C:\\Users\\name"). On Windows
 //          this may also be a drive root like "C:\\".
 //   filter Windows-style semicolon-separated pattern list: "*.png;*.jpg".
 //          An empty string or "*" accepts all files. Filtering applies only

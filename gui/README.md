@@ -42,7 +42,7 @@ A program puts these folders on its include path:
 | `vk_core`, `vk_core\third_party`, `vk_pipeline_variants` | Vulkan files only; define `VK_NO_PROTOTYPES` |
 | `input` | the mapper adapter only (`input_mapper.h`) |
 
-No file in the module includes an engine header, a rendering library, `rawinput` or any OS header outside the Win32 platform backend, `atomic_file.cpp` and `sys_dir.cpp`. `tests\check_standalone.py` checks that, and that every include resolves under this table. Defines: `NOMINMAX` on Windows. The language is C++17. A C++20 build must keep `char8_t` a plain alias (`/Zc:char8_t-` on MSVC, `-fno-char8_t` on gcc and clang): the sources put `u8` literals and `path::u8string()` results into `std::string`.
+No file in the module includes an engine header, a rendering library, `rawinput` or any OS header outside the Win32 platform backend, `atomic_file.cpp` and `sys_dir.cpp`. `tests\check_standalone.py` checks that, and that every include resolves under this table. Defines: `NOMINMAX` on Windows. The language is C++17. A C++20 build must keep `char8_t` a plain alias (`/Zc:char8_t-` on MSVC; the equivalent switch for other compilers has not been tried): the sources put `u8` literals and `path::u8string()` results into `std::string`.
 
 ## Files to compile
 
@@ -76,7 +76,7 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 **Both backends**
 
 1. `UIFontSet` and fonts. Create the font backend first (`winfont::GLFontBackend::Init()` with a current GL context, or `winfont::VulkanFontBackend::Init(ctx)`), then `UIFontSet::CreateAll()`, `SetBackendAll(&backend)`, `SetYDownAll(true)` and `InitUI` / `InitHUD` / `InitTitle` / `InitDebug` with a TrueType file. The module ships no font file. Text roles map to the `ui`, `title` and `debug` fonts.
-2. Canvas size, every frame. `UIContext::SetCanvasSize(Vec2)`; `UIInputState::BeginFrame(false, logicalW, logicalH)` (the logical size the pointer is mapped into); the renderer's `SetScreenSize(w, h)`; `SetFramebufferScale(sx, sy)` on the renderer and on the font backend (framebuffer pixels per canvas pixel; `1, 1` when the canvas is the framebuffer). The default canvas is 1920 x 1080 until `SetCanvasSize` is called. The `UIRetainedHost::canvas` has the same default.
+2. Canvas size, every frame. `UIContext::SetCanvasSize(Vec2)`; `UIInputState::BeginFrame(false, logicalW, logicalH)` (the logical size the pointer is mapped into); the renderer's `SetScreenSize(w, h)` and, on Vulkan, the font backend's own `VulkanFontBackend::SetScreenSize(w, h)` (the size of the target being drawn into; the font backend does not take it from the renderer, and left unset it uses the swapchain extent and then multiplies by the framebuffer scale, which doubles the text viewport when the canvas is smaller than the swapchain); `SetFramebufferScale(sx, sy)` on the renderer and on the font backend before `Render` (framebuffer pixels per canvas pixel; `1, 1` when the canvas is the framebuffer), and back to `1, 1` after `Render` if later draws in the frame are 1:1. The default canvas is 1920 x 1080 until `SetCanvasSize` is called. The `UIRetainedHost::canvas` has the same default.
 3. An input sample: `UIInput_SetSampler(sampler)` with `UIInputSample (*)(bool asOpenGLCoords)`. Fill `x`, `y` (client pixels), `clientWidth`, `clientHeight`, `leftDown`, `rightDown`, `middleDown`, `wheelAccum` (a running counter), `focused`, `keyMods` (`UIPlatformWin32_KeyMods()` on Windows) and `timeSeconds`. Without a sampler every frame reads as an empty sample.
 4. Text and key events, from the window: `UITextInputEvents::PushChar(utf16CodeUnit)` for characters and `PushEditKey(vk, modifiers)` for edit keys (numbers are Win32 virtual-key values); `UINavigationEvents::Push(UINavigationKey)` for navigation keys and `UINavigationEvents::SetHeld(keys)` for keys currently held (`UINavigationWin32::TryMapVirtualKey` maps a virtual key to a `UINavigationKey`). The queues are drained by `UIInputState::BeginFrame`.
 5. Textures. Install a `UITextureBackend` (`Load`, `Destroy`, `FlippedV`) with `UIAtlas_SetTextureBackend(&backend)` before the first `UIAtlas_Register`, and call `UIAtlas_ShutdownAll()` before the graphics device goes away. `UITextureId` is what the renderer hands to the GPU: on OpenGL the texture name, on Vulkan `(uintptr_t)const VkTexture*`. `FlippedV()` must say whether row 0 of the loaded image is at v = 1 (true for the usual OpenGL upload with a vertical flip; false for Vulkan with no flip); the atlas cache flips the region V values to match (see `LESSONS.md`). Colour textures are sRGB.
@@ -86,19 +86,19 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 **OpenGL**
 
 - A header named `gui_gl_loader.h` on the include path, which includes the program's OpenGL loader (a generated one from `glgen`, glew, glad). The module ships none; the GL files include it and need OpenGL 4.5 functions (DSA, persistent mapping).
-- `winfont::GLFontBackend::OnFrameBegin()` once per frame, before any text is drawn.
+- `winfont::GLFontBackend::OnFrameBegin()` once per frame, before any text is drawn, and `renderer.SetScreenSize(w, h)`. Start-up: `fontBackend.Init()` and `renderer.Init()` with the context current, then the font set. Shutdown while the context is still current: `UIAtlas_ShutdownAll()`, `UIFontSet::Destroy()`, `renderer.Shutdown()`, `fontBackend.Shutdown()`.
 
 **Vulkan**
 
 - A `vk_core` context. `UIRendererVK::Init(ctx)` and `VulkanFontBackend::Init(ctx)` after `VK_Init`.
-- Each frame, after `VK_BeginFrame` and before any draw: `renderer.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex)` and `fontBackend.SetFrameContext(...)` with the same values. Without them `Render` does nothing.
+- Once per frame, after `VK_BeginFrame` and before the first `Render`: `renderer.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex)`, `fontBackend.SetFrameContext(...)` with the same values, then `renderer.SetScreenSize(w, h)` and `fontBackend.SetScreenSize(w, h)`. Without the frame context `Render` does nothing. Call `SetFrameContext` exactly once per frame, before the first `Render`: both functions reset the frame slot's vertex write heads, so a second call after a `Render` makes the next draws overwrite vertices the earlier draws still read. Several `Render` calls in one frame (several draw lists) are fine after one `SetFrameContext`.
 - A screen pass open when `Render` is called (`VK_BeginScreenPass` or `VK_EnsureScreenPass`): the renderer draws into the open pass and never opens or ends one. Its pipelines come from `vk_pipeline_variants` per target format (SDR and HDR scene format are both built).
-- Shutdown: `UIAtlas_ShutdownAll()`, `UIFontSet::Destroy()`, `renderer.Shutdown(ctx)`, `fontBackend.Shutdown(ctx)`, then `VK_Shutdown`.
+- Start-up: `fontBackend.Init(ctx)` (baking a font creates its atlas through it), `renderer.Init(ctx)`, then the font set. Shutdown: `UIAtlas_ShutdownAll()`, `UIFontSet::Destroy()` (the fonts' atlases), `renderer.Shutdown(ctx)`, `fontBackend.Shutdown(ctx)`, then `VK_Shutdown`.
 
 **Windows**
 
 - `UIPlatformWin32_Install(hwnd, gameCursor)` once, `UIPlatformWin32_Shutdown()` at exit. The cursor shape the UI wants is chosen per frame; the host forwards `WM_SETCURSOR` for the client area: `SetCursor(UIPlatformWin32_Cursor(gameCursor))` and return `TRUE`. Without it the cursor never changes shape (text beam, resize, move).
-- Clipboard and double-click time come from the same backend. Without `UIPlatformWin32_Install` (and on Linux) `UIPlatform` is an in-memory default: copy and paste work inside the program only, no cursor change, a fixed double-click time. A different platform layer can implement `UIPlatform` and pass it to `UIPlatform_Set`.
+- Clipboard and double-click time come from the same backend. Without `UIPlatformWin32_Install` (and on a platform with no backend, as intended on Linux) `UIPlatform` is an in-memory default: copy and paste work inside the program only, no cursor change, a fixed double-click time. A different platform layer can implement `UIPlatform` and pass it to `UIPlatform_Set`.
 
 **With the `input` module** (optional): `UIInputMapperAdapter_Install(&mapper)` once and `UIInputMapperAdapter_Fill(input)` each frame right after `input.BeginFrame(...)`. It copies the actions `ui_left`, `ui_right`, `ui_up`, `ui_down`, `ui_next`, `ui_prev`, `ui_accept` and `ui_back` (pressed and held) into `input.actionNav`, and routes text-field navigation suppression to `InputMapper::SetSuppressed`. Register those eight actions in your mapper. Without the adapter, raw keys pushed through `UINavigationEvents` still navigate (arrows, Tab, Enter, Escape); gamepads and rebinding are what you lose, and widgets that read only the action fields (menu models, focus groups) do not respond to the keyboard.
 
@@ -174,32 +174,50 @@ static void GuiBuild(Gui& g, int w, int h, float dt)
     g.ui.End();
 }
 
-// Vulkan. ctx is the vk_core context, f the VkFrame from VK_BeginFrame, and the
-// screen pass is already open (VK_BeginScreenPass or VK_EnsureScreenPass).
-static void GuiFrameVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
-                       VkContext& ctx, const VkFrame& f, int w, int h, float dt)
+// Vulkan, once per frame: after VK_BeginFrame (f is its VkFrame), before the first
+// Render of the frame. Call it exactly once; a second call after a Render resets the
+// vertex write heads and the next draws overwrite vertices the first ones still read.
+static void GuiBeginFrameVk(UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
+                            VkContext& ctx, const VkFrame& f, int w, int h)
 {
     renderer.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex);
     fontBackend.SetFrameContext(ctx, f.cmd, f.imageIndex, f.frameIndex);
-    renderer.SetScreenSize(w, h);
-    renderer.SetFramebufferScale(1.f, 1.f);    // framebuffer pixels per canvas pixel
-    fontBackend.SetFramebufferScale(1.f, 1.f);
+    renderer.SetScreenSize(w, h);              // size of the target the canvas is drawn into
+    fontBackend.SetScreenSize(w, h);           // not taken from the renderer
+}
+
+// Vulkan, once per draw list, with the screen pass open (VK_BeginScreenPass or
+// VK_EnsureScreenPass). sx and sy are framebuffer pixels per canvas pixel.
+static void GuiDrawVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend,
+                      int w, int h, float sx, float sy, float dt)
+{
+    renderer.SetFramebufferScale(sx, sy);
+    fontBackend.SetFramebufferScale(sx, sy);
     GuiBuild(g, w, h, dt);
     renderer.Render(g.ui.DrawList(), g.fonts, g.styles,
                     aae::math::ortho(0.f, (float)w, (float)h, 0.f, -1.f, 1.f));
+    renderer.SetFramebufferScale(1.f, 1.f);    // back to 1:1 for later draws in the frame
+    fontBackend.SetFramebufferScale(1.f, 1.f);
 }
 
-// OpenGL, with the host's context current.
-static void GuiFrameGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend,
-                       int w, int h, float dt)
+// OpenGL, once per frame, before the first draw.
+static void GuiBeginFrameGl(UIRendererGL& renderer, winfont::GLFontBackend& fontBackend, int w, int h)
 {
     fontBackend.OnFrameBegin();                // resets the font vertex buffer tail
     renderer.SetScreenSize(w, h);
-    renderer.SetFramebufferScale(1.f, 1.f);
-    fontBackend.SetFramebufferScale(1.f, 1.f);
+}
+
+// OpenGL, once per draw list, with the host's context current.
+static void GuiDrawGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend,
+                      int w, int h, float sx, float sy, float dt)
+{
+    renderer.SetFramebufferScale(sx, sy);
+    fontBackend.SetFramebufferScale(sx, sy);
     GuiBuild(g, w, h, dt);
     renderer.Render(g.ui.DrawList(), g.fonts, g.styles,
                     aae::math::ortho(0.f, (float)w, (float)h, 0.f, -1.f, 1.f));
+    renderer.SetFramebufferScale(1.f, 1.f);
+    fontBackend.SetFramebufferScale(1.f, 1.f);
 }
 
 // Start-up and shutdown order, Vulkan: font backend Init, renderer Init, GuiInit;
@@ -214,6 +232,22 @@ static bool StartVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& 
 static bool StartGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend, const char* ttf)
 {
     return fontBackend.Init() && renderer.Init() && GuiInit(g, fontBackend, ttf);
+}
+
+static void StopVk(Gui& g, UIRendererVK& renderer, winfont::VulkanFontBackend& fontBackend, VkContext& ctx)
+{
+    UIAtlas_ShutdownAll();
+    g.fonts.Destroy();
+    renderer.Shutdown(ctx);
+    fontBackend.Shutdown(ctx);
+}
+
+static void StopGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontBackend)
+{
+    UIAtlas_ShutdownAll();
+    g.fonts.Destroy();
+    renderer.Shutdown();
+    fontBackend.Shutdown();
 }
 ```
 
@@ -232,11 +266,11 @@ The OpenGL frame needs the host's `gui_gl_loader.h`; the compile test supplies a
 - One GUI per process. The text-event and navigation queues, the focus group, tooltip state, inspector, style editor and the active theme are process-wide. Several `UIContext` objects work, with their own widget state and tooltip dwell, but they share those.
 - Edit keys keep Win32 virtual-key numbering. A platform that is not Windows maps its keys to those numbers.
 - A new window accepts input one frame after it first appears.
-- No Linux platform backend: on Linux `UIPlatform` is the in-memory default, so there is no system clipboard and no cursor shapes. The shared `window` module has neither yet.
+- No Linux platform backend. The intent is that on Linux `UIPlatform` stays the in-memory default: no system clipboard and no cursor shapes (nothing has been run there). The shared `window` module has neither yet.
 - No texture loader: the host implements `UITextureBackend` (a PNG loader and a texture upload). Texture loaders for the two backends are planned.
 - UI documents default their theme name to `kenney`, a theme this module does not ship. A host that uses documents registers its own theme under the name the document asks for (`RegisterScreenTheme`), or sets the document's `theme` field before it is resolved. An unknown name falls back to `default` and logs an error.
 - Regenerating `shaders\gui_spirv.h` needs `glslangValidator` and `glslc` of the versions named in `shaders\gen_gui_spirv.py`; the output bytes depend on the compiler version. The committed header is the source of truth, and `python shaders\gen_gui_spirv.py --check` says whether this machine's tools reproduce it. `winfont_common.glsl` exists twice, in `font\` and in `shaders\`; keep the two identical (`tests\check_standalone.py` checks).
-- Nothing in this repository has run the renderers on a GPU: the module's tests need none. The GL and Vulkan renderers were checked as part of a game engine (pixel captures on both backends); the Vulkan path has not run on a real HDR10 display, and nothing has run on a real Linux GPU driver.
+- See "What has been tested, and what has not" below for what has and has not run.
 
 ## Tests
 
@@ -245,6 +279,14 @@ gui\tests\build_and_run.bat [c++17|c++20] [noproof]
 ```
 
 MSVC (found through `vswhere`), Python 3 on `PATH`, and `arial.ttf` in the Windows font folder (or set `GUI_TEST_FONT` to another `.ttf`). It runs, in order: `check_standalone.py` (include seams); `shaders\gen_gui_spirv.py --check` (SKIP when `glslangValidator` or `glslc` is missing); `tests\run_suites.py`, which compiles and runs 20 native suites against this repository's sources only and then the mutation proofs, each of which disables one behaviour in a copy of one source and requires the named assertion to fail (`noproof` leaves those out). It also compiles the README sketch. Exit code 0 only if everything passes. No GPU, no window; output goes to `tests\build\`. `tests\fixtures\` holds two UI documents and an input-action table copied from the engine, used as test data.
+
+## What has been tested, and what has not
+
+- Built and tested with MSVC on Windows 11, C++17 (C++20 with `/Zc:char8_t-`): the 20 native suites listed by `tests\run_suites.py --list` (widgets, windows, text editing, documents, draw order and batching, atlas cache, file picker, inspector and style editor, platform and input), the mutation proofs, the include-seam check, the shader header check, and a compile of the frame-loop sketch. They need no GPU and no window.
+- The Vulkan renderer, the Vulkan font backend and the Win32 platform file compile and link in this repository, but no GPU test runs here. GPU runs were done in the program the module was extracted from, on one NVIDIA GPU, with OpenGL 4.5 and Vulkan 1.3. The HDR10 output path has never run on a real HDR display.
+- The two OpenGL `.cpp` files (`ui_renderer_gl.cpp`, `winfont_backend_gl.cpp`) have never been compiled in this repository, because the module has no GL loader; only their headers are parsed, through a stand-in loader header in the README sketch test.
+- Nothing has been built or run on Linux yet: not the core, not the font code, not `sys_dir` or `atomic_file`. Statements about Linux in this file describe what is intended.
+- The tests need an Arial font file in the Windows font folder, or `GUI_TEST_FONT` pointing at another `.ttf` file.
 
 ## Licence
 

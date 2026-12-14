@@ -40,7 +40,7 @@ Rules a maintainer must not relearn. Each has the symptom, the rule, and where i
 
 **Symptom.** Only part of what was queued appears, or the second batch of text or widgets is drawn with the first batch's vertices.
 
-**Rule.** `Render` can run more than once per frame (two draw lists, a debug overlay). Each buffer keeps a write head that only moves forward within the frame, resets on the first call of a new frame, and every draw offsets its first vertex by the head it got. The head resets on a new frame serial, never on a slot index that repeats. The GL renderer uses persistent mapped buffers and the same append rule, plus a fence before the next frame overwrites what the GPU may still read; the GL font backend's tail is reset by `OnFrameBegin()`. Do not "simplify" any of this to one offset-0 write.
+**Rule.** `Render` can run more than once per frame (two draw lists, a debug overlay). Each buffer keeps a write head that only moves forward during the frame and every draw offsets its first vertex by the head it got. In the Vulkan renderer and the Vulkan font backend the head of a slot is reset to zero by `SetFrameContext`, on every call, after `VK_BeginFrame` has waited on that slot's fence. There is no serial guard in the module: the host calls `SetFrameContext` exactly once per frame, before the first `Render`, and never between two `Render` calls of one frame (that second call would reset the heads and let later draws overwrite vertices earlier draws still read, the symptom above). The GL renderer uses persistent mapped buffers: it appends within one `Render`, and at the start of the next `Render` it waits on a fence for its earlier uploads before it restarts its buffers, so several `Render` calls per frame are safe. The GL font backend appends within a frame and its tail is reset by `OnFrameBegin()` (call it once per frame). Do not "simplify" any of this to one offset-0 write.
 
 ## 8. Vulkan: sprite descriptor sets come from a ring and a pool is never destroyed inside a frame
 
@@ -52,7 +52,7 @@ Rules a maintainer must not relearn. Each has the symptom, the rule, and where i
 
 **Symptom.** `Render` silently draws nothing; or the picture vanishes after HDR output is switched on.
 
-**Rule.** The renderer and the Vulkan font backend do nothing until `SetFrameContext(ctx, cmd, imageIndex, frameIndex)` is called each frame after `VK_BeginFrame`, and they draw into the screen pass the host has open. Pipelines are built per attachment format (SDR format and the HDR scene format) through `vk_pipeline_variants` and looked up for the open pass, never chosen by the swapchain format. A frame function that can run twice must start its per-frame state only when the frame serial changes.
+**Rule.** The renderer and the Vulkan font backend do nothing until `SetFrameContext(ctx, cmd, imageIndex, frameIndex)` is called each frame after `VK_BeginFrame`, and they draw into the screen pass the host has open. Pipelines are built per attachment format (SDR format and the HDR scene format) through `vk_pipeline_variants` and looked up for the open pass, never chosen by the swapchain format. The per-frame setup (`SetFrameContext`, which also starts the sprite descriptor ring) belongs in a function that runs once per frame, separate from the one that runs per draw list.
 
 ## 10. Text is measured and drawn with the same numbers
 

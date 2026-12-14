@@ -152,7 +152,7 @@ Include paths, link libraries and the files to compile are in each module's sect
 **Rules and traps.**
 
 - The UI canvas is Y-down, world space is often Y-up; colours are linear (author with `SRGB()` / `SRGBHex()`); the atlas V rule differs per backend. `gui\LESSONS.md` has each rule with its symptom.
-- Vulkan: call `SetFrameContext` on the renderer and the font backend every frame after `VK_BeginFrame`, and have a screen pass open when calling `Render`; a renderer that can run twice in a frame appends to its per-slot buffers.
+- Vulkan: call `SetFrameContext` on the renderer and the font backend exactly once per frame after `VK_BeginFrame` and before the first `Render` (a second call resets the vertex write heads), call `SetScreenSize` on both, and have a screen pass open when calling `Render`; several `Render` calls after one `SetFrameContext` append to the per-slot buffers.
 - One GUI per process (text-event and navigation queues, focus group, tooltip state, inspector, style editor and the active theme are process-wide).
 - UI documents default their theme to `kenney`, which this module does not ship: register a theme under that name or set the document's theme.
 - `shaders\gui_spirv.h` is generated and committed; its bytes depend on the compiler version, so it is the source of truth (`python shaders\gen_gui_spirv.py --check`). `winfont_common.glsl` exists in `font\` and `shaders\`; keep both equal.
