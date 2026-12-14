@@ -31,10 +31,9 @@
 //     font.DrawTextScaled(10, 10, color, 1.0f, "Hello");
 //   font.End();
 //
-// Do not call font.SetBackend(&backend) before InitFromFile: baking calls
-// Destroy(), which clears the font's own backend pointer, so the call is lost
-// without a message and the font falls back to the default backend (a known
-// defect).
+// Or bind a backend to one font (font.SetBackend(&backend)) or to a font set
+// (UIFontSet::SetBackendAll) before InitFromFile: baking keeps it. With neither
+// a bound backend nor a default, InitFromFile logs an error and returns false.
 //
 // stb_truetype:
 //   In EXACTLY one translation unit, define WINFONT_IMPLEMENTATION (or the
@@ -678,11 +677,19 @@ namespace winfont
 		bool InitFromTTF(const uint8_t* ttfData, size_t ttfSize, float sizePixels,
 			int inAtlasW = 512, int inAtlasH = 512)
 		{
+			// Re-initialising a font keeps the backend the caller bound to it with
+			// SetBackend(); Destroy() on its own still clears that pointer.
+			IFontBackend* const boundBackend = backend;
 			Destroy();
+			backend = boundBackend;
 
 			IFontBackend* activeBackend = GetBackend();
 			if (!activeBackend)
+			{
+				LOG_ERROR("winfont: no font backend is bound to this font and none is installed "
+					"as the default; call SetBackend() or winfont::UseGL() / UseVK() first");
 				return false;
+			}
 
 			if (!ttfData || ttfSize == 0)
 				return false;

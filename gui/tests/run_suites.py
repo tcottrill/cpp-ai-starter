@@ -163,6 +163,8 @@ SUITES = {
     'file_picker': dict(
         sources=[T('ui_file_picker_test.cpp')] + core('ui_file_picker.cpp', 'sys_dir.cpp') + [LOG] +
             core('ui_platform.cpp'), libs=[], warn=['/W4']),
+    'font_backend': dict(
+        sources=[T('ui_font_backend_test.cpp')] + [LOG], args=['FONT'], proof='proof_font_backend'),
     'inspector_style': dict(
         sources=[T('ui_inspector_style_test.cpp')] + core('ui_context.cpp', 'ui_context_widgets.cpp',
             'ui_context_core_widgets.cpp', 'ui_context_windows.cpp', 'ui_inspector.cpp', 'ui_style_editor.cpp',
@@ -808,7 +810,28 @@ def proof_windows(name, suite, workdir):
     return proved
 
 
-PROOFS = {'proof_context': proof_context, 'proof_core_widgets': proof_core_widgets,
+def proof_font_backend(name, suite, workdir):
+    """The restore of the bound backend in InitFromTTF removed: the test must lose the bound backend.
+    The test source is copied beside a mutated winfont.h, so its quoted include finds that header first."""
+    before, after = 'backend = boundBackend;', '(void)boundBackend;'
+    original = read('gui/font/winfont.h')
+    if original.count(before) != 1:
+        raise Failure('font_backend: mutation must identify exactly one source expression')
+    mutdir = workdir / 'mutations' / 'restore'
+    mutdir.mkdir(parents=True, exist_ok=True)
+    (mutdir / 'winfont.h').write_text(original.replace(before, after), encoding='utf-8')
+    test = mutdir / 'ui_font_backend_test.cpp'
+    shutil.copyfile(HERE / 'ui_font_backend_test.cpp', test)
+    exe = compile_mutant(suite, workdir, mutdir, [test], ['ui_font_backend_test'])
+    result = run_exe(exe, program_args(suite), mutdir, timeout=60)
+    (mutdir / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
+    if result.returncode == 0 or 'FAIL: the font still reports the bound backend after baking' not in result.stdout:
+        raise Failure('font_backend: removing the restore did not fail the expected assertion')
+    print('RED PROVED: restore of the bound backend', flush=True)
+    return 1
+
+
+PROOFS = {'proof_context': proof_context, 'proof_font_backend': proof_font_backend, 'proof_core_widgets': proof_core_widgets,
           'proof_inspector_style': proof_inspector_style, 'proof_platform': proof_platform,
           'proof_text_editing': proof_text_editing, 'proof_windows': proof_windows}
 
