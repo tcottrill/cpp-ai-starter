@@ -704,6 +704,7 @@ namespace winfont
 			if (!stbtt_InitFont(&fontInfo, ttfBytes.data(), stbtt_GetFontOffsetForIndex(ttfBytes.data(), 0)))
 			{
 				Destroy();
+				backend = boundBackend;   // a failed bake keeps the bound backend, like the opening one
 				return false;
 			}
 			fontInfoValid = true;
@@ -777,6 +778,7 @@ namespace winfont
 					"(supersample %d, oversample %dx%d) even at 4096x4096",
 					bakePixelHeight, ss, osH, osV);
 				Destroy();
+				backend = boundBackend;
 				return false;
 			}
 
@@ -800,6 +802,7 @@ namespace winfont
 			if (!atlas)
 			{
 				Destroy();
+				backend = boundBackend;
 				return false;
 			}
 

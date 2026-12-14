@@ -811,24 +811,36 @@ def proof_windows(name, suite, workdir):
 
 
 def proof_font_backend(name, suite, workdir):
-    """The restore of the bound backend in InitFromTTF removed: the test must lose the bound backend.
+    """Two mutations of the restores of the bound backend in InitFromTTF: the opening restore removed, and the
+    three restores after the failure-path Destroy() calls removed. Each must fail its named assertion.
     The test source is copied beside a mutated winfont.h, so its quoted include finds that header first."""
     before, after = 'backend = boundBackend;', '(void)boundBackend;'
     original = read('gui/font/winfont.h')
-    if original.count(before) != 1:
-        raise Failure('font_backend: mutation must identify exactly one source expression')
-    mutdir = workdir / 'mutations' / 'restore'
-    mutdir.mkdir(parents=True, exist_ok=True)
-    (mutdir / 'winfont.h').write_text(original.replace(before, after), encoding='utf-8')
-    test = mutdir / 'ui_font_backend_test.cpp'
-    shutil.copyfile(HERE / 'ui_font_backend_test.cpp', test)
-    exe = compile_mutant(suite, workdir, mutdir, [test], ['ui_font_backend_test'])
-    result = run_exe(exe, program_args(suite), mutdir, timeout=60)
-    (mutdir / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
-    if result.returncode == 0 or 'FAIL: the font still reports the bound backend after baking' not in result.stdout:
-        raise Failure('font_backend: removing the restore did not fail the expected assertion')
-    print('RED PROVED: restore of the bound backend', flush=True)
-    return 1
+    # One opening restore plus three failure-path restores; the first occurrence is the opening one.
+    if original.count(before) != 4:
+        raise Failure('font_backend: mutation must identify exactly four source expressions')
+    opening_end = original.index(before) + len(before)
+    mutations = [
+        ('restore', original.replace(before, after, 1),
+         'FAIL: the font still reports the bound backend after baking'),
+        ('restore_on_failure', original[:opening_end] + original[opening_end:].replace(before, after),
+         'FAIL: after a not-a-font failure the bound backend is still bound'),
+    ]
+    proved = 0
+    for mname, mutated, expected in mutations:
+        mutdir = workdir / 'mutations' / mname
+        mutdir.mkdir(parents=True, exist_ok=True)
+        (mutdir / 'winfont.h').write_text(mutated, encoding='utf-8')
+        test = mutdir / 'ui_font_backend_test.cpp'
+        shutil.copyfile(HERE / 'ui_font_backend_test.cpp', test)
+        exe = compile_mutant(suite, workdir, mutdir, [test], ['ui_font_backend_test'])
+        result = run_exe(exe, program_args(suite), mutdir, timeout=60)
+        (mutdir / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
+        if result.returncode == 0 or expected not in result.stdout:
+            raise Failure('font_backend: mutation %s did not fail the expected assertion' % mname)
+        print('RED PROVED: ' + mname + ' (restore of the bound backend)', flush=True)
+        proved += 1
+    return proved
 
 
 PROOFS = {'proof_context': proof_context, 'proof_font_backend': proof_font_backend, 'proof_core_widgets': proof_core_widgets,

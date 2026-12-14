@@ -15,8 +15,13 @@ public:
 	AtlasId lastCreated = 0;
 	AtlasId lastDestroyed = 0;
 	AtlasId next = 100;
+	bool refuse = false;   // CreateAtlas returns 0 (no atlas), as a failed texture upload would
 
-	AtlasId CreateAtlas(const uint8_t*, int, int) override { ++created; lastCreated = ++next; return lastCreated; }
+	AtlasId CreateAtlas(const uint8_t*, int, int) override
+	{
+		if (refuse) return 0;
+		++created; lastCreated = ++next; return lastCreated;
+	}
 	void DestroyAtlas(AtlasId id) override { ++destroyed; lastDestroyed = id; }
 	void BindAtlas(AtlasId) override {}
 	void BeginPass(const winfont::Mat4&, AtlasId) override {}
@@ -36,6 +41,7 @@ static void Check(bool ok, const char* name)
 int main(int argc, char** argv)
 {
 	if (argc != 2) return 2;
+	std::setvbuf(stdout, nullptr, _IONBF, 0);   // keep every line even if a case crashes
 	const char* path = argv[1];
 
 	// Nothing is installed as the default backend in the first cases.
@@ -127,6 +133,64 @@ int main(int argc, char** argv)
 		Check(own.GetBackend() == d, "after Destroy() the font resolves to the default backend");
 		font.Destroy();
 		winfont::Shutdown();
+	}
+
+	// ---- A bake that fails keeps the bound backend; a retry on it succeeds ----
+	{
+		std::vector<uint8_t> good;
+		Check(winfont::ReadFileBytes(path, good), "the font file can be read for the failure cases");
+
+		// Failure path 1: stb_truetype rejects the font. The bytes start with a TrueType
+		// signature but hold no tables (bytes that do not start with one are not used:
+		// InitFromTTF passes stb_truetype the offset -1 for them and that is not safe).
+		{
+			CountingBackend a;
+			winfont::Font font;
+			font.SetBackend(&a);
+			std::vector<uint8_t> notAFont(256, 0);
+			notAFont[1] = 1;   // version 0x00010000, zero tables
+			Check(!font.InitFromTTF(notAFont.data(), notAFont.size(), 18.0f),
+				"baking bytes that are not a font returns false");
+			Check(font.GetBackend() == &a, "after a not-a-font failure the bound backend is still bound");
+			Check(font.InitFromTTF(good.data(), good.size(), 18.0f),
+				"a retry with good data after a not-a-font failure succeeds");
+			Check(font.GetBackend() == &a && a.created == 1,
+				"the retry used the bound backend");
+			font.Destroy();
+		}
+
+		// Failure path 2: the glyphs cannot be packed (a size far beyond a 4096 x 4096 atlas).
+		{
+			CountingBackend a;
+			winfont::Font font;
+			font.SetBackend(&a);
+			Check(!font.InitFromTTF(good.data(), good.size(), 6000.0f),
+				"baking at an impossible size returns false");
+			Check(font.GetBackend() == &a, "after a pack failure the bound backend is still bound");
+			Check(a.created == 0, "the failed pack created no atlas");
+			Check(font.InitFromTTF(good.data(), good.size(), 18.0f),
+				"a retry with a sane size after a pack failure succeeds");
+			Check(font.GetBackend() == &a && a.created == 1,
+				"the retry used the bound backend");
+			font.Destroy();
+		}
+
+		// Failure path 3: the backend refuses to create the atlas.
+		{
+			CountingBackend a;
+			a.refuse = true;
+			winfont::Font font;
+			font.SetBackend(&a);
+			Check(!font.InitFromTTF(good.data(), good.size(), 18.0f),
+				"baking returns false when the backend refuses the atlas");
+			Check(font.GetBackend() == &a, "after a refused atlas the bound backend is still bound");
+			a.refuse = false;
+			Check(font.InitFromTTF(good.data(), good.size(), 18.0f),
+				"a retry after the backend stops refusing succeeds");
+			Check(font.GetBackend() == &a && font.initialized && a.created == 1,
+				"the retry used the bound backend");
+			font.Destroy();
+		}
 	}
 
 	std::printf(failures ? "%d FAILURE(S)\n" : "all font backend tests passed\n", failures);
