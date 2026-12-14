@@ -121,6 +121,8 @@ namespace hello_platform
 
     void NoteKey(uint32_t, bool) {}
 
+    void ClearKeys() {}   // modifiers come from GetKeyState, not from a table
+
     uint32_t KeyMods() { return UIPlatformWin32_KeyMods(); }
 
     bool EscapeQuits() { return false; }

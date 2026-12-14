@@ -50,6 +50,8 @@ public:
     // For the scripted checks: drive the same path a click on the button takes,
     // and ask where the modal popup panel was drawn last frame.
     void RequestModal() { modalRequested_ = true; }
+    // The flag File > Quit sets (the main loop turns it into a quit request).
+    void RequestQuit() { quit_ = true; }
     bool ModalRect(Rect2D& out);
 
     // Where each widget was drawn last frame, and the values the widgets edit,

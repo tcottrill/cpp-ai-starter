@@ -244,6 +244,11 @@ namespace hello_platform
             g_held[key] = down;
     }
 
+    void ClearKeys()
+    {
+        std::memset(g_held, 0, sizeof(g_held));
+    }
+
     uint32_t KeyMods()
     {
         uint32_t mods = 0;
@@ -260,7 +265,7 @@ namespace hello_platform
     {
         if (!LinuxGl_CreateContext())
         {
-            info.error = "OpenGL: the window module could not make an OpenGL 4.5 core context (its own log line says why)";
+            info.error = "OpenGL: the window module could not make an OpenGL 4.5 compatibility-profile context (its own log line says why)";
             return false;
         }
         if (!aaegl_load(&GlGetProc))

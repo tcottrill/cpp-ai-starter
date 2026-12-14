@@ -134,6 +134,7 @@ namespace
                 g_in.left = g_in.right = g_in.middle = false;
                 g_in.heldNav.clear();
                 UINavigationEvents::Clear();
+                hello_platform::ClearKeys();   // a key released while unfocused must not stay held
             }
         }
 
@@ -168,7 +169,10 @@ namespace
             const uint32_t mods = hello_platform::KeyMods();
 
             // Where a window has no title bar and no Alt+F4 (a desktop in Game Mode), Escape
-            // with nothing to close, or Ctrl+Q, ends the program. File > Quit does too.
+            // with nothing to close, or Ctrl+Q, ends the program. File > Quit does too. Ctrl+Q
+            // is deliberately not guarded: it is not a text-edit key (only Ctrl+A/C/X/V/Z/Y are),
+            // AltGr counts as Alt so it never triggers it, and it is the quit that works while
+            // a text field or popup has the keyboard.
             if (hello_platform::EscapeQuits() && !repeat)
             {
                 const bool nothingOpen = !UITextInputEvents::AnyFocused() && !demo_.AnyPopupOpen();
@@ -288,6 +292,19 @@ namespace
         int  PresentedFrames() const { return presentedFrames_; }
         int  SkippedFrames() const { return skippedFrames_; }
         bool ScriptDone() const { return step_ == Step::Done; }
+
+        // The main loop ended. If the script's last step was a quit request, the loop
+        // ending is what proves it worked.
+        void NoteLoopEnded()
+        {
+            if (expectQuit_)
+            {
+                expectQuit_ = false;
+                ++checks_;
+                LOG_INFO("input check ok: the quit request ended the main loop");
+                step_ = Step::Done;
+            }
+        }
 
     private:
         // The script cannot go on here: say so, finish it, and let the exit code
@@ -492,6 +509,20 @@ namespace
         // waits a few frames so the gui sees the press and the release.
         void StepInput(ISystemWindow& window)
         {
+            if (expectQuit_)
+            {
+                // The final quit key was sent; the loop must end by itself (PumpEvents false)
+                // before this runs again. Reaching here means it did not.
+                if (++quitWait_ > 30)
+                {
+                    ++checks_;
+                    Fail("input check: the quit request did not end the main loop within 30 frames");
+                    expectQuit_ = false;
+                    step_ = Step::Done;
+                    window.RequestQuit(1);
+                }
+                return;
+            }
             if (inputSteps_.empty())
                 BuildInputSteps();
             if (inputWait_ > 0)
@@ -577,9 +608,22 @@ namespace
             inputSteps_.push_back([this]() { OnKeyDown(WKEY_ESCAPE, false); OnKeyUp(WKEY_ESCAPE); });
             Check([this]() { return !demo_.ModalOpen(); }, "Escape closed the modal popup");
 
-            // Where Escape and Ctrl+Q quit the program (no title bar to close it by): neither
-            // key may quit while the popup or a text field has the keyboard; with nothing open
-            // both count as a quit request (counted, not acted on); then Escape quits for real.
+            // Focus loss: a modifier pressed and never released because the window lost the
+            // focus must not be held when it comes back. (On Windows the modifiers are read from
+            // the OS, so this only shows nothing is stuck; on Linux they come from the program's
+            // own held-key table, which focus loss has to clear.)
+            inputSteps_.push_back([this]() {
+                OnKeyDown(WKEY_MENU, false);
+                OnFocusChanged(false);
+                OnFocusChanged(true);
+            });
+            Check([]() { return (hello_platform::KeyMods() & UI_KEYMOD_ALT) == 0; },
+                  "a modifier held when the focus was lost is not held after it returns");
+
+            // Where Escape and Ctrl+Q quit the program (no title bar to close it by): Escape must
+            // not quit while the popup or a text field has the keyboard (Ctrl+Q always quits, see
+            // OnKeyDown); with nothing open both count as a quit request (counted, not acted on);
+            // then Escape quits for real.
             if (hello_platform::EscapeQuits())
             {
                 inputSteps_.push_back([this]() { captureQuit_ = true; quitKeys_ = 0; });
@@ -593,15 +637,26 @@ namespace
                     OnKeyUp(WKEY_CONTROL);
                 });
                 Check([this]() { return quitKeys_ == 2; }, "Ctrl+Q is a quit request");
-                inputSteps_.push_back([this]() {
-                    captureQuit_ = false;
-                    OnKeyDown(WKEY_ESCAPE, false);   // the window quits by itself from here
-                    OnKeyUp(WKEY_ESCAPE);
-                    ++checks_;
-                    LOG_INFO("input check ok: Escape with nothing open quit the window");
-                    step_ = Step::Done;
-                });
+                inputSteps_.push_back([this]() { captureQuit_ = false; });
             }
+
+            // The last step, on every platform: a real quit. Where Escape quits it is Escape with
+            // nothing open; elsewhere it is the flag File > Quit sets. It passes only when the
+            // main loop ends because of it (NoteLoopEnded) within a few frames; otherwise
+            // StepInput fails the script.
+            inputSteps_.push_back([this]() {
+                expectQuit_ = true;
+                quitWait_ = 0;
+                if (hello_platform::EscapeQuits())
+                {
+                    OnKeyDown(WKEY_ESCAPE, false);
+                    OnKeyUp(WKEY_ESCAPE);
+                }
+                else
+                {
+                    demo_.RequestQuit();
+                }
+            });
         }
 
         IHelloBackend& backend_;
@@ -616,6 +671,8 @@ namespace
         int frames_ = 0, presentedFrames_ = 0, skippedFrames_ = 0;
 
         int  checks_ = 0, skippedChecks_ = 0;
+        bool expectQuit_ = false;    // input script: the last step asked to quit; the loop must end
+        int  quitWait_ = 0;
         bool captureQuit_ = false;   // input script: count quit keys instead of quitting
         int  quitKeys_ = 0;
         bool scriptSkipped_ = false;
@@ -796,6 +853,7 @@ namespace
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));   // minimized: do not spin
             }
 
+            app.NoteLoopEnded();
             bool ok = true;
             if (shooting)
             {

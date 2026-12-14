@@ -8,7 +8,8 @@
 # A run passes with exit code 0, is a SKIP with exit code 77 (the program says
 # which script it could not run, and why), and fails with anything else: a
 # failed check (1), a crash (the shell reports a signal-killed child as 128
-# plus the signal number), a timeout (124), bad arguments (2). A SKIP is named
+# plus the signal number), a timeout (124, or 137 when the child ignored SIGTERM and was
+# killed ten seconds later by timeout -k), bad arguments (2). A SKIP is named
 # in the summary and is never counted as a pass.
 #
 # Usage: bash selftest_linux.sh [path to hello_gui [log folder]]
@@ -36,6 +37,7 @@ SUMMARY="$LOGS/selftest-summary.txt"
 TMO=120                      # a hung run must not hang the selftest; a timeout is a failure
 
 PASSN=0; FAILN=0; SKIPN=0
+PASSSKIPRUNS=0; SKIPPEDCHECKS=0   # passing runs that skipped some of their checks, and how many checks
 SKIPS=""
 
 note() {   # status name detail
@@ -62,7 +64,7 @@ VKNOTE="Vulkan validation active"
 run_case() {
     local winflag="$1" name="$2"; shift 2
     local out="$LOGS/$name.txt"
-    timeout "$TMO" "$EXE" $winflag "$@" > "$out" 2>&1 < /dev/null
+    timeout -k 10 "$TMO" "$EXE" $winflag "$@" > "$out" 2>&1 < /dev/null
     local rc=$?
     local sys
     sys="$(grep -o 'window system: [A-Za-z0-9]* backend' "$out" | head -n 1)"
@@ -76,6 +78,11 @@ run_case() {
     elif [ "$rc" = 0 ]; then
         local line
         line="$(grep -E 'script [a-z]+: ' "$out" | tail -n 1 | sed 's/^.*script /script /')"
+        local nskip
+        nskip="$(echo "$line" | sed -n 's/.*PASS with \([0-9]*\) check.*/\1/p')"
+        if [ -n "$nskip" ]; then
+            PASSSKIPRUNS=$((PASSSKIPRUNS + 1)); SKIPPEDCHECKS=$((SKIPPEDCHECKS + nskip))
+        fi
         note PASS "$name" "${line:-ran}; $LAST_SYS"
     elif [ "$rc" = 77 ]; then
         note SKIP "$name" "$(grep -E 'script [a-z]+: SKIP' "$out" | tail -n 1 | sed 's/^.*script /script /'); $LAST_SYS"
@@ -116,9 +123,10 @@ for WIN in x11 wayland; do
 done
 
 echo | tee -a "$SUMMARY"
+COUNTS="$PASSN passed ($PASSSKIPRUNS of them with skipped checks, $SKIPPEDCHECKS checks skipped), $SKIPN skipped, $FAILN failed"
 if [ "$FAILN" = 0 ]; then
-    echo "Selftest passed: $PASSN passed, $SKIPN skipped (${VKNOTE})${SKIPS:+; skipped:$SKIPS, reasons above}." | tee -a "$SUMMARY"
+    echo "Selftest passed: $COUNTS (${VKNOTE})${SKIPS:+; skipped runs:$SKIPS, reasons above}." | tee -a "$SUMMARY"
     exit 0
 fi
-echo "SELFTEST FAILED: $FAILN failed, $PASSN passed, $SKIPN skipped (${VKNOTE})${SKIPS:+; skipped:$SKIPS}." | tee -a "$SUMMARY"
+echo "SELFTEST FAILED: $COUNTS (${VKNOTE})${SKIPS:+; skipped runs:$SKIPS}." | tee -a "$SUMMARY"
 exit 1

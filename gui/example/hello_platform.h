@@ -64,6 +64,10 @@ namespace hello_platform
     // platform keep its own held-key table (Linux has no GetKeyState).
     void NoteKey(uint32_t windowKey, bool down);
 
+    // The window lost the focus: forget every key held (the program's own table, where a
+    // platform has one). Windows reads the modifiers from the OS, so it has nothing to clear.
+    void ClearKeys();
+
     // The modifier keys held now, UI_KEYMOD_* bits (ui_key_mods.h).
     uint32_t KeyMods();
 
@@ -79,7 +83,8 @@ namespace hello_platform
         std::string error;                 // set when creation failed: one line
     };
 
-    // Makes an OpenGL 4.5 core context for the window, current on this thread, and
+    // Makes an OpenGL 4.5 context for the window (Windows: core, debug; Linux: compatibility
+    // profile, see hello_linux.cpp), current on this thread, and
     // loads the generated loader (aae_gl) for it. False and info.error when it
     // cannot be done.
     bool CreateGlContext(ISystemWindow& window, GlContextInfo& info);
