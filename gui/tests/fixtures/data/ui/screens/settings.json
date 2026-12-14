@@ -1,0 +1,351 @@
+{
+  "version": 1,
+  "canvas": [
+    1920,
+    1080
+  ],
+  "theme": "windows-light",
+  "colorEncoding": "srgb",
+  "root": {
+    "id": "root",
+    "kind": "root",
+    "label": "",
+    "children": [
+      {
+        "id": "settings",
+        "kind": "window",
+        "label": "Settings",
+        "x": 0,
+        "y": 0,
+        "anchorX": "center",
+        "anchorY": "center",
+        "width": 1120,
+        "height": 860,
+        "minWidth": 600,
+        "minHeight": 500,
+        "movable": false,
+        "resizable": false,
+        "closeButton": false,
+        "padding": 16,
+        "children": [
+          {
+            "id": "settingsTabs",
+            "kind": "tabs",
+            "label": "",
+            "x": 16,
+            "y": 30,
+            "width": 1040,
+            "height": 610,
+            "padding": 8,
+            "children": [
+              {
+                "id": "video",
+                "kind": "tab",
+                "label": "Video",
+                "sizing": "fill",
+                "layout": "column",
+                "gap": 16,
+                "padding": 16,
+                "children": [
+                  {
+                    "id": "resolution",
+                    "kind": "dropdown",
+                    "label": "Resolution",
+                    "binding": "resolution",
+                    "value": "1920x1080",
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8,
+                    "options": [
+                      {
+                        "value": "1280x720",
+                        "label": "1280x720"
+                      },
+                      {
+                        "value": "1920x1080",
+                        "label": "1920x1080"
+                      },
+                      {
+                        "value": "2560x1440",
+                        "label": "2560x1440"
+                      },
+                      {
+                        "value": "3840x2160",
+                        "label": "3840x2160"
+                      }
+                    ],
+                    "optionSource": "resolutions"
+                  },
+                  {
+                    "id": "fullscreen",
+                    "kind": "checkbox",
+                    "label": "Fullscreen",
+                    "binding": "fullscreen",
+                    "value": true,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8
+                  },
+                  {
+                    "id": "vsync",
+                    "kind": "checkbox",
+                    "label": "VSync",
+                    "binding": "vsync",
+                    "value": true,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8
+                  },
+                  {
+                    "id": "brightness",
+                    "kind": "slider",
+                    "label": "Brightness",
+                    "binding": "brightness",
+                    "value": 1.0,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8,
+                    "minimum": 0.5,
+                    "maximum": 1.5
+                  }
+                ]
+              },
+              {
+                "id": "sound",
+                "kind": "tab",
+                "label": "Sound",
+                "sizing": "fill",
+                "layout": "column",
+                "gap": 16,
+                "padding": 16,
+                "children": [
+                  {
+                    "id": "master",
+                    "kind": "slider",
+                    "label": "Master volume",
+                    "binding": "master",
+                    "value": 80.0,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8,
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "id": "music",
+                    "kind": "slider",
+                    "label": "Music volume",
+                    "binding": "music",
+                    "value": 65.0,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8,
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "id": "sfx",
+                    "kind": "slider",
+                    "label": "SFX volume",
+                    "binding": "sfx",
+                    "value": 85.0,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8,
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "id": "voice",
+                    "kind": "slider",
+                    "label": "Voice volume",
+                    "binding": "voice",
+                    "value": 90.0,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8,
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                ]
+              },
+              {
+                "id": "input",
+                "kind": "tab",
+                "label": "Input",
+                "sizing": "fill",
+                "layout": "column",
+                "gap": 16,
+                "padding": 16,
+                "children": [
+                  {
+                    "id": "mouseSens",
+                    "kind": "slider",
+                    "label": "Mouse sensitivity",
+                    "binding": "mouseSens",
+                    "value": 0.5,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8,
+                    "minimum": 0.0,
+                    "maximum": 1.0
+                  },
+                  {
+                    "id": "stickDead",
+                    "kind": "slider",
+                    "label": "Stick dead zone",
+                    "binding": "stickDead",
+                    "value": 0.15,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8,
+                    "minimum": 0.0,
+                    "maximum": 0.5
+                  },
+                  {
+                    "id": "invertY",
+                    "kind": "checkbox",
+                    "label": "Invert Y",
+                    "binding": "invertY",
+                    "value": false,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8
+                  },
+                  {
+                    "id": "gamepad",
+                    "kind": "checkbox",
+                    "label": "Gamepad enabled",
+                    "binding": "gamepad",
+                    "value": true,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8
+                  }
+                ]
+              },
+              {
+                "id": "game",
+                "kind": "tab",
+                "label": "Game",
+                "sizing": "fill",
+                "layout": "column",
+                "gap": 16,
+                "padding": 16,
+                "children": [
+                  {
+                    "id": "difficulty",
+                    "kind": "dropdown",
+                    "label": "Difficulty",
+                    "binding": "difficulty",
+                    "value": "Normal",
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8,
+                    "options": [
+                      {
+                        "value": "Easy",
+                        "label": "Easy"
+                      },
+                      {
+                        "value": "Normal",
+                        "label": "Normal"
+                      },
+                      {
+                        "value": "Hard",
+                        "label": "Hard"
+                      },
+                      {
+                        "value": "Nightmare",
+                        "label": "Nightmare"
+                      }
+                    ],
+                    "optionSource": "difficulties"
+                  },
+                  {
+                    "id": "subtitles",
+                    "kind": "checkbox",
+                    "label": "Subtitles",
+                    "binding": "subtitles",
+                    "value": true,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8
+                  },
+                  {
+                    "id": "autosave",
+                    "kind": "checkbox",
+                    "label": "Autosave",
+                    "binding": "autosave",
+                    "value": true,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8
+                  },
+                  {
+                    "id": "hints",
+                    "kind": "checkbox",
+                    "label": "Hints",
+                    "binding": "hints",
+                    "value": true,
+                    "width": 960,
+                    "height": 48,
+                    "padding": 8
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "footer",
+            "kind": "row",
+            "label": "",
+            "x": 16,
+            "y": 20,
+            "anchorY": "end",
+            "width": 1040,
+            "height": 64,
+            "padding": 8,
+            "gap": 16,
+            "children": [
+              {
+                "id": "defaults",
+                "kind": "button",
+                "label": "Defaults",
+                "width": 180,
+                "height": 48,
+                "action": "defaults"
+              },
+              {
+                "id": "cancel",
+                "kind": "button",
+                "label": "Cancel",
+                "width": 180,
+                "height": 48,
+                "action": "cancel"
+              },
+              {
+                "id": "apply",
+                "kind": "button",
+                "label": "Apply",
+                "width": 180,
+                "height": 48,
+                "action": "apply"
+              }
+            ]
+          },
+          {
+              "id": "settingsStatus",
+            "kind": "label",
+            "label": "Adjust settings, then choose Apply.",
+            "x": 24,
+            "y": 100,
+            "anchorY": "end",
+            "width": 1000,
+            "height": 48
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "ui_context.h"
+#include "ui_draw_order.h"
+#include "ui_input.h"
+#include "winfont_textbox.h"
+#include "ui_scrollbar.h"
+#include "ui_navigation_repeat.h"
+#include "ui_tooltip.h"
+#include "ui_inspector.h"
+
+struct UIContextImpl
+{
+    UIContext& owner;
+    UIInspector* inspector = nullptr;
+    UIInputState* input = nullptr;
+    UITheme* theme = nullptr;
+    UIFontSet* fonts = nullptr;
+    bool actionNav = true;
+    UIDrawList draw;
+    UITooltipContext tooltip;
+    float dt = 0.f;
+    UIId hot = 0, active = 0, focus = 0, lastId = 0;
+    Rect2D last;
+    Vec2 canvasSize{1920.f,1080.f};
+    Rect2D nextItemRect;
+    bool nextItemRectSet = false;
+    bool interactionEnabled = true;
+    std::vector<UIId> ids{14695981039346656037ull};
+    struct Item { UIId id, scope; Rect2D rect; bool text; bool horizontal = false; bool vertical = false; UIId window = 0; };
+    std::vector<Item> previous, items;
+    std::vector<UINavigationKey> held, nav;
+    UINavigationRepeat repeat;
+    UIId scope = 0;
+    struct Layout {
+        Rect2D bounds, last;
+        float x = 0, y = 0, rowBottom = 0, indent = 0, nextWidth = 0;
+        float contentTop = 0, scroll = 0;
+        float naturalRight = 0;      // widest item's natural (unstretched) right edge
+        UIId id = 0, previousScope = 0;
+        bool child = false, popup = false;
+        bool clipped = false;        // pushed clipRect onto the draw list
+        Rect2D clipRect;
+        size_t drawStart = 0;        // popup: first command, for the hidden measuring frame
+        bool hidden = false;
+        UIId window = 0, previousWindow = 0;
+        bool windowBody = false;
+        UIId inspectionWindow = 0;
+        bool savedMenuBar = false;
+        std::vector<UIRect> savedInputClips;
+        std::vector<Rect2D> suspendedDrawClips;
+        std::vector<float> columns;
+        int column = 0;
+        float columnsTop = 0, columnsBottom = 0;
+    };
+    std::vector<Layout> layouts;
+    std::vector<UIId> listBoxes;
+    struct TabFrame
+    {
+        UIId id = 0, itemId = 0;
+        Rect2D strip, itemRect;
+        float nextX = 0, contentY = 0, contentBottom = 0;
+        bool itemOpen = false;
+    };
+    std::vector<TabFrame> tabBars;
+    struct MultiSelection
+    {
+        bool enabled = false, clipped = false;
+        int anchor = -1, count = 0, submittedCount = 0, pending = -1;
+        float stride = 0.f;
+        std::vector<std::pair<UIId, int>> rows;
+    };
+    struct Child { UIScrollbarState bar; float height = 0; MultiSelection multi; };
+    struct Window
+    {
+        Rect2D rect;
+        Vec2 minimum{ 0.f, 0.f };
+        float titleWidth = 0.f;
+        uint64_t submitted = 0;
+        uint32_t rank = 0;
+        unsigned flags = 0;
+        bool initialized = false, collapsed = false, inputReady = false;
+    };
+    std::vector<UIId> windows;
+    UIId currentWindow = 0, pointerWindow = 0, focusedWindow = 0;
+    UIId modalWindow = 0, modalRestoreFocus = 0, modalRestoreWindow = 0;
+    UIId draggingWindow = 0;
+    int resizeEdges = 0;
+    Vec2 dragMouse;
+    Rect2D dragRect;
+    // Ordinary stacking scopes use the low half (submission sequence).
+    // Window ranks use the high half, so legacy controls cannot interleave
+    // with a window that happens to have the same focus rank.
+    uint32_t windowRank = kUIDrawWindowRankBase;
+    bool nextWindowRectSet = false, nextWindowMinSet = false;
+    Rect2D nextWindowRect;
+    Vec2 nextWindowMin;
+    std::string layoutPath = "ui_layout.json";
+    std::string layoutError;
+    bool layoutLoaded = false, layoutDirty = false;
+    float layoutIdle = 0.f;
+    struct SavedWindow { Rect2D rect; bool collapsed = false; };
+    std::unordered_map<UIId, SavedWindow> savedWindows;
+    struct Popup {
+        UIId id = 0, parent = 0, restoreFocus = 0;
+        Rect2D rect, anchor;
+        uint64_t opened = 0, submitted = 0;
+        bool modal = false;
+        Vec2 content{ 0.f, 0.f };    // measured by the previous EndPopup
+        bool measured = false;
+    };
+    std::vector<Popup> popups;
+    std::vector<UIId> popupScopes;
+    bool consumed = false, menuBar = false;
+    float listOrigin = 0.f;
+    std::vector<float> labelWidths;  // PushLabelWidth stack, cleared each Begin
+    explicit UIContextImpl(UIContext& c) : owner(c) {}
+    Rect2D Allocate(float width, float height);
+    bool Allowed() const;
+    bool PointerAllowed() const;
+    Window* FindWindow(UIId id);
+    const Window* FindWindow(UIId id) const;
+    void PrepareWindows();
+    void LoadLayout();
+    void DirtyLayout();
+    bool BeginStatefulWindow(const char* id, const Rect2D& rect, unsigned flags);
+    void EndStatefulWindow();
+    bool Hover(const Rect2D& rect) const;
+    bool Interact(UIId id, const Rect2D& rect, bool text = false, bool horizontal = false, bool vertical = false);
+    Vec2 Measure(const std::string& text) const;
+    void Text(const Rect2D& rect, const std::string& text, bool selected = false);
+    void Chrome(const Rect2D& rect, bool selected = false);
+    UIInputState WidgetInput() const;
+    void Navigate();
+    void PrepareMultiSelect(Child& state, float viewHeight);
+    void RevealMultiSelect(Child& state, float viewHeight);
+    Popup* FindPopup(UIId id);
+    void Place(Popup& popup) const;
+    void ReportNaturalRight(float right);
+    void CloseFrom(size_t index);
+    bool BeginPopup(UIId id, bool modal, const char* title);
+    void InspectChrome(const char* label, UIId id, const Rect2D& rect, size_t first, UIId windowId, UIId navScope)
+    {
+        if (!inspector || !inspector->Enabled() || inspector->Frozen()) return;
+        if (!windowId)
+            for (const auto& layout : layouts)
+                if (layout.inspectionWindow)
+                    windowId = layout.inspectionWindow;
+        UIInspectionItem item;
+        item.id = id;
+        item.label = UIContext::VisibleLabel(label);
+        item.rect = rect;
+        item.window = windowId;
+        item.navScope = navScope;
+        item.first = first;
+        item.end = draw.Size();
+        const auto state = owner.states_.find(id);
+        item.stateType = state == owner.states_.end() ? "none" : state->second.value.type().name();
+        item.hot = hot == id;
+        item.active = active == id;
+        item.focused = focus == id;
+        inspector->Record(std::move(item), &draw);
+    }
+    struct InspectionScope
+    {
+        UIContextImpl& context;
+        const char* label;
+        UIId id = 0, window = 0, scope = 0;
+        size_t start = 0;
+        bool enabled = false;
+        InspectionScope(UIContextImpl& c, const char* name) : context(c), label(name)
+        {
+            enabled = c.inspector && c.inspector->Enabled() && !c.inspector->Frozen();
+            if (!enabled) return;
+            id = c.owner.GetId(name);
+            window = c.currentWindow;
+            if (!window)
+                for (const auto& layout : c.layouts)
+                    if (layout.inspectionWindow) window = layout.inspectionWindow;
+            scope = c.scope;
+            start = c.draw.Size();
+        }
+        ~InspectionScope()
+        {
+            if (!enabled) return;
+            UIInspectionItem item;
+            item.id = id;
+            item.label = UIContext::VisibleLabel(label);
+            item.rect = context.last;
+            item.window = window;
+            item.navScope = scope;
+            item.first = start;
+            item.end = context.draw.Size();
+            item.hot = context.hot == id;
+            item.active = context.active == id;
+            item.focused = context.focus == id;
+            const auto state = context.owner.states_.find(id);
+            item.stateType = state == context.owner.states_.end() ? "none" : state->second.value.type().name();
+            context.inspector->Record(std::move(item), &context.draw);
+        }
+    };
+};

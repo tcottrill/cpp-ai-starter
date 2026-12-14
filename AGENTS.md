@@ -1,6 +1,6 @@
 # C++ starter modules: instructions for AI agents
 
-This repository holds reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, a Vulkan 1.3 core, audio, input, logging, config files, image loaders, zip, a 6502 core, a 68000 core, a Game Boy CPU core. Each module is small, has no outside dependencies beyond what its section names, and comes with tests. Read the table below before you write any window layer, Vulkan device or frame code, 6502, 68000 or LR35902 core, ini reader, logger, image loader, zip code or input code. If a module here does the job, use it. Do not write a new one.
+This repository holds reusable C and C++ modules for games, emulators and desktop programs on Windows and Linux: a window layer, a Vulkan 1.3 core, audio, input, logging, config files, image loaders, zip, a 6502 core, a 68000 core, a Game Boy CPU core, a GUI toolkit. Each module is small, has no outside dependencies beyond what its section names, and comes with tests. Read the table below before you write any window layer, Vulkan device or frame code, 6502, 68000 or LR35902 core, ini reader, logger, image loader, zip code or input code. If a module here does the job, use it. Do not write a new one.
 
 ## Using a module in another project
 
@@ -16,6 +16,7 @@ Everything is MIT (`LICENSE`) unless a file or `THIRD_PARTY.md` says otherwise. 
 
 - `rawinput.h`, `rawinput.cpp` and `sys_input.h` in `rawinput` still carry GPL-3.0-or-later in their headers. Check the file headers before using them in a project that is not GPL.
 - `inifile` and `utf8conv` are public domain (The Unlicense).
+- `gui\third_party\json.hpp` (nlohmann, MIT) and `gui\third_party\stb_truetype.h` (Sean Barrett, MIT or public domain) keep their authors' notices; everything else in `gui` is MIT.
 - `math\MathUtils.h` keeps Erin Catto's 2006-2007 copyright and permission notice (use, copy, modify and distribute, provided the notice appears in all copies) and has no SPDX line; `rect2d.h` and `color_srgb.h` in the same module are MIT.
 - The bundled decoders, the SDL gamepad tables, the Khronos registry and the Wayland protocol files keep their authors' terms. `THIRD_PARTY.md` lists them.
 
@@ -39,6 +40,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | `audio` | Mixer (samples, streams, groups), software voice mixer, XAudio2 and WASAPI backends, ALSA/PipeWire backend, WAV capture, optional OGG and MP3 decode | Windows, Linux | the program plays sound, needs a mixer, or records its audio to WAV |
 | `gb_psg` | Game Boy sound channels (2 pulse, wave, noise), registers, frame sequencer; DMG, CGB and GBA models; channel layer only, the host mixes | any (plain C++17) | a GB, GBC or GBA program needs the PSG channels. Never write new GB sound channel code |
 | `glgen` | Python generator for a minimal OpenGL/WGL loader (`aae_gl.*`, `aae_wgl.*`) | Windows, Linux | a program calls OpenGL functions and needs a loader |
+| `gui` | C++17 GUI toolkit: immediate-mode `UIContext` (windows, menus, popups, text fields, lists, tabs, tooltips), retained widgets, themes, draw list, UTF-8 text editing, UI documents, the `winfont` text system, OpenGL 4.5 and Vulkan renderers, Win32 platform backend, `input` mapper adapter | Windows (core and font are written as plain C++17 but have not been built on Linux yet; no Linux clipboard or cursor backend) | a program needs buttons, windows, text fields, menus, lists or a settings screen drawn over its own frame. Never bring in Dear ImGui or write a new immediate-mode GUI; use `gui` |
 | `inifile` | Global-file ini reader/writer: `get_config_*`, `set_config_*`, batching, atomic save | Windows, Linux | a program reads or writes a `key=value` config file |
 | `input` | Gamepad/joystick layer (XInput, DirectInput, WinMM, evdev), Linux keyboard/mouse over evdev, action mapper and rebinding-menu model | Windows, Linux | the program reads pads or joysticks, or needs named actions and a rebind screen |
 | `jpeg_loader` | JPEG decoder (decode only) | Windows, Linux | a program loads `.jpg` files or memory images |
@@ -68,6 +70,7 @@ Hard rules from the developer:
 - Never pick a monitor by `EnumDisplayMonitors`, DXGI or SDL index. The order changes when the driver re-enumerates. Use `monsel`.
 - Never write a new WinMain, window procedure, or X11 or Wayland window code in a program. Use `window`, and change the master first.
 - Never write new Vulkan device, swapchain or frame code in a program. Use `vk_core`, and change the master first.
+- Never write a new immediate-mode GUI, widget set or UI text-measure and draw layer in a program. Use `gui`, and change the master first.
 
 Include paths, link libraries and the files to compile are in each module's section below. Most modules are two files (`x.h` and `x.cpp`) with nothing else needed.
 
@@ -121,6 +124,39 @@ Include paths, link libraries and the files to compile are in each module's sect
 - A vendored `glgen.py` must stay at the path `tools/glgen/glgen.py`; that path is baked into the generated banner so output stays byte-identical.
 - Linux: link `-ldl` on glibc older than 2.34, plus libGL for GL 1.0/1.1 calls.
 - The registry is Apache-2.0. Updating it is described in the README; review every program's diff afterwards.
+
+---
+
+## gui
+
+**What it is.** A GUI toolkit extracted from a game engine: the immediate-mode `UIContext` (windows, menus, popups, buttons, sliders, text fields with UTF-8 selection, undo and clipboard, combos, list boxes, tabs, trees, tooltips, images, a layout saver), the older retained widgets, themes (`default`, `windows-light`, `windows-dark`), a draw list with layers and stacking scopes, a JSON UI document system, an inspector and a style editor, and `winfont`, the stb_truetype text system it draws with. Backends: OpenGL 4.5 renderer, Vulkan renderer on `vk_core`, Win32 platform (clipboard, cursor, double-click time), and an adapter from the `input` module's `InputMapper`. File names kept the engine's `ui_*` names; no namespace. MIT; `json.hpp` and `stb_truetype.h` keep their authors' notices. Sources: `gui\README.md`, `gui\LESSONS.md`.
+
+**Use it for.** Any program with its own frame that needs windows, menus, text fields and settings screens: tools, emulators, games. `UIContext` (`core\ui_context.h`) is the API for new code; the retained widgets (`UIButton`, `UISlider`, `ConfirmDialog`, ...) are the older API kept for existing screens.
+
+**Entry points.**
+
+- `core\ui_context.h`: `UIContext::Bind`, `Begin` / `End`, `SetCanvasSize`, `BeginWindow` / `EndWindow`, the widget calls, `DrawList()`.
+- `core\ui_input.h`: `UIInputState::BeginFrame`, `UIInput_SetSampler` (`UIInputSample`); `core\ui_text_input_events.h` (`UITextInputEvents::PushChar`, `PushEditKey`) and `core\ui_navigation_events.h` for window events.
+- `core\screen_theme.h`: `RegisterAllScreenThemes`, `RegisterScreenTheme`, `SetActiveScreenTheme`, `g_screenTheme`, `g_uiTheme`. `core\ui_atlas_cache.h`: `UITextureBackend`, `UIAtlas_SetTextureBackend`, `UIAtlas_Register`. `core\ui_platform.h`: `UIPlatform`. `core\ui_retained_host.h`: `UIRetainedHost_Set`.
+- `font\winfont.h`, `font\winfont_textbox.h`: `UIFontSet`, `GameTextStyles`. Backends: `backends\ui_renderer_gl.h` (`UIRendererGL`), `backends\ui_renderer_vk.h` (`UIRendererVK`), `font\winfont_backend_gl.h`, `font\winfont_backend_vk.h`, `backends\ui_platform_win32.h` (`UIPlatformWin32_Install`, `UIPlatformWin32_Cursor`), `backends\ui_input_mapper_adapter.h` (`UIInputMapperAdapter_Install`, `UIInputMapperAdapter_Fill`).
+
+**How to integrate.**
+
+- Copy the whole folder (keep it byte-identical) with `math`, `sys_log`, and for what you use `utf8conv`, `vk_core`, `vk_pipeline_variants`, `input` beside it.
+- Include paths: `gui`, `gui\core`, `gui\font`, `gui\backends`, `gui\third_party`, `math`, `sys_log`, `utf8conv`; for Vulkan also `vk_core`, `vk_core\third_party`, `vk_pipeline_variants` and the define `VK_NO_PROTOTYPES`; for the adapter `input`. C++17 (a C++20 build needs `/Zc:char8_t-`), `NOMINMAX` on Windows.
+- Compile every `core\*.cpp`, `font\winfont_gl4_impl.cpp`, `sys_log\sys_log.cpp`, then per backend: GL = `font\winfont_backend_gl.cpp` + `backends\ui_renderer_gl.cpp`; Vulkan = `font\winfont_backend_vk.cpp` + `backends\ui_renderer_vk.cpp` (+ the `vk_core` sources); Windows platform = `backends\ui_platform_win32.cpp`; adapter = `backends\ui_input_mapper_adapter.cpp` + `input\input_mapper.cpp` + `input\input_names.cpp`. Link `user32`.
+- The host provides: for GL a header `gui_gl_loader.h` that includes its OpenGL loader (the module ships none); a font file; the canvas size every frame (`SetCanvasSize`, `BeginFrame`, the renderer's `SetScreenSize` / `SetFramebufferScale`); an input sampler; text and key events; a `UITextureBackend` (the module ships no texture loader yet); on Win32 `WM_SETCURSOR` forwarded to `UIPlatformWin32_Cursor`. `gui\README.md` has the exact calls and a frame-loop sketch that is compiled by the tests.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20] [noproof]` (MSVC, Python 3, Arial): the include-seam check, the shader-header check (SKIP without `glslangValidator` / `glslc`), 20 native suites built from this repository's sources (no GPU, no window), the README sketch compile, and the mutation proofs. No Linux command is documented yet.
+
+**Rules and traps.**
+
+- The UI canvas is Y-down, world space is often Y-up; colours are linear (author with `SRGB()` / `SRGBHex()`); the atlas V rule differs per backend. `gui\LESSONS.md` has each rule with its symptom.
+- Vulkan: call `SetFrameContext` on the renderer and the font backend every frame after `VK_BeginFrame`, and have a screen pass open when calling `Render`; a renderer that can run twice in a frame appends to its per-slot buffers.
+- One GUI per process (text-event and navigation queues, focus group, tooltip state, inspector, style editor and the active theme are process-wide).
+- UI documents default their theme to `kenney`, which this module does not ship: register a theme under that name or set the document's theme.
+- `shaders\gui_spirv.h` is generated and committed; its bytes depend on the compiler version, so it is the source of truth (`python shaders\gen_gui_spirv.py --check`). `winfont_common.glsl` exists in `font\` and `shaders\`; keep both equal.
+- A program that vendors it keeps it byte-identical to this master. Change the master first, run its tests, then copy.
 
 ---
 
@@ -614,6 +650,7 @@ Only combinations the modules' own docs support are listed.
 - `rawinput` for keyboards and mice via an `IWin32MessageHook` (`WM_INPUT`, `WM_DEVICECHANGE`); `input` for pads (`joystick_set_window(hwnd)` before `install_joystick()`); `stick_shape` compiled with `input`. For named actions add the `input` mapper with `input_backend_native.cpp`.
 - `audio` with `sys_log`; `inifile` for config, with `ini_set_log_callback` pointing at `sys_log`.
 - `utf8conv` for UTF-8 to wide conversion at Win32 call sites.
+- `gui` for windows, menus, text fields and settings screens over the program's own frame: with `math`, `sys_log`, `utf8conv`, and `vk_core` plus `vk_pipeline_variants` (Vulkan) or a `glgen` loader behind a `gui_gl_loader.h` (OpenGL); the `input` mapper adapter for gamepad and keyboard actions.
 - Renderer: Vulkan through `vk_core` (pass `Presentation()` as `VkInitInfo::surface`; it creates the surface itself), or OpenGL on `win_get_window()` with a loader generated by `glgen`.
 - Images: `png_loader` (+ `zip_reader`), `jpeg_loader`, `webp_loader`.
 
@@ -656,6 +693,7 @@ Where the tests run:
 | `arm946e` | `..\arm7tdmi\tests\fetch_sst.ps1` once, then `tests\build_and_run.bat` | build `tests/arm946e_tests.cpp` and `tests/sst_runner.cpp` with `arm946e.cpp` |
 | `gb_psg` | `tests\build_and_run.bat` (also runs the GB sound ROMs through `Sharp_LR35902` when present) | none documented |
 | `glgen` | `tests\check_aae.bat <AAE repo>` | none documented |
+| `gui` | `tests\build_and_run.bat` (optional `c++20`, `noproof`) | none documented |
 | `inifile` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -I. tests/inifile_tests.cpp iniFile.cpp -o /tmp/t && /tmp/t` |
 | `input` | `tests\build_and_run.bat`, `tests\build_mapper_tests.bat` | `wsl -e sh /mnt/c/path/to/this/repo/input/tests/build_and_run_linux.sh` (Git Bash: `MSYS_NO_PATHCONV=1`) |
 | `jpeg_loader` | `tests\build_and_run.bat` | `g++ ... tests/jpeg_loader_tests.cpp jpeg_loader.cpp ... && /tmp/t tests/data` |

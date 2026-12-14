@@ -1,0 +1,275 @@
+{
+  "version": 1,
+  "canvas": [
+    1920,
+    1080
+  ],
+  "theme": "windows-light",
+  "style": {},
+  "colorEncoding": "srgb",
+  "root": {
+    "id": "root",
+    "kind": "root",
+    "label": "",
+    "children": [
+      {
+        "id": "application",
+        "kind": "window",
+        "label": "Application window",
+        "x": 180,
+        "y": 140,
+        "width": 1060,
+        "height": 720,
+        "minWidth": 620,
+        "minHeight": 400,
+        "movable": true,
+        "resizable": true,
+        "collapsible": true,
+        "children": [
+          {
+            "id": "applicationMenu",
+            "kind": "menubar",
+            "label": "",
+            "x": 0,
+            "y": 0,
+            "width": 960,
+            "height": 40,
+            "padding": 0,
+            "layout": "row",
+            "gap": 8,
+            "children": [
+              {
+                "id": "fileMenu",
+                "kind": "menu",
+                "label": "File",
+                "width": 100,
+                "height": 36,
+                "children": [
+                  {
+                    "id": "fileNew",
+                    "kind": "command",
+                    "label": "New",
+                    "action": "new",
+                    "shortcut": "Ctrl+N"
+                  },
+                  {
+                    "id": "fileOpen",
+                    "kind": "command",
+                    "label": "Open...",
+                    "action": "open",
+                    "shortcut": "Ctrl+O"
+                  },
+                  {
+                    "id": "fileSave",
+                    "kind": "command",
+                    "label": "Save",
+                    "action": "save",
+                    "shortcut": "Ctrl+S"
+                  },
+                  {
+                    "id": "fileSeparator",
+                    "kind": "menu-separator",
+                    "label": ""
+                  },
+                  {
+                    "id": "fileClose",
+                    "kind": "command",
+                    "label": "Close",
+                    "action": "close"
+                  }
+                ]
+              },
+              {
+                "id": "viewMenu",
+                "kind": "menu",
+                "label": "View",
+                "width": 110,
+                "height": 36,
+                "children": [
+                  {
+                    "id": "statusToggle",
+                    "kind": "toggle",
+                    "label": "Status bar",
+                    "binding": "statusBar",
+                    "value": true
+                  },
+                  {
+                    "id": "themeMenu",
+                    "kind": "menu",
+                    "label": "Theme",
+                    "children": [
+                      {
+                        "id": "themeDark",
+                        "kind": "menu-radio",
+                        "label": "Dark",
+                        "binding": "appearance",
+                        "value": "dark",
+                        "options": [
+                          {
+                            "value": "dark",
+                            "label": "dark"
+                          }
+                        ],
+                        "action": "appearance"
+                      },
+                      {
+                        "id": "themeLight",
+                        "kind": "menu-radio",
+                        "label": "Light",
+                        "binding": "appearance",
+                        "value": "dark",
+                        "options": [
+                          {
+                            "value": "light",
+                            "label": "light"
+                          }
+                        ],
+                        "action": "appearance"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "openTools",
+                    "kind": "command",
+                    "label": "Tools window",
+                    "target": "tools"
+                  }
+                ]
+              },
+              {
+                "id": "helpMenu",
+                "kind": "menu",
+                "label": "Help",
+                "width": 110,
+                "height": 36,
+                "children": [
+                  {
+                    "id": "openAbout",
+                    "kind": "command",
+                    "label": "About...",
+                    "target": "about"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "welcome",
+            "kind": "label",
+            "label": "Build your game screen here.",
+            "x": 24,
+            "y": 100,
+            "width": 800,
+            "height": 60
+          },
+          {
+            "id": "applicationStatus",
+            "kind": "label",
+            "label": "Ready",
+            "x": 16,
+            "y": 16,
+            "anchorY": "end",
+            "width": 800,
+            "height": 32,
+            "visibilityBinding": "statusBar"
+          }
+        ]
+      },
+      {
+        "id": "tools",
+        "kind": "window",
+        "label": "Tools",
+        "x": 1270,
+        "y": 170,
+        "width": 450,
+        "height": 400,
+        "minWidth": 320,
+        "minHeight": 200,
+        "visible": false,
+        "movable": true,
+        "resizable": true,
+        "layout": "column",
+        "children": [
+          {
+            "id": "toolsSnap",
+            "kind": "checkbox",
+            "label": "Enable snapping",
+            "width": 380,
+            "height": 48,
+            "binding": "snap",
+            "value": true
+          },
+          {
+            "id": "toolsRadioA",
+            "kind": "radio",
+            "label": "Mode A",
+            "width": 380,
+            "height": 48,
+            "binding": "toolMode",
+            "value": "A",
+            "options": [
+              {
+                "value": "A",
+                "label": "A"
+              }
+            ]
+          },
+          {
+            "id": "toolsRadioB",
+            "kind": "radio",
+            "label": "Mode B",
+            "width": 380,
+            "height": 48,
+            "binding": "toolMode",
+            "value": "A",
+            "options": [
+              {
+                "value": "B",
+                "label": "B"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "about",
+        "kind": "window",
+        "label": "About",
+        "x": 0,
+        "y": 0,
+        "anchorX": "center",
+        "anchorY": "center",
+        "width": 550,
+        "height": 300,
+        "minWidth": 360,
+        "minHeight": 200,
+        "visible": false,
+        "movable": false,
+        "resizable": false,
+        "modal": true,
+        "children": [
+          {
+            "id": "aboutText",
+            "kind": "label",
+            "label": "Engine Alpha\nReusable application window template",
+            "x": 16,
+            "y": 32,
+            "width": 480,
+            "height": 100
+          },
+          {
+            "id": "aboutOK",
+            "kind": "button",
+            "label": "OK",
+            "x": 165,
+            "y": 20,
+            "anchorY": "end",
+            "width": 180,
+            "height": 44,
+            "action": "closeAbout"
+          }
+        ]
+      }
+    ]
+  }
+}

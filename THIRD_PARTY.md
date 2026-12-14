@@ -9,6 +9,8 @@ Everything in this repository is MIT (see `LICENSE`) except the files below. Eac
 | `audio/stb_vorbis.c`, `audio/stb_vorbis.h` | OGG Vorbis decoder, v1.11 | Sean Barrett | MIT or public domain (your choice; text at the end of the file) |
 | `audio/minimp3.h`, `audio/minimp3_ex.h` | MP3 decoder | lieff | CC0 1.0 |
 | `native_window/src/stb_truetype.h` | TrueType rasterizer, v1.26 | Sean Barrett | MIT or public domain (text at the end of the file) |
+| `gui/third_party/stb_truetype.h` | TrueType rasterizer, v1.26, unmodified (the `winfont` text system bakes its glyph atlas with it) | Sean Barrett, RAD Game Tools (2009-2021, as the file's header says) | MIT or public domain (your choice; text at the end of the file) |
+| `gui/third_party/json.hpp` | JSON for Modern C++ (nlohmann/json), version 3.12.0, single header | Niels Lohmann | MIT (the SPDX lines at the top of the file) |
 | `input/sdl_gamepad_db_windows.h`, `input/sdl_gamepad_db_linux.h` | Gamepad mapping tables taken from SDL's `SDL_gamepad_db.h`. Altered source: only one platform's section is kept and the array is renamed | Sam Lantinga and the SDL contributors | zlib |
 | `glgen/registry/gl.xml`, `glgen/registry/wgl.xml` | Khronos OpenGL registry (commit in `glgen/registry/REGISTRY_VERSION.txt`) | The Khronos Group | Apache-2.0 |
 | `native_window/protocols/*.xml` | Wayland protocol descriptions, wayland-protocols 1.47 | The authors named in each file | MIT-style; the full text is in each file |

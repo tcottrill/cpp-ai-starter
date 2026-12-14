@@ -1,0 +1,652 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Builds and runs the gui module's native test suites with MSVC.
+
+    python run_suites.py [c++17|c++20] [--no-proof] [--only a,b] [--list]
+
+Normally started by build_and_run.bat, which puts cl.exe on PATH (vcvars64).
+Every suite is built from the module sources and the sibling modules in this
+repository only; output goes to build\\<suite>\\ beside this script. A suite
+passes when its program exits 0. After the plain runs, the mutation / removal
+proofs run unless --no-proof: each one disables one behaviour in a copy of one
+source and requires the named assertion to fail. Exit code 0 only when every
+suite and every proof passed.
+
+Suites needing a TrueType font use arial.ttf from the Windows font folder, or
+the file named by the environment variable GUI_TEST_FONT.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MODULE = HERE.parent
+SHARED = MODULE.parent
+BUILD = HERE / 'build'
+
+STD = 'c++17'
+for _a in sys.argv[1:]:
+    if _a in ('c++14', 'c++17', 'c++20', 'c++latest'):
+        STD = _a
+NO_PROOF = '--no-proof' in sys.argv
+ONLY = next((a.split('=', 1)[1].split(',') for a in sys.argv if a.startswith('--only=')), None)
+
+
+def font_path():
+    env = os.environ.get('GUI_TEST_FONT')
+    if env:
+        return env
+    windir = os.environ.get('WINDIR') or os.environ.get('SystemRoot') or ''
+    return str(Path(windir) / 'Fonts' / 'arial.ttf')
+
+
+FONT = font_path()
+
+# The include-path contract (README.md) plus what the tests themselves use:
+# joystick.h and input_mapper.h (input), window_keys.h (window), vk_present_policy.h
+# (vk_core), and the test fixtures.
+CONTRACT = ['MODULE', 'MODULE/core', 'MODULE/font', 'MODULE/backends', 'MODULE/third_party',
+            'math', 'sys_log', 'utf8conv', 'vk_core', 'vk_core/third_party', 'vk_pipeline_variants']
+TEST_ONLY = ['input', 'inifile', 'window', 'MODULE/tests/fixtures']
+
+
+def inc_dirs(names):
+    out = []
+    for n in names:
+        out.append(MODULE / n[len('MODULE/'):] if n.startswith('MODULE/') else
+                   (MODULE if n == 'MODULE' else SHARED / n))
+    return out
+
+
+DEFAULT_INCLUDES = inc_dirs(CONTRACT + TEST_ONLY)
+CORE_ONLY_INCLUDES = inc_dirs(['MODULE/core'])
+
+LOG = 'sys_log/sys_log.cpp'
+INI = 'inifile/iniFile.cpp'
+MAPPER = ['input/input_mapper.cpp', 'input/input_names.cpp']
+ADAPTER = 'gui/backends/ui_input_mapper_adapter.cpp'
+
+
+def core(*names):
+    return ['gui/core/' + n for n in names]
+
+
+def T(name):
+    return 'gui/tests/' + name
+
+
+CONTEXT_SOURCES = core('ui_context.cpp', 'ui_inspector.cpp', 'ui_context_widgets.cpp', 'ui_context_windows.cpp',
+                       'atomic_file.cpp', 'ui_draw_order.cpp', 'ui_text_input_events.cpp', 'ui_element.cpp',
+                       'ui_platform.cpp', 'ui_tooltip.cpp', 'ui_context_core_widgets.cpp') + MAPPER + [INI, LOG]
+
+DOC_MODEL = core('ui_document.cpp', 'ui_document_style.cpp', 'atomic_file.cpp')
+DOC_HISTORY = DOC_MODEL + core('ui_document_history.cpp')
+
+# name -> description of one suite. keys:
+#   sources  files relative to the shared repository root (the first is the test)
+#   args     program arguments ('FONT' is replaced by the font path, 'FIXTURES' by the fixture folder)
+#   libs     libraries to link (default user32.lib)
+#   warn     extra cl flags
+#   includes include folders (default DEFAULT_INCLUDES)
+#   proof    name of the proof function to run after the plain run
+SUITES = {
+    'action_nav': dict(
+        sources=[T('ui_action_nav_test.cpp')] + core('ui_context.cpp', 'ui_inspector.cpp', 'ui_context_widgets.cpp',
+            'ui_context_windows.cpp', 'atomic_file.cpp', 'ui_draw_order.cpp', 'ui_text_input_events.cpp',
+            'ui_element.cpp', 'ui_focus_group.cpp') + MAPPER + [INI, LOG] +
+            core('ui_platform.cpp', 'ui_tooltip.cpp', 'ui_context_core_widgets.cpp') + [ADAPTER],
+        args=['FONT']),
+    'atlas': dict(
+        sources=[T('ui_atlas_cache_test.cpp')] + core('ui_atlas_cache.cpp') + [LOG], libs=[]),
+    'behavior': dict(
+        sources=[T('ui_behavior_test.cpp')] + core('ui_element.cpp', 'ui_text_input_events.cpp', 'ui_button.cpp',
+            'ui_checkbox.cpp', 'ui_slider.cpp', 'ui_focus_group.cpp', 'ui_scroll_box.cpp', 'ui_box.cpp',
+            'confirm_dialog.cpp', 'ui_retained_host.cpp', 'screen_theme.cpp') + MAPPER + [LOG, INI] +
+            core('ui_platform.cpp') + [ADAPTER]),
+    'context': dict(
+        sources=[T('ui_context_test.cpp'), T('ui_context_widgets_test.cpp')] + CONTEXT_SOURCES + [ADAPTER],
+        args=['FONT'], proof='proof_context'),
+    'core_widgets': dict(
+        sources=[T('ui_context_core_widgets_test.cpp')] + core('ui_context.cpp', 'ui_inspector.cpp',
+            'ui_context_widgets.cpp', 'ui_context_windows.cpp', 'atomic_file.cpp', 'ui_draw_order.cpp',
+            'ui_tooltip.cpp', 'ui_text_input_events.cpp', 'ui_element.cpp') + MAPPER + [INI, LOG] +
+            core('ui_context_core_widgets.cpp', 'ui_platform.cpp'),
+        args=['FONT'], proof='proof_core_widgets'),
+    'document_model': dict(sources=[T('ui_document_test.cpp')] + DOC_MODEL, args=['FONT']),
+    'document_layout': dict(
+        sources=[T('ui_document_layout_test.cpp')] + DOC_MODEL + core('ui_document_layout.cpp',
+            'ui_document_theme.cpp', 'screen_theme.cpp') + [LOG], args=['FONT']),
+    'document_history': dict(sources=[T('ui_document_history_test.cpp')] + DOC_HISTORY, args=['FONT']),
+    'document_workflow': dict(
+        sources=[T('ui_document_workflow_test.cpp')] + DOC_HISTORY + core('ui_document_workflow.cpp'),
+        args=['FONT']),
+    'document_templates': dict(sources=[T('ui_document_templates_test.cpp')] + DOC_MODEL, args=['FIXTURES']),
+    'document_runtime': dict(
+        sources=[T('ui_document_runtime_test.cpp')] + DOC_MODEL + CONTEXT_SOURCES + core('ui_document_layout.cpp',
+            'ui_document_theme.cpp', 'ui_document_runtime.cpp', 'ui_document_view.cpp', 'ui_style_editor.cpp'),
+        args=['FONT']),
+    'draw_batch': dict(
+        sources=[T('ui_draw_batch_test.cpp')] + core('ui_draw_order.cpp') + [LOG], libs=[]),
+    'draw_order': dict(
+        sources=[T('ui_draw_order_test.cpp')] + core('ui_draw_order.cpp') + [LOG], libs=[]),
+    'file_picker': dict(
+        sources=[T('ui_file_picker_test.cpp')] + core('ui_file_picker.cpp', 'sys_dir.cpp') + [LOG] +
+            core('ui_platform.cpp'), libs=[], warn=['/W4']),
+    'inspector_style': dict(
+        sources=[T('ui_inspector_style_test.cpp')] + core('ui_context.cpp', 'ui_context_widgets.cpp',
+            'ui_context_core_widgets.cpp', 'ui_context_windows.cpp', 'ui_inspector.cpp', 'ui_style_editor.cpp',
+            'ui_draw_order.cpp', 'ui_tooltip.cpp', 'ui_text_input_events.cpp', 'ui_element.cpp',
+            'ui_platform.cpp') + MAPPER + ['input/input_settings_menu.cpp', INI, LOG] + core('atomic_file.cpp'),
+        args=['FONT'], proof='proof_inspector_style'),
+    'platform': dict(
+        sources=[T('ui_platform_test.cpp')] + core('ui_platform.cpp', 'ui_input.cpp', 'ui_text_input_events.cpp'),
+        libs=[], includes=CORE_ONLY_INCLUDES, warn=[], proof='proof_platform'),
+    'text_editing': dict(
+        sources=[T('ui_text_editing_test.cpp')] + core('ui_text_input_events.cpp', 'ui_element.cpp') + [LOG] +
+            core('ui_platform.cpp'), args=['FONT'], proof='proof_text_editing'),
+    'text_events': dict(
+        sources=[T('ui_text_events_test.cpp')] + core('ui_text_input_events.cpp', 'ui_element.cpp') + [LOG] +
+            core('ui_platform.cpp'), args=['FONT']),
+    'text_wrap': dict(
+        sources=[T('ui_text_wrap_test.cpp')] + core('ui_element.cpp') + [LOG] + core('ui_platform.cpp'),
+        args=['FONT']),
+    'windows': dict(
+        sources=[T('ui_context_windows_test.cpp')] + core('ui_context.cpp', 'ui_inspector.cpp',
+            'ui_context_widgets.cpp', 'ui_draw_order.cpp', 'ui_tooltip.cpp', 'ui_text_input_events.cpp',
+            'ui_element.cpp') + MAPPER + [INI, LOG] + core('ui_platform.cpp', 'ui_context_core_widgets.cpp',
+            'atomic_file.cpp', 'ui_style_editor.cpp', 'ui_context_windows.cpp'),
+        args=['FONT'], proof='proof_windows'),
+}
+
+BASE_FLAGS = ['/nologo', '/EHsc', '/std:' + STD, '/MD', '/O2', '/Gy', '/MP', '/DNOMINMAX', '/DVK_NO_PROTOTYPES',
+              '/D_CRT_SECURE_NO_WARNINGS', '/utf-8']
+if STD != 'c++17':
+    # The sources store u8"" literals and path::u8string() results in std::string: that is C++17.
+    # From C++20 on, char8_t must stay a plain alias for them to compile.
+    BASE_FLAGS.append('/Zc:char8_t-')
+
+
+class Failure(Exception):
+    pass
+
+
+def need_compiler():
+    if shutil.which('cl.exe') is None:
+        raise SystemExit('cl.exe is not on PATH. Run build_and_run.bat, which sets up the MSVC environment.')
+    if not Path(FONT).is_file():
+        raise SystemExit('Test font not found: ' + FONT + ' (set GUI_TEST_FONT to a .ttf file)')
+
+
+def flags_for(suite):
+    includes = suite.get('includes', DEFAULT_INCLUDES)
+    return BASE_FLAGS + suite.get('warn', []) + ['/I"%s"' % p for p in includes]
+
+
+def sh(path):
+    return '"%s"' % (SHARED / path)
+
+
+def build_suite(name, suite, workdir):
+    workdir.mkdir(parents=True, exist_ok=True)
+    rsp = workdir / 'tests.rsp'
+    link = ['/link', '/OPT:REF'] + suite.get('libs', ['user32.lib'])
+    rsp.write_text('\n'.join(flags_for(suite) + [sh(s) for s in dict.fromkeys(suite['sources'])] +
+                             ['/Fe:%s.exe' % name]), encoding='utf-8')
+    r = subprocess.run('cl.exe @"%s" %s' % (rsp, ' '.join(link)), shell=True, cwd=workdir,
+                       capture_output=True, text=True, errors='replace')
+    (workdir / 'build.log').write_text(r.stdout + r.stderr, encoding='utf-8')
+    if r.returncode != 0:
+        print('\n'.join((r.stdout + r.stderr).splitlines()[-30:]))
+        raise Failure('%s: compile or link failed (see %s)' % (name, workdir / 'build.log'))
+
+
+def program_args(suite):
+    out = []
+    for a in suite.get('args', []):
+        out.append(FONT if a == 'FONT' else str(MODULE / 'tests' / 'fixtures') if a == 'FIXTURES' else a)
+    return out
+
+
+def run_exe(exe, args, cwd, timeout=300):
+    r = subprocess.run([str(exe)] + args, cwd=cwd, capture_output=True, text=True, errors='replace',
+                       timeout=timeout)
+    return r
+
+
+def last_line(text):
+    lines = [l for l in text.splitlines() if l.strip()]
+    return lines[-1] if lines else '(no output)'
+
+
+def run_suite(name, suite):
+    workdir = BUILD / name
+    if workdir.exists():
+        shutil.rmtree(workdir, ignore_errors=True)
+    build_suite(name, suite, workdir)
+    r = run_exe(workdir / (name + '.exe'), program_args(suite), workdir)
+    (workdir / 'run.log').write_text(r.stdout + r.stderr, encoding='utf-8')
+    if r.returncode != 0:
+        print('\n'.join((r.stdout + r.stderr).splitlines()[-30:]))
+        raise Failure('%s: exit code %d' % (name, r.returncode))
+    return last_line(r.stdout)
+
+
+def compile_readme_example():
+    """readme_example.cpp holds the README's frame-loop sketches: compile only, warnings are errors.
+    Only the include-path contract is on the path, plus a stand-in for the host's GL loader header."""
+    workdir = BUILD / 'readme_example'
+    if workdir.exists():
+        shutil.rmtree(workdir, ignore_errors=True)
+    workdir.mkdir(parents=True, exist_ok=True)
+    rsp = workdir / 'compile.rsp'
+    rsp.write_text('\n'.join(['/nologo', '/EHsc', '/std:' + STD, '/W3', '/WX', '/utf-8', '/DNOMINMAX'] + (['/Zc:char8_t-'] if STD != 'c++17' else []) + [
+                              '/DVK_NO_PROTOTYPES', '/c', '/I"%s"' % (HERE / 'readme_stub')] +
+                             ['/I"%s"' % p for p in inc_dirs(CONTRACT)] + ['"%s"' % (HERE / 'readme_example.cpp')]),
+                   encoding='utf-8')
+    r = subprocess.run('cl.exe @"%s"' % rsp, shell=True, cwd=workdir, capture_output=True, text=True,
+                       errors='replace')
+    (workdir / 'build.log').write_text(r.stdout + r.stderr, encoding='utf-8')
+    if r.returncode != 0:
+        print(r.stdout + r.stderr)
+        raise Failure('readme_example: the README sketch does not compile')
+    return 'compiles (compile only)'
+
+
+# ----------------------------------------------------------------------------
+# Mutation / removal proofs. Each one rebuilds a copy of one source with one
+# behaviour disabled and requires the named assertion to fail.
+# ----------------------------------------------------------------------------
+
+def read(rel):
+    return (SHARED / rel).read_text(encoding='utf-8')
+
+
+def compile_mutant(suite, workdir, mutdir, copied, stems, extra_includes=()):
+    """Compile copied sources, link them with the suite's other objects."""
+    flags = [f for f in flags_for(suite) if f != '/MP']
+    rsp = mutdir / 'compile.rsp'
+    rsp.write_text('\n'.join(list(extra_includes) + flags + ['/c'] + ['"%s"' % c for c in copied]), encoding='utf-8')
+    objects = [p for p in workdir.glob('*.obj') if p.stem not in stems]
+    exe = mutdir / 'mutant.exe'
+    link_rsp = mutdir / 'link.rsp'
+    mutated_objs = [mutdir / (Path(c).stem + '.obj') for c in copied]
+    libs = suite.get('libs', ['user32.lib'])
+    link_rsp.write_text('\n'.join(['/nologo', '/OPT:REF', '/OUT:"%s"' % exe] + ['"%s"' % p for p in objects] +
+                                  ['"%s"' % p for p in mutated_objs] + libs), encoding='utf-8')
+    with (mutdir / 'build.log').open('w', encoding='utf-8') as log:
+        r = subprocess.run('cl.exe @"%s" /Fo"%s/" && link.exe @"%s"' % (rsp, mutdir.as_posix(), link_rsp), shell=True,
+                           cwd=mutdir, stdout=log, stderr=subprocess.STDOUT)
+    if r.returncode != 0:
+        raise Failure('mutant did not build: see %s' % (mutdir / 'build.log'))
+    return exe
+
+
+def prove(name, suite, workdir, rel, before, after, expected, stems=None, require_unique=False):
+    """One source mutation; the mutated object replaces the suite's own."""
+    original = read(rel)
+    if require_unique:
+        if original.count(before) != 1:
+            raise Failure('%s: mutation must identify exactly one source expression' % name)
+    elif before not in original:
+        raise Failure('%s: source target missing' % name)
+    mutdir = workdir / 'mutations' / name
+    mutdir.mkdir(parents=True, exist_ok=True)
+    stem = Path(rel).stem
+    source = mutdir / (stem + Path(rel).suffix)
+    source.write_text(original.replace(before, after), encoding='utf-8')
+    exe = compile_mutant(suite, workdir, mutdir, [source], stems or [stem])
+    result = run_exe(exe, program_args(suite), mutdir, timeout=60)
+    (mutdir / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
+    if result.returncode == 0 or ('FAIL: ' + expected) not in result.stdout:
+        raise Failure('%s: expected assertion did not fail: %s' % (name, expected))
+    print('RED PROVED: ' + name, flush=True)
+
+
+def proof_context(name, suite, workdir):
+    """Tooltip state scope removed: independent contexts must lose their own dwell."""
+    rel = 'gui/core/ui_tooltip.cpp'
+    original = read(rel)
+    before = 'TooltipStateScope scope(impl_->state);'
+    if before not in original:
+        raise Failure('context: tooltip mutation target missing')
+    mutdir = workdir / 'mutations' / 'tooltip'
+    mutdir.mkdir(parents=True, exist_ok=True)
+    source = mutdir / 'ui_tooltip.cpp'
+    source.write_text(original.replace(before, '// Feature disabled for regression proof.'), encoding='utf-8')
+    exe = compile_mutant(suite, workdir, mutdir, [source], ['ui_tooltip'])
+    result = run_exe(exe, program_args(suite), mutdir, timeout=60)
+    (mutdir / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
+    if result.returncode == 0 or 'FAIL: independent contexts preserve their own tooltip dwell' not in result.stdout:
+        raise Failure('context: tooltip proof did not fail the expected assertion')
+    print('PROVEN RED: independent tooltip contexts', flush=True)
+    return 1
+
+
+def proof_core_widgets(name, suite, workdir):
+    mutations = {
+        'header': ('state.open = !state.open;', 'state.open = state.open;'),
+        'combo': ('index = i;', 'index = index;'),
+        'multiselect': ('if (clicked || shiftedArrow)', 'if (false)'),
+        'radio': ('value = buttonValue;', 'value = value;'),
+        'tabs': ('state.selected = state.previous[index].id;', 'state.selected = state.selected;'),
+        'tab-column': ('layout.x = frame.strip.x;\n        layout.y = layout.rowBottom = frame.contentY;',
+                       'layout.x = layout.bounds.x + layout.indent;\n        layout.y = layout.rowBottom = frame.contentY;'),
+        'combo-anchor': ('c.last = anchor;', 'c.last = c.last;'),
+        'tooltip': ('c.tooltip.ForRect(c.last, text);', '(void)text;'),
+        'multiselect-scroll': ('multi.pending = candidate;', 'multi.pending = -1;'),
+        'progress': ('rect.width * fraction, rect.height)', 'rect.width * 0.f, rect.height)'),
+        'image': ('c.draw.AddSpriteRect(rect, texture, uv, tint);', '(void)texture;'),
+        'image-button': ('return clicked;', 'return false;'),
+    }
+    rel = 'gui/core/ui_context_core_widgets.cpp'
+    original = read(rel)
+    for mname, (before, after) in mutations.items():
+        if original.count(before) != 1:
+            raise Failure('%s: mutation must identify exactly one source expression' % mname)
+        mutdir = workdir / 'mutations' / mname
+        mutdir.mkdir(parents=True, exist_ok=True)
+        source = mutdir / 'core_widgets_mutant.cpp'
+        source.write_text(original.replace(before, after), encoding='utf-8')
+        exe = compile_mutant(suite, workdir, mutdir, [source], ['ui_context_core_widgets'])
+        result = run_exe(exe, program_args(suite), mutdir, timeout=60)
+        (mutdir / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
+        if result.returncode == 0 or 'FAIL:' not in result.stdout:
+            raise Failure('%s: disabled feature did not produce an assertion failure' % mname)
+        print('RED PROVED: ' + mname, flush=True)
+    return len(mutations)
+
+
+INSPECTOR_MUTATIONS = {
+    'order': ('gui/core/ui_inspector.cpp', 'const size_t position = order.PositionOf(index);', 'const size_t position = index;', 'retained pick follows final scope order rather than emission'),
+    'clip': ('gui/core/ui_inspector.cpp', 'if (!Contains(clip, x, y))\n                    continue;', 'if (false) continue;', 'clipped command cannot win outside effective clip'),
+    'freeze': ('gui/core/ui_inspector.cpp', 'if (!frozen_)\n', 'if (true)\n', 'freeze owns selected snapshot'),
+    'metadata': ('gui/core/ui_context_internal.h', 'if (!enabled) return;\n            UIInspectionItem item;', 'return;\n            UIInspectionItem item;', 'inspector picks context identity'),
+    'chrome-metadata': ('gui/core/ui_context_internal.h', 'inspector->Record(std::move(item), &draw);', '(void)item;', 'window chrome reports window identity and geometry'),
+    'menu-shortcut': ('gui/core/ui_context.cpp', 'bool UIContext::MenuItem(const char* label,const char* shortcut,bool checked)\n{\n    UIContextImpl::InspectionScope inspection(*impl_, label);', 'bool UIContext::MenuItem(const char* label,const char* shortcut,bool checked)\n{', 'menu shortcut retains composite item identity window nav and state metadata'),
+    'child-scrollbar': ('gui/core/ui_context.cpp', 'p.InspectChrome(label, childId, sb.trackRect, inspectStart, p.currentWindow, childId);', '(void)label;', 'window child scrollbar retains child identity state window and nav metadata'),
+    'highlight-clip': ('gui/core/ui_inspector.cpp', 'if (selected_.clipped)\n', 'if (false)\n', 'hover highlight preserves original rect and obeys selected effective clip'),
+    'readable-overlay': ('gui/core/ui_inspector.cpp', 'style.role = UITextRole::Body;', 'style.role = UITextRole::Debug;', 'inspector panel uses readable body text with wrapping clipping and adequate height'),
+    'passive': ('gui/core/ui_inspector.cpp', 'const size_t commands = draw.Size();', 'const size_t commands = draw.Size();\n    const_cast<UIInputState&>(input).inputConsumed = true;', 'inspector is passive'),
+    'popup-discard': ('gui/core/ui_inspector.cpp', 'const uintptr_t identity = reinterpret_cast<uintptr_t>(source);', 'return;\n    const uintptr_t identity = reinterpret_cast<uintptr_t>(source);', 'hidden measuring popup discards metadata before source index reuse'),
+    'command-tags': ('gui/core/ui_inspector.cpp', 'source->MarkInspection(item.first, item.end, item.tag);', '(void)source;', 'command ownership survives copied lists shifted source indices and multiple contexts'),
+    'text-measure': ('gui/core/ui_context_widgets.cpp', 'text.c_str(), theme->textScale)', 'text.c_str(), 1.f)', 'text scale measurement and drawing agree'),
+    'text-draw': ('gui/core/ui_context_widgets.cpp', 'UITextAlign::Center, UITextVAlign::Middle, c.theme->textScale, UI_TEXT_CLIP)', 'UITextAlign::Center, UITextVAlign::Middle, 1.f, UI_TEXT_CLIP)', 'text scale measurement and drawing agree'),
+    'radius': ('gui/core/ui_context_widgets.cpp', 'theme->button.cornerRadii.topLeft)', '0.f)', 'radius affects context fallback chrome'),
+    'style-load': ('gui/core/ui_style_editor.cpp', 'field.Write(edited_, (float)std::clamp(value, (double)field.minimum, (double)field.maximum));', '(void)value;', 'style override round trip'),
+    'style-save': ('gui/core/ui_style_editor.cpp', 'return AtomicFile::Write(path_, document.dump(2) + "\\n", error);', 'return true;', 'style override round trip'),
+    'style-changed-only': ('gui/core/ui_style_editor.cpp', 'if (value == field.Read(defaults_))\n            continue;', 'if (false) continue;', 'save writes only changed fields'),
+    'style-keep-themes': ('gui/core/ui_style_editor.cpp', '    auto document = ReadDocument(path_);', '    auto document = nlohmann::json::object();', 'saving current theme preserves other themes'),
+    'style-revert': ('gui/core/ui_style_editor.cpp', 'if (field.number)\n            *field.number(edited_) = *field.number(defaults_);', 'if (field.number) {}', 'revert restores code defaults'),
+    'style-exact-defaults': ('gui/core/ui_style_editor.cpp', '*field.number(edited_) = *field.number(defaults_);', 'field.Write(edited_, field.Read(defaults_));', 'revert restores code defaults outside curated ranges exactly'),
+    'style-emit': ('gui/core/ui_style_editor.cpp', 'if (!open)\n        return;', 'return;', 'style editor emits its reusable window on caller context'),
+    'editor-passive-defaults': ('gui/core/ui_style_editor.cpp', 'float value = std::clamp(field.Read(edited_), field.minimum, field.maximum);', 'float value = field.Read(edited_);', 'opening style editor does not normalize code defaults'),
+    'disabled': ('gui/core/ui_inspector.cpp', 'enabled_ = enabled;', 'enabled_ = true;', 'disabled inspector collects nothing'),
+    'freeze-reopen': ('gui/core/ui_inspector.cpp', 'frozen_ = false;', '// Reopen remains frozen.', 'reopening a disabled frozen inspector starts live'),
+    'stats': ('gui/core/ui_inspector.cpp', 'stats_ = { UIDrawGPUStats::LastRender(), commands, popups, states };', 'stats_ = {};', 'stats snapshot precedes inspector commands and uses actual previous draw count'),
+    'deferred-stats': ('gui/core/ui_context.cpp', 'p.inspector->SetContextStats(p.popups.size(), states_.size());', 'p.inspector->SetContextStats(0, 0);', 'deferred context stats accumulate before final capture'),
+    'style-defaults': ('gui/core/ui_style_editor.cpp', 'defaults_ = defaults;', 'defaults_ = edited_;', 'theme switch revert uses original code defaults'),
+    'style-clamp': ('gui/core/ui_style_editor.cpp', 'value = std::clamp(value, minimum, maximum);', '(void)minimum;', 'style values clamp to curated range'),
+    'settings-hidden': ('input/input_settings_menu.cpp', 'return std::find(hidden_.begin(), hidden_.end(), work_.GetActionName(h)) == hidden_.end();', 'return true;', 'hidden tool actions preserve existing settings rows'),
+}
+
+
+def proof_inspector_style(name, suite, workdir):
+    proved = 0
+    for mname, (relative, before, after, expected) in INSPECTOR_MUTATIONS.items():
+        directory = workdir / 'mutations' / mname
+        directory.mkdir(parents=True, exist_ok=True)
+        original = read(relative)
+        if before not in original:
+            raise Failure('%s: source target missing' % mname)
+        if relative.endswith('.h'):
+            # A header mutation: the four context sources are copied beside the
+            # mutated header so the quoted include finds it first.
+            (directory / 'ui_context_internal.h').write_text(original.replace(before, after), encoding='utf-8')
+            stems = ['ui_context', 'ui_context_widgets', 'ui_context_core_widgets', 'ui_context_windows']
+            copied = []
+            for stem in stems:
+                path = directory / (stem + '.cpp')
+                path.write_text(read('gui/core/' + stem + '.cpp'), encoding='utf-8')
+                copied.append(path)
+        else:
+            stems = [Path(relative).stem]
+            path = directory / Path(relative).name
+            path.write_text(original.replace(before, after), encoding='utf-8')
+            copied = [path]
+        exe = compile_mutant(suite, workdir, directory, copied, stems)
+        result = run_exe(exe, program_args(suite), directory, timeout=60)
+        (directory / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
+        if result.returncode != 1 or ('FAIL: ' + expected) not in result.stdout:
+            raise Failure('%s: expected named assertion did not fail: %s' % (mname, expected))
+        print('RED PROVED: ' + mname, flush=True)
+        proved += 1
+    return proved
+
+
+def proof_platform(name, suite, workdir):
+    """Each mutation is built from a private copy of the sources and headers it needs."""
+    mutations = [
+        ('AltGr shortcut classification', 'core/ui_key_mods.h', ' && (modifiers & UI_KEYMOD_ALT) == 0', ''),
+        ('clipboard', 'core/ui_platform.cpp', 'utf8 = clipboard;', 'utf8.clear();'),
+        ('double-click', 'core/ui_double_click.h', 'return twice;', 'return false;'),
+        ('modifiers', 'core/ui_text_input_events.cpp', 'EventType::EditKey, vk, modifiers', 'EventType::EditKey, vk, 0'),
+        ('current modifiers', 'core/ui_input.cpp', 'keyMods = ms.focused ? ms.keyMods : 0;', 'keyMods = 0;'),
+        ('cursor frame reset', 'core/ui_input.cpp', 'UIPlatform_Get()->SetMouseCursor(UIMouseCursor::Arrow);', ''),
+    ]
+    sources = ['core/ui_platform.cpp', 'core/ui_input.cpp', 'core/ui_text_input_events.cpp']
+    headers = ['core/ui_platform.h', 'core/ui_double_click.h', 'core/ui_key_mods.h', 'core/ui_edit_keys.h',
+               'core/ui_text_input_events.h', 'core/ui_navigation_events.h', 'core/ui_navigation_win32.h',
+               'core/ui_input.h', 'core/ui_coordinates.h']
+    for mname, path, before, after in mutations:
+        with tempfile.TemporaryDirectory(dir=workdir) as temp:
+            mutant = Path(temp)
+            for relative in sources + headers:
+                target = mutant / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(MODULE / relative, target)
+            target = mutant / path
+            text = target.read_text(encoding='utf-8')
+            assert before in text, mname
+            target.write_text(text.replace(before, after), encoding='utf-8')
+            test = mutant / 'ui_platform_test.cpp'
+            shutil.copyfile(HERE / 'ui_platform_test.cpp', test)
+            rsp = mutant / 'tests.rsp'
+            rsp.write_text('\n'.join(['/nologo', '/EHsc', '/std:' + STD, '/MD', '/O2', '/utf-8'] +
+                                     [f for f in BASE_FLAGS if f.startswith('/Zc:')] +
+                                     ['/I"%s"' % (mutant / 'core'), '"%s"' % test] +
+                                     ['"%s"' % (mutant / s) for s in sources] + ['/Fe:ui_platform_tests.exe']),
+                           encoding='utf-8')
+            c = subprocess.run('cl.exe @"%s"' % rsp, shell=True, cwd=mutant, capture_output=True, text=True,
+                               errors='replace')
+            if c.returncode != 0:
+                raise Failure('platform mutant "%s" did not compile:\n%s' % (mname, c.stdout + c.stderr))
+            r = subprocess.run([str(mutant / 'ui_platform_tests.exe')], cwd=mutant, capture_output=True,
+                               timeout=30)
+            if r.returncode == 0:
+                raise Failure('platform regression escaped the tests: ' + mname)
+            print('expected failure verified: ' + mname, flush=True)
+    return len(mutations)
+
+
+def proof_text_editing(name, suite, workdir):
+    """Isolated copies of ui_text_input.h with one behaviour disabled, put first on the include path."""
+    header = read('gui/core/ui_text_input.h')
+    mutations = [
+        ('selection', 'const bool shift = (modifiers & UI_KEYMOD_SHIFT) != 0;',
+         'const bool shift = false;', 'shift left selects one complete UTF-8 codepoint'),
+        ('clipboard', "if (vk == 'V')", "if (vk == 0xFFFFFFFFu)", 'paste inserts clipboard contents'),
+        ('undo', 'if (source.empty())', 'if (true)', 'undo restores text and selection'),
+        ('coalescing', 'const bool coalesce = typing && state.typingGroup &&',
+         'const bool coalesce = false && typing && state.typingGroup &&',
+         'consecutive typing coalesces into one undo step'),
+        ('resync', 'if (state.observed && state.observedText != state.text)', 'if (false)',
+         'external bound value clears history and selection'),
+        ('double-click', 'if (ui.mouse.leftDoubleClicked && !state.text.empty())', 'if (false)',
+         'double click selects word under pointer'),
+        ('highlight', 'if (selectedEnd > selectedStart || selectedBreak)', 'if (false)',
+         'multiline selection highlights every selected visual line'),
+        ('cursor', 'if (ui.IsMouseOver(uiRect))', 'if (false)', 'hovered retained field requests text cursor'),
+    ]
+    mutation_dir = workdir / 'mutations'
+    mutation_dir.mkdir(exist_ok=True)
+    original_rsp = (workdir / 'tests.rsp').read_text(encoding='utf-8')
+    mutation_rsp = mutation_dir / 'mutation.rsp'
+    mutation_rsp.write_text('/I"%s"\n' % mutation_dir + original_rsp, encoding='utf-8')
+    for mname, before, after, assertion in mutations:
+        if before not in header:
+            raise Failure('Mutation target missing: ' + mname)
+        (mutation_dir / 'ui_text_input.h').write_text(header.replace(before, after), encoding='utf-8')
+        c = subprocess.run('cl.exe @"%s" /link /OPT:REF user32.lib' % mutation_rsp, shell=True, cwd=workdir,
+                           capture_output=True, text=True, errors='replace')
+        if c.returncode:
+            raise Failure(c.stdout + c.stderr)
+        r = run_exe(workdir / (name + '.exe'), program_args(suite), workdir)
+        if r.returncode == 0 or ('FAIL: ' + assertion) not in r.stdout:
+            raise Failure('Mutation survived: %s\n%s' % (mname, r.stdout))
+        print('PROVEN RED: %s: %s' % (mname, assertion), flush=True)
+    return len(mutations)
+
+
+WINDOWS_MUTATIONS = {
+    'move': ('ui_context_windows', 'r.x += dx;', '(void)dx;', 'title drag moves window'),
+    'resize': ('ui_context_windows', 'r.width = std::max(minimum.x, dragRect.width + dx);',
+               'r.width = dragRect.width;', 'edge/corner resize changes expected axes'),
+    'minimum': ('ui_context_windows', 'window.minimum = nextWindowMin;', '(void)nextWindowMin;', 'resize minimum persists'),
+    'title-minimum': ('ui_context_windows', 'window.titleWidth = flags & UIWindow_NoTitleBar ? 0.f : Measure(UIContext::VisibleLabel(label)).x + toggleWidth + 12.f;',
+                      'window.titleWidth = 0.f;', 'minimum includes measured title and toggle width'),
+    'clamp': ('ui_context_windows', 'rect.y = std::clamp(rect.y, 0.f, std::max(0.f,canvasHeight - std::max(24.f, TitleHeight(window, theme))));',
+              '// Removed canvas clamp.', 'title remains reachable after clamp'),
+    'collapse': ('ui_context_windows', 'window->collapsed = !window->collapsed;',
+                 'window->collapsed = window->collapsed;', 'collapse returns false and retains collapsed state'),
+    'autosize': ('ui_context_windows', 'body.naturalRight - body.bounds.x', '300.f', 'auto size measures body'),
+    'one-shot': ('ui_context_windows', 'window.rect = nextWindowRect;', '(void)nextWindowRect;', 'one shot rect overrides state'),
+    'legacy-override': ('ui_context', 'const Rect2D rect = useOverride ? next : initialRect;',
+                        'const Rect2D rect = initialRect;', 'explicit rect override applies to flags zero window'),
+    'saved-load': ('ui_context_windows', 'window.rect = saved->second.rect;', '// Saved rect disabled.', 'saved layout round trip'),
+    'finite-load': ('ui_context_windows', 'if (!Finite(rect) || rect.width <= 0.f || rect.height <= 0.f)',
+                    'if (false)', 'nonfinite layout entry ignored safely'),
+    'no-saved-load': ('ui_context_windows', 'if (!(flags & UIWindow_NoSavedLayout) && saved != savedWindows.end())',
+                      'if (saved != savedWindows.end())', 'NoSavedLayout skips existing saved geometry'),
+    'no-saved-write': ('ui_context_windows', 'if (window->flags & UIWindow_NoSavedLayout)', 'if (false)',
+                       'NoSavedLayout entry omitted when sibling triggers save'),
+    'conditional-save': ('ui_context_windows', 'auto saved = c.savedWindows;',
+                         'std::unordered_map<UIId, UIContextImpl::SavedWindow> saved;',
+                         'save retains loaded conditional windows not submitted this run'),
+    'atomic-write': ('ui_context_windows', 'if (!AtomicFile::Write(c.layoutPath, data.dump(2) + "\\n", c.layoutError))',
+                     'if (false)', 'atomic write failure is reported without losing dirty layout'),
+    'pointer': ('ui_context_windows', 'return pointerWindow == currentWindow;', 'return true;',
+                'covered legacy slider cannot mutate on overlapping press'),
+    'stack-rank': ('ui_context_windows', 'draw.PushStack(UIDrawLayer::Content, window.rank);',
+                   'draw.PushStack(UIDrawLayer::Content);', 'click to front overrides submission order'),
+    'cursor-move': ('ui_context_windows', 'SetMouseCursor(UIMouseCursor::Move);', 'SetMouseCursor(UIMouseCursor::Arrow);',
+                    'title cursor request'),
+    'cursor-resize': ('ui_context_windows', 'SetMouseCursor(horizontal ? UIMouseCursor::ResizeH : UIMouseCursor::ResizeV);',
+                      'SetMouseCursor(UIMouseCursor::Arrow);', 'horizontal resize cursor request'),
+    'no-title': ('ui_context_windows', 'return window.flags & UIWindow_NoTitleBar ? 0.f : theme.panel.titleHeight;',
+                 'return theme.panel.titleHeight;', 'NoTitleBar emits no title text'),
+    'collapse-optout': ('ui_context_windows', 'if ((flags & UIWindow_NoTitleBar) || !(flags & UIWindow_Collapsible))',
+                        'if (flags & UIWindow_NoTitleBar)', 'removing Collapsible clears inaccessible collapse state'),
+    'debounce': ('ui_context', 'if (p.layoutIdle >= .5f)', 'if (false)', 'idle layout changes automatically flush after debounce'),
+    'shutdown': ('ui_context', 'UIContext::~UIContext() { FlushLayout();', 'UIContext::~UIContext() {',
+                 'shutdown flush saves pending changes'),
+    'persistent': ('ui_context', '!it->second.persistent && frame_-it->second.touched>=2',
+                   'frame_-it->second.touched>=2', 'window state survives absent frames'),
+    'navigation': ('ui_context', 'popups.empty() && focusedWindow ? i.window == focusedWindow : i.scope == navScope',
+                   'i.scope == navScope', 'navigation remains window scoped across child scopes'),
+    'focus-click': ('ui_context', 'focusedWindow = currentWindow;', 'focusedWindow = focusedWindow;',
+                    'clicking legacy control transfers window navigation ownership'),
+    'focus-set': ('ui_context', 'p.focusedWindow = item != p.previous.end() ? item->window : p.currentWindow;',
+                  '// Explicit focus owner disabled.', 'SetFocus transfers navigation owner back to legacy controls'),
+    'focus-keyboard': ('ui_context', 'focusedWindow = current->window;', '(void)current;',
+                       'keyboard-only focus adopts window owner and visits nested child'),
+    'popup-stack': ('ui_context', 'draw.PushStack(UIDrawLayer::Overlay);', 'draw.PushStack(UIDrawLayer::Content);',
+                    'popup remains above ranked window stacking scopes'),
+    'scroll': ('ui_context', 'sb.contentHeight=state.height;', 'sb.contentHeight=0;', 'window body uses shared wheel scrolling'),
+    'clip': ('ui_context', 'p.input->hitClips.push_back({(int)l.bounds.x,(int)l.bounds.y,(int)l.bounds.width,(int)l.bounds.height});',
+             'p.input->hitClips.push_back({0,0,1920,1080});', 'scrolled content cannot take press through title clip'),
+}
+
+
+def proof_windows(name, suite, workdir):
+    proved = 0
+    for mname, (stem, before, after, expected) in WINDOWS_MUTATIONS.items():
+        rel = 'gui/core/%s.cpp' % stem
+        original = read(rel)
+        if original.count(before) != 1:
+            raise Failure('%s: mutation must identify exactly one source expression' % mname)
+        mutdir = workdir / 'mutations' / mname
+        mutdir.mkdir(parents=True, exist_ok=True)
+        source = mutdir / (stem + '_mutant.cpp')
+        source.write_text(original.replace(before, after), encoding='utf-8')
+        exe = compile_mutant(suite, workdir, mutdir, [source], [stem])
+        result = run_exe(exe, program_args(suite), mutdir, timeout=60)
+        (mutdir / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
+        if result.returncode == 0 or ('FAIL: ' + expected) not in result.stdout:
+            raise Failure('%s: disabled feature did not fail expected assertion: %s' % (mname, expected))
+        print('RED PROVED: ' + mname, flush=True)
+        proved += 1
+    return proved
+
+
+PROOFS = {'proof_context': proof_context, 'proof_core_widgets': proof_core_widgets,
+          'proof_inspector_style': proof_inspector_style, 'proof_platform': proof_platform,
+          'proof_text_editing': proof_text_editing, 'proof_windows': proof_windows}
+
+
+def main():
+    if '--list' in sys.argv:
+        for n in SUITES:
+            print(n)
+        return 0
+    need_compiler()
+    BUILD.mkdir(exist_ok=True)
+    names = [n for n in SUITES if ONLY is None or n in ONLY]
+    results = []
+    failed = False
+    start = time.time()
+    if ONLY is None:
+        try:
+            note = compile_readme_example()
+            results.append(('PASS', 'readme_example', note, ''))
+            print('PASS readme_example: ' + note, flush=True)
+        except Failure as f:
+            failed = True
+            results.append(('FAIL', 'readme_example', str(f), ''))
+            print('FAIL readme_example: %s' % f, flush=True)
+    for n in names:
+        t0 = time.time()
+        try:
+            last = run_suite(n, SUITES[n])
+            results.append(('PASS', n, last, '%.0fs' % (time.time() - t0)))
+            print('PASS %s: %s' % (n, last), flush=True)
+        except Failure as f:
+            failed = True
+            results.append(('FAIL', n, str(f), ''))
+            print('FAIL %s: %s' % (n, f), flush=True)
+    if not NO_PROOF:
+        for n in names:
+            proof = SUITES[n].get('proof')
+            if not proof or not any(r[1] == n and r[0] == 'PASS' for r in results):
+                continue
+            try:
+                count = PROOFS[proof](n, SUITES[n], BUILD / n)
+                results.append(('PASS', n + ' proofs', '%s disabled behaviours detected' % (count or 'all'), ''))
+                print('PASS %s proofs: %s detected' % (n, count), flush=True)
+            except (Failure, AssertionError, subprocess.TimeoutExpired) as f:
+                failed = True
+                results.append(('FAIL', n + ' proofs', str(f), ''))
+                print('FAIL %s proofs: %s' % (n, f), flush=True)
+    print('\n===== gui native test summary (%s) =====' % STD)
+    for status, n, detail, took in results:
+        print('%s %s: %s %s' % (status, n, detail, took))
+    print('total: %d passed, %d failed in %.0fs' % (sum(1 for r in results if r[0] == 'PASS'),
+                                                  sum(1 for r in results if r[0] == 'FAIL'), time.time() - start))
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
