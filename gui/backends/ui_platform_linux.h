@@ -14,8 +14,11 @@
 //
 // UIPlatformLinux_Install() installs that platform through UIPlatform_Set. It
 // is a named call so a host's start-up reads the same on each system
-// (UIPlatformWin32_Install on Windows, this on Linux). Nothing needs to be
-// shut down. Calling it again is harmless.
+// (UIPlatformWin32_Install on Windows, this on Linux). It REPLACES any
+// platform installed before it (it is UIPlatform_Set(nullptr)), so call it
+// first, or not at all when the host installs its own UIPlatform. Nothing
+// needs to be shut down. Calling it again resets the platform to the default
+// (the in-memory clipboard text is kept) and drops anything installed in between.
 //
 // ASCII-only comments.
 

@@ -8,9 +8,11 @@
 // What it does. Load decodes a PNG with png_loader (any PNG layout becomes
 // RGBA8), uploads it as a GL_SRGB8_ALPHA8 texture with the bottom image row
 // first (image row 0 at v = 1), and returns the texture name as the
-// UITextureId. FlippedV() is true. With nearest false the texture gets a full
-// mip chain and linear filtering (GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR); with
-// nearest true it gets one level and point filtering. Wrap is clamp to edge.
+// UITextureId. FlippedV() is true. The texture always has one level and no
+// mips: with nearest false it is sampled with GL_LINEAR (min and mag), with
+// nearest true with GL_NEAREST. Wrap is clamp to edge. This differs from the
+// Vulkan loader on purpose (that one makes a mip chain unless nearest): smooth
+// atlases are not mipmapped on OpenGL, as UI atlases have always been sampled there.
 // Destroy deletes the texture. Load returns false and logs one line (file
 // name and reason) when the file cannot be decoded or the upload fails.
 //

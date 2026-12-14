@@ -10,18 +10,6 @@
 
 namespace
 {
-    int MipLevels(int w, int h)
-    {
-        int levels = 1;
-        int size = w > h ? w : h;
-        while (size > 1)
-        {
-            size >>= 1;
-            ++levels;
-        }
-        return levels;
-    }
-
     class GLTextureBackend final : public UITextureBackend
     {
     public:
@@ -51,8 +39,8 @@ namespace
                 return false;
             }
 
-            const int levels = nearest ? 1 : MipLevels(image.width, image.height);
-            glTextureStorage2D(name, levels, GL_SRGB8_ALPHA8, image.width, image.height);
+            // One level for both filters: smooth atlases are not mipmapped on OpenGL.
+            glTextureStorage2D(name, 1, GL_SRGB8_ALPHA8, image.width, image.height);
 
             GLint previousAlignment = 4;
             glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
@@ -61,17 +49,9 @@ namespace
                                 GL_RGBA, GL_UNSIGNED_BYTE, upload);
             glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
 
-            if (nearest)
-            {
-                glTextureParameteri(name, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-                glTextureParameteri(name, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            }
-            else
-            {
-                glTextureParameteri(name, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-                glTextureParameteri(name, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glGenerateTextureMipmap(name);
-            }
+            const GLint filter = nearest ? GL_NEAREST : GL_LINEAR;
+            glTextureParameteri(name, GL_TEXTURE_MIN_FILTER, filter);
+            glTextureParameteri(name, GL_TEXTURE_MAG_FILTER, filter);
             glTextureParameteri(name, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTextureParameteri(name, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
