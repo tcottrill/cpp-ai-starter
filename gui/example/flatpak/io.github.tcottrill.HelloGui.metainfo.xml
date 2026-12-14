@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.tcottrill.HelloGui</id>
+  <name>Hello Gui</name>
+  <summary>Demo window of the shared gui module</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Shows the shared gui module on Vulkan or OpenGL: a menu, a checkbox, a slider, a text field, a modal popup and a skinned button. It can run its own scripted checks and write a log file that can be sent back for review.</p>
+  </description>
+  <launchable type="desktop-id">io.github.tcottrill.HelloGui.desktop</launchable>
+  <provides>
+    <binary>hello_gui</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-14"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

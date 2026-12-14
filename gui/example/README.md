@@ -1,6 +1,6 @@
 # hello_gui
 
-A Windows program that uses the shared `gui` module and nothing else of a game: a window from the `window` module, an OpenGL 4.5 or Vulkan 1.3 surface, the module's renderers, fonts and texture loaders, and one `UIContext` window. It is the worked list of what a program does to host `gui` (the "What the host provides" section of `..\README.md`, as running code), and the first program in this repository that drew the module's OpenGL and Vulkan code on a GPU.
+A program for Windows and Linux that uses the shared `gui` module and nothing else of a game: a window from the `window` module, an OpenGL 4.5 or Vulkan 1.3 surface, the module's renderers, fonts and texture loaders, and one `UIContext` window. It is the worked list of what a program does to host `gui` (the "What the host provides" section of `../README.md`, as running code), and the first program in this repository that drew the module's OpenGL and Vulkan code on a GPU (Windows) and on Linux drivers (see "What was verified").
 
 What it shows, in one window:
 
@@ -13,6 +13,8 @@ What it shows, in one window:
 The canvas is the window's client size every frame and the framebuffer scale is 1.
 
 ## Build and run
+
+### Windows
 
 MSVC (Visual Studio 2022 or later with the C++ x64 tools), from any command prompt:
 
@@ -28,27 +30,54 @@ Nothing outside this repository is needed: `vk_core` carries its Vulkan headers 
 
 `build.bat` is also the list of what to compile for each module. It compiles every `gui\core\*.cpp`, `winfont_gl4_impl.cpp`, both font backends, both renderers, both texture loaders, the Win32 platform file, the `sys_log`, `png_loader` and `zip_reader` sources, the 11 `vk_core` sources, and the `window` module with `monitor_select`.
 
+### Linux
+
+g++ (C++17), CMake, Ninja, pkg-config and the window module's development packages (`../../window/README.md`, "Linux dependencies": `libx11-dev libgl-dev libegl-dev libwayland-dev wayland-protocols libwayland-bin libxkbcommon-dev`). No Vulkan SDK and no GLU are needed. From the folder this file is in:
+
+```
+bash build_linux.sh            build only
+bash build_linux.sh run        build, then start it (more arguments are passed on)
+bash build_linux.sh selftest   build, then run selftest_linux.sh on the result
+```
+
+The build goes to `~/build/hello_gui` (`HELLO_GUI_BUILD_DIR` changes it; never under `/mnt`). `CMakeLists.txt` is the Linux list of what to compile, the same modules as `build.bat` with `ui_platform_linux.cpp` instead of `ui_platform_win32.cpp`, `hello_linux.cpp` and `hello_main_linux.cpp` instead of the Win32 pair, the window module's own CMake target `shared_window` (X11 and, when its packages are present, native Wayland) and `vk_core`'s `shared_vk_core`. The modules' sources are compiled with `-Wall -Wextra` and their warnings are shown; this program's own files are compiled with `-Werror`.
+
+`selftest_linux.sh` runs `resize`, `minimize` and `input` on both graphics backends, once with `-x11` and once with `-wayland` when `WAYLAND_DISPLAY` is set, Vulkan with `--validation` while the layer is installed. Every run is PASS (exit code 0), SKIP (exit code 77: the program says which script it could not run and why) or FAIL (anything else: a failed check, a crash, which the shell reports as 128 plus the signal number, a timeout). It prints one line per run and one summary line, names the SKIPs in it, and exits 1 on any FAIL. A `-wayland` run that fell back to X11 is a SKIP, not a pass. Logs: `<build folder>/selftest-logs/<run>.txt` and `selftest-summary.txt`.
+
+### Flatpak (for a machine such as a SteamOS one)
+
+```
+bash build-flatpak.sh
+```
+
+This builds the program inside `org.freedesktop.Sdk//26.08` and writes `dist/HelloGui-x86_64.flatpak` and `.sha256` (app id `io.github.tcottrill.HelloGui`, branch `testing`, runtime `org.freedesktop.Platform//26.08`). Needs `flatpak` with the SDK and platform 26.08 installed (`flatpak-builder` is not used). Permissions: ipc, x11, wayland, dri, and `~/HelloGui` (created) for the log and the screenshots. No network. The bundle carries the program, the atlas (found under `share/hello_gui`), a script that runs the scripted checks (`hello_gui_selftest`), the desktop file, the metainfo and the icon (`flatpak/`). `dist/` is git-ignored; the bundle is not committed. See "Running on a SteamOS machine" below for what to do with it.
+
 ## Arguments
 
 ```
 hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input]
-          [--validation] [--modal]
+          [--validation] [--modal] [-x11|-wayland]
 ```
 
 | Argument | Meaning |
 |---|---|
 | `--backend=gl\|vk` | The graphics backend. Default `vk` |
-| `--font=<path>` | A TrueType file. Default: `arial.ttf` in the Windows fonts folder, found through the OS. A path that is not a file ends the run with exit code 1 and one line naming it, before any window opens |
+| `--font=<path>` | A TrueType file. Default: `arial.ttf` in the Windows fonts folder, found through the OS. On Linux a font found at run time: `fc-match` for DejaVu Sans, Liberation Sans, then Noto Sans (accepted only when it is that family and a `.ttf` file), else these folders: `/usr/share/fonts/truetype/dejavu`, `/usr/share/fonts/dejavu` (the freedesktop Flatpak runtime has it there), `/usr/share/fonts/TTF`, the Liberation and Noto folders. A path that is not a file (or no font found) ends the run with exit code 1 and one line naming it, or everything that was tried, before any window opens |
 | `--shot=<path.png>` | Draw 12 frames, save the last presented one as a PNG (Vulkan: `VK_ReadbackFrameRGBA8`; OpenGL: `glReadPixels` of the back buffer, flipped to top row first), exit 0 |
-| `--script=...` | A scripted check (below). Exits by itself; exit code 1 when a check fails. Not combinable with `--shot` |
-| `--validation` | Vulkan: the Khronos validation layer with synchronization validation, switched on the way the `vk_core` tests do (`VkInitInfo::validation` and the environment variable `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true`). Any validation error or warning makes the exit code 1. When the layer is not installed the program does not run without it: it logs one error line ("Vulkan validation was requested (--validation) but the validation layer is not installed") and exits with code 3 |
+| `--script=...` | A scripted check (below). Exits by itself; exit code 1 when a check fails, 77 when the platform cannot run the script (a SKIP). Not combinable with `--shot` |
+| `--validation` | Vulkan: the Khronos validation layer with synchronization validation, switched on the way the `vk_core` tests do (`VkInitInfo::validation` and the environment variable `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true`). Any validation error or warning makes the exit code 1. When the layer is not installed the program does not run without it: it logs one error line ("Vulkan validation was requested (--validation) but the validation layer is not installed") and exits with code 3. The Flatpak runtime has no validation layer |
 | `--modal` | Open the modal popup at start (useful with `--shot`) |
+| `-x11`, `-wayland` | Linux only: the window module's backend choice (last one wins). Without either it chooses: Wayland when there is a Wayland session and it is not gamescope, else X11. The log says which one ran (`window system: ...`) |
 
-The atlas `hello_atlas.png` / `hello_atlas.json` is looked up next to the executable, then one folder up (the source folder). A missing atlas is not fatal: the texture loader and the atlas cache log one error line each (two lines in all, each naming the file), the skinned button is drawn in plain colours, and the image area shows a note.
+The atlas `hello_atlas.png` / `hello_atlas.json` is looked up next to the executable, then (Linux) in `../share/hello_gui` (where the Flatpak and `cmake --install` put it), then one folder up (the source folder; the build folder is inside it on Windows). A missing atlas is not fatal: the atlas cache logs one error line naming the file, the skinned button is drawn in plain colours, and the image area shows a note.
 
 A plain run (no `--shot`, no `--script`) has no frame limit: it stays open until the window is closed. Only the scripted and `--shot` runs have a budget (3000 frames) after which they fail.
 
-The exit code is also 1 when the backend counted a problem (Vulkan validation messages, OpenGL debug messages of error type or high severity, `glGetError` results). The log goes to the console and to `hello_gui.log` next to the executable.
+The exit code is also 1 when the backend counted a problem (Vulkan validation messages, OpenGL debug messages of error type or high severity, `glGetError` results). The log goes to the console and to a file: on Windows `hello_gui.log` next to the executable; on Linux `hello_gui-<date>-<time>-<milliseconds>.log` in `~/HelloGui` (`HELLO_GUI_DIR` changes the folder, and it is the one folder the Flatpak may write to). The log names the window system (X11 or Wayland and the session variables), the GPU and Vulkan version or the OpenGL version string and renderer, the font and the atlas, and, for a script, one `script <name>: PASS|SKIP|FAIL` line.
+
+### Quitting
+
+File > Quit works everywhere. On Linux Escape also quits, when no popup, menu or text field has the keyboard, and so does Ctrl+Q: a desktop in SteamOS Game Mode has no title bar and no Alt+F4. On a Steam Deck with no keyboard attached, tap File then Quit on the touch screen, or use a controller layout with mouse and keyboard buttons. On Windows Escape only closes the popup, as before.
 
 ## Scripted checks
 
@@ -56,42 +85,120 @@ None of them waits for a person.
 
 | Script | What it does and checks |
 |---|---|
-| `resize` | Opens the modal popup, then at the size the window was created with (960 x 540), 1280 x 720, 800 x 600 and 360 x 240 (too narrow for the popup's preferred width, so the popup must shrink): the client size is what was asked for, the canvas the `UIContext` reports (`CanvasSize()`) equals the client size, the popup was drawn, and its panel rectangle lies inside the client area |
-| `minimize` | Draws, minimizes the window, runs 40 frames with a 0 x 0 client area (the backend is asked for a frame each time and must decline without dividing by zero, crashing or logging a validation error), restores, and requires that a frame is presented after the restore |
-| `input` | Feeds pointer and key events through the same handlers the window calls (`OnPointerMove`, `OnPointerButton`, `OnTextInput`, `OnKeyDown`): a click on the skinned button, a click on the checkbox, typing and Backspace in the text field, opening the popup with a click and closing it with Escape; also sends `WM_SETCURSOR` to the window and checks the cursor is the arrow over the checkbox and the text beam over the text field |
+| `resize` | Opens the modal popup, then at the size the window was created with (960 x 540), 1280 x 720, 800 x 600 and 360 x 240 (too narrow for the popup's preferred width, so the popup must shrink): the client size is what was asked for, the canvas the `UIContext` reports (`CanvasSize()`) equals the client size, the popup was drawn, and its panel rectangle lies inside the client area. On Linux the new size arrives later, as the window manager or compositor answers (up to 3 s are waited for it, then the settling frames run at the new size) |
+| `minimize` | Draws, minimizes the window, runs 40 frames with a 0 x 0 client area (the backend is asked for a frame each time and must decline without dividing by zero, crashing or logging a validation error), restores, and requires that a frame is presented after the restore. **Linux:** on X11 the request is `XIconifyWindow` on the display and window the module exposes; the script waits up to 2 s for the window to report minimized and, when it does not (WSLg's window manager never does), prints `script minimize: SKIP` with the reason and exits 77. On Wayland a client cannot minimize itself through the window module: SKIP at once |
+| `input` | Feeds pointer and key events through the same handlers the window calls (`OnPointerMove`, `OnPointerButton`, `OnTextInput`, `OnKeyDown`): a click on the skinned button, a click on the checkbox, typing and Backspace in the text field, opening the popup with a click and closing it with Escape; on Windows it also sends `WM_SETCURSOR` to the window and checks the cursor is the arrow over the checkbox and the text beam over the text field. **Linux:** those two cursor checks are SKIPPED, logged one by one (`input check SKIPPED`), and the summary says `PASS with 2 check(s) SKIPPED`; instead it checks that Escape that closed the popup did not quit, that Escape with nothing open and Ctrl+Q each count as a quit request, and then that Escape quits the window |
 
 ## What a host has to do, and where it is done here
 
-| Duty (`..\README.md`) | Where |
+| Duty (`../README.md`) | Where |
 |---|---|
 | Fonts: `winfont::UseVK` / `UseGL`, `UIFontSet`, TrueType file | `hello_vk.cpp`, `hello_gl.cpp`, `hello_demo.cpp` |
 | Canvas size every frame: `SetCanvasSize`, `UIInputState::BeginFrame`, renderer and font `SetScreenSize` | `hello_gui.cpp` (`RunFrame`), `hello_demo.cpp` (`Build`), the two backends |
 | Input sample (`UIInput_SetSampler`) from the window module's events and state | `hello_gui.cpp` (`SampleInput`, the `On...` handlers) |
 | Text and key events: `UITextInputEvents`, `UINavigationEvents`, held keys | `hello_gui.cpp` (`OnTextInput`, `OnKeyDown`, `OnKeyUp`, `RunFrame`) |
+| Modifier keys for the sample | Windows: `UIPlatformWin32_KeyMods` through `hello_win32.cpp`. Linux: a held-key table fed from `OnKeyDown`/`OnKeyUp` (`hello_linux.cpp`), because the window module has no `GetKeyState` |
 | Texture backend before the atlas is registered | `hello_demo.cpp` (`Init`) |
 | Themes: `RegisterAllScreenThemes`, `RegisterScreenTheme`, `SetActiveScreenTheme` | `hello_demo.cpp` |
 | Win32 platform and `WM_SETCURSOR` | `hello_win32.cpp` (through the window module's message hook, no window procedure of this program's own) |
+| Linux platform (`UIPlatformLinux_Install`: in-memory clipboard, no cursor shapes) | `hello_linux.cpp` |
+| OpenGL context: WGL pixel format and 4.5 core debug context (Windows); `LinuxWindow_RequestGl` before the window and `LinuxGl_CreateContext` after it (Linux, 4.5 compatibility profile, see "Known limits") | `hello_win32.cpp`, `hello_linux.cpp` |
 | OpenGL: sRGB framebuffer, `glViewport`, `OnFrameBegin`, debug output | `hello_gl.cpp` |
 | Vulkan: `SetFrameContext` once per frame, screen pass, validation | `hello_vk.cpp` |
 | Shutdown order: atlas, fonts, renderer, font backend, device or context, window | `hello_gui.cpp` (`AppMain`), the two backends |
 
-Files: `hello_gui.cpp` (arguments, window events, frame loop, scripted checks), `hello_demo.*` (the widgets), `hello_backend.h` with `hello_vk.cpp` and `hello_gl.cpp` (the two backends behind one small interface), `hello_win32.*` (Windows-only pieces), `gui_gl_loader.h` and `aae_gl.*`, `aae_wgl.*` (the OpenGL loader; regenerate with `python ..\..\glgen\glgen.py --config glgen.json`, header banner "GENERATED by tools/glgen/glgen.py", registry licence Apache-2.0), `make_atlas.py` (draws `hello_atlas.png` and `hello_atlas.json` from simple shapes with the Python standard library; no outside art).
+Files, portable part: `hello_gui.cpp` (arguments, window events, frame loop, scripted checks; no OS header), `hello_app.h` (`HelloAppMain`, the one function the entry files call), `hello_demo.*` (the widgets), `hello_backend.h` with `hello_vk.cpp` and `hello_gl.cpp` (the two backends behind one small interface; they include no OS header either), `gui_gl_loader.h` and `aae_gl.*` (the OpenGL loader, used by both systems), `make_atlas.py` (draws `hello_atlas.png` and `hello_atlas.json` from simple shapes with the Python standard library; no outside art).
+
+Files, one per platform behind `hello_platform.h` (disk locations, default font, log path, command-line words of the window system, OpenGL context, modifier keys, the window operations the scripts use):
+
+| | Windows | Linux |
+|---|---|---|
+| implementation | `hello_win32.cpp` | `hello_linux.cpp`, `hello_linux_x11.*` (the two Xlib calls for minimize and restore, kept apart because Xlib's macros must not reach other files) |
+| entry point | `hello_main_win32.cpp` | `hello_main_linux.cpp` |
+| OpenGL loader, platform part | `aae_wgl.*` | none (`aae_gl.c` finds `LinuxGl_GetProcAddress` through the function the program hands it) |
+| build | `build.bat` | `CMakeLists.txt`, `build_linux.sh`, `selftest_linux.sh`, `build-flatpak.sh`, `flatpak/` |
+
+Regenerate the OpenGL loader with `python ../../glgen/glgen.py --config glgen.json` (header banner "GENERATED by tools/glgen/glgen.py", registry licence Apache-2.0). One set of generated files serves both systems: `aae_gl.c` has a Windows half and a Linux half (`dlsym`), and `aae_wgl.*` is only compiled on Windows. glgen scans this folder, so a new `gl*` or `GL_*` name in `hello_linux.cpp` is picked up the same way as one in a renderer.
+
+## Running on a SteamOS machine
+
+What this is for: the first run of the gui module on a real Linux GPU and a real SteamOS session. Everything below was prepared and tested only under WSLg on Windows with Mesa's CPU drivers (see "What was verified"); your results are the ones that count. If something fails, the log is what is needed.
+
+### Install
+
+Copy `dist/HelloGui-x86_64.flatpak` and `dist/HelloGui-x86_64.flatpak.sha256` to the machine (USB stick, `scp`). In Desktop Mode, in a terminal in that folder:
+
+```
+sha256sum -c HelloGui-x86_64.flatpak.sha256
+flatpak install --user --bundle HelloGui-x86_64.flatpak
+```
+
+It uses the runtime `org.freedesktop.Platform//26.08`, which the machine fetches from Flathub if it does not have it (the installation asks first). To remove it afterwards: `flatpak uninstall --user io.github.tcottrill.HelloGui`.
+
+### Run, in this order
+
+1. **The scripted checks first**, in Desktop Mode:
+
+   ```
+   flatpak run --command=hello_gui_selftest io.github.tcottrill.HelloGui
+   ```
+
+   It opens and closes small windows by itself for about a minute; leave the mouse alone. It prints one line per run and ends with `Selftest passed: ...` (exit code 0) or `SELFTEST FAILED: ...`. The Flatpak runtime has no Vulkan validation layer, so the line says `Vulkan validation SKIPPED`. The `wayland_..._minimize` lines are SKIP by design (a Wayland client cannot minimize itself); the `x11_..._minimize` lines may PASS on a window manager that honours the request (WSLg's did not) or SKIP with the reason. A result with every `resize` and `input` line PASS on both `x11_` and `wayland_` (or `wayland` SKIPPED because there is no Wayland session) and no FAIL is the expected one.
+2. **The demo, Desktop Mode, Plasma on Wayland** (the default there):
+
+   ```
+   flatpak run io.github.tcottrill.HelloGui
+   flatpak run io.github.tcottrill.HelloGui --backend=gl
+   ```
+
+3. **Desktop Mode forced to X11** (XWayland): add `-x11` to each of the two commands above.
+4. **Game Mode**: in Desktop Mode, in Steam: Games > Add a Non-Steam Game to My Library, tick "Hello Gui" in the list (the bundle installs a desktop file; if it is not listed, add any program and set its properties' target to `flatpak` and the launch options to `run io.github.tcottrill.HelloGui`). A second shortcut with `--backend=gl` as launch options (for a listed entry the launch options are the program's own arguments) tries OpenGL. Return to Game Mode and start it from the library. Auto picks X11 there (gamescope is an XWayland session). To ask for gamescope's own Wayland socket instead, add `-wayland` (untried territory; the log says `falling back to X11` if it does not work).
+
+### What a correct run looks like
+
+- A window of 960 x 540 pixels (small on a 4K output at scale 2: the window module takes physical pixels). Dark blue-grey background; at the upper left a black panel titled `Hello gui` with: a `File` button, the line `Hello from the gui module (vk)` (or `(gl)`), a checked `Enabled` box, a `Volume` slider at 0.6, a `Name` text field containing `type here`, the buttons `Open modal popup` and `Skinned button` (blue, rounded, with the atlas art), the line `Skinned button clicks: 0`, and a gold star pointing up below it. Text is upright and readable (DejaVu Sans or whichever font the machine gave: the log has a `font:` line).
+- The colours are the same as in the pictures taken on Windows: if the whole picture is far too dark or washed out, that is an sRGB finding for OpenGL (the log's `backend:` line says whether the framebuffer is sRGB-capable).
+- The log (below) has these lines near the top: `Display backend: ...`, `window system: X11 backend (...)` or `Wayland backend (...)`, then for Vulkan `VK_Init: using '<GPU>' (Vulkan x.y.z ...)` and `backend: Vulkan, ...`, or for OpenGL `backend: OpenGL <version> ..., <renderer>, sRGB framebuffer capable, debug output on`.
+- To leave: **File > Quit** (a tap on the touch screen works), **Escape** or **Ctrl+Q** when no popup, menu or text field is open, or close the window in Desktop Mode. In Game Mode, with no keyboard, use the touch screen or the trackpad.
+
+### By hand: what no script covers
+
+Please try and say what happened:
+
+1. Click into the `Name` field and type. Letters should appear; Backspace, Delete, Home, End, the arrow keys, Ctrl+A, Ctrl+C and Ctrl+V should work (paste works inside the program only: there is no system clipboard).
+2. Drag the `Volume` slider with the mouse (or a finger); the number next to it changes.
+3. Open the `File` menu, choose `Open dialog`; the modal popup appears and blocks the window behind it; `Close` and Escape close it. Click the checkbox and the `Skinned button` (its counter goes up; the button shows hover and pressed art).
+4. Desktop Mode: resize the window by dragging its edge, on X11 and on Wayland. The panel stays where it is, the popup stays inside the window when it is made small, the picture does not stretch or flicker.
+5. Desktop Mode: move the window to a monitor with another scale, if there is one.
+6. Game Mode: touch input. Taps should click (the checkbox, the buttons, `File`), a drag on the slider should move it, tapping the text field and using the on-screen keyboard (Steam button + X) should type.
+7. Run both backends (`--backend=vk` and `--backend=gl`) and look for differences. They differ by a few pixels at the rounded corners of the skinned button and in the backend name in the label.
+8. `--shot`: `flatpak run io.github.tcottrill.HelloGui --backend=vk --shot=$HOME/HelloGui/vk.png` (and `gl`) writes the 12th frame as a picture without a person; compare it with what the window showed.
+
+### What to bring back
+
+From `~/HelloGui/`: every `hello_gui-*.log` (one per run), the `selftest-logs` folder if the selftest was run (or just `selftest-logs/selftest-summary.txt` and the `.txt` of any run that was not PASS), and any `--shot` pictures. Also the terminal output of step 1 if it did not finish, and, for Game Mode, a line saying how you quit. Not on this list: nothing is sent anywhere by the program.
 
 ## Dependencies
 
-`window` (with `monitor_select`), `vk_core`, `vk_pipeline_variants`, `sys_log`, `math`, `png_loader`, `zip_reader`, `utf8conv`, `gui`. Not `input`: the example runs without the mapper adapter, so gamepads and rebinding are not available. The mouse and the keyboard are forwarded (navigation keys through `UINavigationEvents`, text editing through `UITextInputEvents`). The `input` script exercises Escape (closes the popup), End and Backspace (text field) and typed letters; arrow keys, Tab, Enter, Home, Delete, the Ctrl shortcuts (copy, paste, undo), the wheel and held-key repeat are forwarded by the same code but no script ran them. Widgets that read only the action fields (`UIFocusGroup`, the modal helper in `ui_modal.h`) do not respond to the keyboard; the popup here closes on Escape because the context merges the raw navigation keys.
+`window` (with `monitor_select` on Windows; `native_window` for Wayland on Linux), `vk_core`, `vk_pipeline_variants`, `sys_log`, `math`, `png_loader`, `zip_reader`, `utf8conv`, `gui`. Not `input`: the example runs without the mapper adapter, so gamepads and rebinding are not available. The mouse and the keyboard are forwarded (navigation keys through `UINavigationEvents`, text editing through `UITextInputEvents`). The `input` script exercises Escape (closes the popup), End and Backspace (text field) and typed letters; arrow keys, Tab, Enter, Home, Delete, the Ctrl shortcuts (copy, paste, undo), the wheel and held-key repeat are forwarded by the same code but no script ran them. Widgets that read only the action fields (`UIFocusGroup`, the modal helper in `ui_modal.h`) do not respond to the keyboard; the popup here closes on Escape because the context merges the raw navigation keys.
 
 ## Known limits
 
-- Windows only. The OpenGL backend uses WGL; the file lists in `build.bat` are the MSVC ones. Nothing here has been built or run on Linux.
-- The `window` module has no call to resize or minimize its window. The scripted checks do it through the window handle the module gives (`win_get_window()`, `hello_win32.cpp`): `SetWindowPos` and `ShowWindow`, as the `vk_core` smoke test does.
-- A font's own backend does not survive baking the font. This is a defect in the module: `Font::InitFromTTF` calls `Destroy()`, which clears the font's own backend, so a backend set with `Font::SetBackend` or `UIFontSet::SetBackendAll` is lost when the font is baked, and initialisation then fails without a log line. The source is left as it is for now. The working route is `winfont::UseGL()` / `winfont::UseVK(ctx)` (the process-wide default backend). The usage comment near the top of `..\font\winfont.h` (around line 25) still shows the route that fails. The backends here use `winfont::UseVK` / `UseGL`.
+- **Linux: no system clipboard and no cursor shapes.** The `window` module has neither; `ui_platform_linux` keeps the clipboard in memory (copy and paste work inside the program only) and the cursor stays the default arrow over the text field.
+- **Linux, OpenGL asks for 4.5 in the compatibility profile, not core.** The gui module's own GL shaders begin `#version 450 compatibility`; NVIDIA's driver accepts that in a core context (which is why the Windows build asks for core), Mesa does not (`the compatibility profile is not supported`), so on Linux the program asks the window module for a 4.5 compatibility context. A driver that has no compatibility profile of 4.5 makes the program stop with the one line `OpenGL 4.5 is required, the driver gave <version> (<renderer>)`. (The module change that would remove this: `#version 450 core` in `ui_renderer_gl.cpp` and `winfont_backend_gl.cpp`.)
+- **Linux, sRGB framebuffer.** The window module has no way to ask for an sRGB-capable default framebuffer (`LinuxGlRequest` has no such field). The program does not assume it: after the context exists it asks the back buffer for its colour encoding (`GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING`) and the `backend:` log line says `sRGB framebuffer capable` or `NOT capable` (and a warning: the picture would be too dark). On Mesa (llvmpipe, GLX and EGL) it came back sRGB and the clear colour read 29, 34, 47 as on Windows.
+- **Linux, OpenGL debug output.** The window module's `LinuxGlRequest` has no debug-context flag, so the context is not a debug context (Windows asks for one). The program still turns on `GL_DEBUG_OUTPUT` and counts `glGetError`; on Mesa llvmpipe no message came, but a driver may report less than on a debug context.
+- **Linux, minimize.** X11: the request is made and its answer awaited for 2 s; a window manager that ignores it (WSLg's does) makes the script SKIP. Wayland: a client cannot minimize itself through the window module, so the script SKIPs.
+- **Linux, the window size.** `lockAspect` is off, sizes are physical pixels: 960 x 540 is a small window on a scaled 4K desktop. A resize request is a request; the script waits up to 3 s for the answer.
+- The Vulkan validation layer is not in the Flatpak runtime: `--validation` there exits with code 3 and one line.
+- A font's own backend does not survive baking the font. This is a defect in the module: `Font::InitFromTTF` calls `Destroy()`, which clears the font's own backend, so a backend set with `Font::SetBackend` or `UIFontSet::SetBackendAll` is lost when the font is baked, and initialisation then fails without a log line. The source is left as it is for now. The working route is `winfont::UseGL()` / `winfont::UseVK(ctx)` (the process-wide default backend). The usage comment near the top of `../font/winfont.h` (around line 25) still shows the route that fails. The backends here use `winfont::UseVK` / `UseGL`.
 - The OpenGL read-back for `--shot` stalls the pipeline (the driver says so in a performance note, logged at info level).
 - One UI per process (a limit of the module), so the program has one `UIContext`.
 - Skins are theme-wide: `g_screenTheme.buttonSkin` applies to every `UIContext::Button`. That is why the example switches `g_screenTheme.buttonSkin.enabled` on only around the one skinned button (calling `SetActiveScreenTheme` every frame would log and reset the style editor each time).
-- The example includes the `window` module's Win32-only headers (`win32\win32_private.h`, for the window handle and the cursor hook), so it is Windows-only as written.
-- The two backends' pictures are close, not identical. A Vulkan and an OpenGL `--shot` of the same frame differ in 311 of 518400 pixels: the word `vk` or `gl` in the label (199 pixels, by design), and 112 pixels at the rounded corners of the skinned button by at most 15 levels out of 255 (the Vulkan texture loader builds a mip chain, the OpenGL one does not).
+- The Windows scripted checks resize and minimize through the window handle the module gives (`win_get_window()`, `hello_win32.cpp`): `SetWindowPos` and `ShowWindow`, as the `vk_core` smoke test does; on Linux through `LinuxWindow_RequestClientSize` and, on X11 only, Xlib's `XIconifyWindow` (`hello_linux_x11.cpp`). `hello_win32.cpp` includes the window module's Win32-only headers (`win32\win32_private.h`), `hello_linux.cpp` its Linux header (`linux/linux_private.h`); nothing else does.
+- The two backends' pictures are close, not identical. On Windows a Vulkan and an OpenGL `--shot` of the same frame differ in 311 of 518400 pixels: the word `vk` or `gl` in the label (199 pixels, by design), and 112 pixels at the rounded corners of the skinned button by at most 15 levels out of 255 (the Vulkan texture loader builds a mip chain, the OpenGL one does not). On Linux (llvmpipe) the same two pictures differ in 410 pixels.
+- Linking: the window module's Wayland backend (`native_window`) compiles its own copy of stb_truetype with its functions at external linkage, and the gui module's font code defines the same `stbtt_*` names, so a program that links both fails with `multiple definition of stbtt_...`. `CMakeLists.txt` sets `STBTT_STATIC` (stb's own switch for internal linkage) on the `native_window_core` target from outside, which touches neither module.
 
 ## What was verified
 
-See "What has been tested, and what has not" in `..\README.md`; the run that goes with this folder is recorded there. In short: the program was built from an empty `build\` folder; both backends ran `--shot`, `--script=resize`, `--script=minimize` and `--script=input` to exit code 0, the Vulkan runs with the validation layer active (0 validation messages); a missing font and a missing atlas behave as described above. Not tried: a person using the window (mouse and keyboard on a real desktop), HDR output, any GPU other than one NVIDIA GeForce RTX 4070 Ti, any other OS.
+See "What has been tested, and what has not" in `../README.md`; the runs that go with this folder are recorded there. In short: on Windows (MSVC, an NVIDIA RTX 4070 Ti) the program was built from an empty `build\` folder; both backends ran `--shot`, `--script=resize`, `--script=minimize` and `--script=input` to exit code 0, the Vulkan runs with the validation layer active (0 validation messages); a missing font and a missing atlas behave as described above. On Linux, under WSLg on that Windows machine (Ubuntu, g++ 15.2, Mesa llvmpipe, a CPU driver): built from an empty folder, both graphics backends on the X11 backend (XWayland) and on the native Wayland backend (Weston) ran `--shot`, `resize` and `input` to exit code 0 (Vulkan with validation active), `minimize` SKIPPED on both; the Flatpak was built, installed and its selftest passed inside the sandbox. Not tried: a person using the window, any real Linux GPU, SteamOS, gamescope, Plasma, HDR output, a system clipboard or cursor shape (none exists on Linux here).

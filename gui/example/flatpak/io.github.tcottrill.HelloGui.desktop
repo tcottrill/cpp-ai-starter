@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Hello Gui
+Comment=Demo window of the shared gui module (Vulkan and OpenGL)
+Exec=hello_gui
+Icon=io.github.tcottrill.HelloGui
+Terminal=false
+Categories=Development;
+Actions=OpenGL;SelfTest;
+
+[Desktop Action OpenGL]
+Name=Run with OpenGL
+Exec=hello_gui --backend=gl
+
+[Desktop Action SelfTest]
+Name=Run the self-test
+Exec=hello_gui_selftest
