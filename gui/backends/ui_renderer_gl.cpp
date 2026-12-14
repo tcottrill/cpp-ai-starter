@@ -65,7 +65,7 @@ static GLuint LinkShaderProgram(GLuint vertexShader, GLuint fragmentShader)
 // =============================================================================
 
 static const char* s_uiVertSrc = R"GLSL(
-#version 450 compatibility
+#version 450 core
 
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec4 aColor;
@@ -82,7 +82,7 @@ void main()
 )GLSL";
 
 static const char* s_uiFragSrc = R"GLSL(
-#version 450 compatibility
+#version 450 core
 
 in vec4 vColor;
 out vec4 outColor;

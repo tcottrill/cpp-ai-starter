@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // winfont_backend_gl.h
-// OpenGL 4.5 (compatibility profile) implementation of winfont::IFontBackend.
+// OpenGL 4.5 (core profile shaders) implementation of winfont::IFontBackend.
 //
 // Replaces the previous header-only file. The class declaration lives here;
 // the implementation is in winfont_backend_gl.cpp.

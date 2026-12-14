@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui_draw_gpu_stats.h"
 // winfont_backend_gl.cpp
-// OpenGL 4.5 (compatibility profile) implementation of winfont::IFontBackend.
+// OpenGL 4.5 (core profile shaders) implementation of winfont::IFontBackend.
 //
 // DSA throughout (glCreateBuffers / glNamedBufferStorage / etc). Persistent-
 // mapped host-visible VBO that grows on demand; one memcpy + one draw per
@@ -26,7 +26,7 @@ namespace winfont
 // =============================================================================
 
 static const char* s_glVertSrc = R"GLSL(
-#version 450 compatibility
+#version 450 core
 
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUV;
@@ -49,7 +49,7 @@ void main()
 // common.glsl uses (uTex as a sampler2D parameter, etc) when it's called
 // from main(). The VK frag sets up its own equivalent declarations.
 static const char* s_glFragPrelude = R"GLSL(
-#version 450 compatibility
+#version 450 core
 
 in vec2 vUV;
 in vec4 vColor;

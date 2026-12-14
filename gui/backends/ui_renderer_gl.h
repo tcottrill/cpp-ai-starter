@@ -6,7 +6,7 @@
 
 // -----------------------------------------------------------------------------
 // UIRendererGL
-// OpenGL 4.5 compatibility backend for the UI draw list. A host program
+// OpenGL 4.5 (core profile shaders) backend for the UI draw list. A host program
 // either calls it directly or wraps it in its own facade that owns one
 // of these internally.
 //
