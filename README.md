@@ -47,6 +47,7 @@ examples\hello_window\build.bat run
 | [sys_log](sys_log/README.md) | Asynchronous logger with `LOG_INFO` style macros | Windows, Linux |
 | [utf8conv](utf8conv/README.md) | UTF-8, UTF-16, UTF-32 and wide-string conversion in one header | Windows, Linux |
 | [vk_core](vk_core/README.md) | Vulkan 1.3 device, swapchain and frame loop, buffers and textures through VMA, uploads, pipeline cache, per-frame helpers, HDR10 output; needs no Vulkan SDK | Windows, Linux |
+| [vk_pipeline_variants](vk_pipeline_variants/README.md) | Pipeline-per-attachment-format helpers over `vk_core`'s `VkFormatPipelines`: build from one create info, look up for the open pass, lazy build, failed-key memory; one header | Windows, Linux |
 | [webp_loader](webp_loader/README.md) | WebP decoder for stills, lossy and lossless | Windows, Linux |
 | [window](window/README.md) | Window layer with Win32, X11 and Wayland backends behind one header; OpenGL and Vulkan surfaces (for Vulkan rendering, hand the surface to `vk_core`) | Windows, Linux |
 | [zip_reader](zip_reader/README.md) | Zip reader and writer, raw DEFLATE, CRC-32 | Windows, Linux |

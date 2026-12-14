@@ -29,6 +29,7 @@ Read `AGENTS.md` first. It has a table of what each module is for, one section p
 - [sys_log](sys_log/README.md): asynchronous logger
 - [utf8conv](utf8conv/README.md): UTF-8/16/32 and wide-string conversion, one header
 - [vk_core](vk_core/README.md): Vulkan 1.3 device, swapchain, frame loop, VMA buffers, textures, HDR10 output; no SDK needed
+- [vk_pipeline_variants](vk_pipeline_variants/README.md): VKX_* pipeline-per-format helpers over vk_core's VkFormatPipelines; one header
 - [webp_loader](webp_loader/README.md): WebP still-image decoder
 - [window](window/README.md): window layer for Win32, X11 and Wayland with OpenGL and Vulkan surfaces
 - [zip_reader](zip_reader/README.md): zip reader and writer, DEFLATE, CRC-32

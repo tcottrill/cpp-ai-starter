@@ -53,6 +53,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | `sys_log` | Asynchronous logger: `LOG_INFO(...)` and friends | Windows, Linux | a program logs to a file and console |
 | `utf8conv` | UTF-8 / UTF-16 / UTF-32 / wide string conversion, one header | Windows, Linux | the program converts between `std::string` UTF-8 and `wchar_t` or other widths |
 | `vk_core` | Vulkan 1.3 device, swapchain and frame loop, VMA buffers, textures, uploads, deferred destroy, pipeline cache, per-frame helpers, HDR10 output; no SDK needed | Windows, Linux | a program renders with Vulkan. Never write new Vulkan device, swapchain or frame code |
+| `vk_pipeline_variants` | `VKX_*` helpers over `vk_core`'s `VkFormatPipelines`: one pipeline per attachment-format key built from one create info, lookup for the open pass, lazy build with a log line, failed-key memory; one header | Windows, Linux | a program draws with dynamic rendering through `vk_core` and keeps pipelines per target format |
 | `webp_loader` | WebP decoder (stills, lossy and lossless, decode only) | Windows, Linux | a program loads `.webp` |
 | `window` | Game-independent window layer: Win32, X11 and Wayland backends behind `sys_window.h`, key codes, args, GL/Vulkan surface | Windows, Linux | a program needs a window. Never write a new WinMain, window procedure, X11 or Wayland window code |
 | `zip_reader` | Zip reader and writer, raw DEFLATE, CRC-32 | Windows, Linux | a program reads or writes `.zip`, or needs DEFLATE or CRC-32 |
@@ -469,6 +470,26 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 
 ---
 
+## vk_pipeline_variants
+
+**What it is.** One header, `vk_pipeline_variants.h`: program-side helpers (`VKX_*`) over `vk_core`'s `VkFormatPipelines` table. A pipeline is tied to the attachment formats and sample count of the pass it draws into; these helpers build one pipeline per key from one `VkGraphicsPipelineCreateInfo`, look up the one for the open pass, build a missing one with a log line, and remember keys that cannot be built. It is a module of its own, not a `vk_core` file, because it logs through `sys_log` and `vk_core` has no public way to emit a log line (only `VK_SetLogCallback`). MIT. Source: `vk_pipeline_variants\README.md`.
+
+**Use it for.** A subsystem that draws through `vk_core` with dynamic rendering and keeps pipelines per target format (SDR, HDR scene image, depth, MSAA).
+
+**Entry points.** `VKX_CreatePipelineVariants`, `VKX_ScreenKeys`, `VKX_PrewarmKeys`, `VKX_ForActivePass`, `VKX_ForActivePassLogged`, `VKX_PipelineForActivePass`, `VKX_PassOpen`, `VKX_PairComplete`, `VKX_KeyFailed`, `VKX_MarkKeyFailed`, `VKX_ForgetFailedKeys`, `VKX_ForgetTable`, `VKX_Empty`, `VKX_DestroyAll`.
+
+**How to integrate.** Copy `vk_pipeline_variants.h` and put its folder on the include path. It needs `vk_core` (`vk_core.h`) and `sys_log` (`sys_log.h`; link `sys_log.cpp` or a stub `Log::write`).
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC): builds the `vk_core` sources beside it and runs a headless GPU test (SKIP without a Vulkan 1.3 device). No Linux command is documented.
+
+**Rules and traps.**
+
+- The failed-key list is process-wide inline state keyed by the table's address, for one owner thread. Pass every table through `VKX_DestroyAll` (or `VKX_ForgetTable` in a destructor) before its storage is reused.
+- A null pipeline from a lookup means skip the draw; binding a pipeline built for another format is undefined behaviour.
+- A program that vendors it keeps it byte-identical to this master.
+
+---
+
 ## webp_loader
 
 **What it is.** WebP decoder, decode only, `webp_loader.h` + `.cpp`, standard library only, MIT. Lossy, lossless and lossy-with-alpha stills, simple and extended containers; bit-exact with libwebp's default decode (checked against Pillow). Source: `webp_loader\README.md`.
@@ -628,6 +649,7 @@ Where the tests run:
 | `sys_log` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/sys_log_tests.cpp sys_log.cpp ...` |
 | `utf8conv` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -Wconversion -I. tests/utf8conv_tests.cpp ...` |
 | `vk_core` | `tests\build_and_run.bat` (optional `novalidation`) | `wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/vk_core && bash tests/build_and_run_linux.sh"` |
+| `vk_pipeline_variants` | `tests\build_and_run.bat` (needs the `vk_core` folder beside it) | none documented |
 | `webp_loader` | `tests\build_and_run.bat` | `g++ ... tests/webp_loader_tests.cpp webp_loader.cpp ... && /tmp/t tests/data` |
 | `window` | `tests\build_and_run.bat` | `wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/window && bash tests/build_and_run_linux.sh"` |
 | `zip_reader` | `tests\build_and_run.bat` | `g++ ... tests/zip_reader_tests.cpp zip_reader.cpp ...` |
