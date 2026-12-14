@@ -1,6 +1,6 @@
 # gui
 
-A C++17 GUI toolkit for programs that draw their own frame: an immediate-mode context (`UIContext`) with windows, menus, popups, text fields, lists, tabs, trees, tooltips and a layout saver; an older set of retained widgets; a draw list with layers and stacking scopes; themes; UTF-8 text editing with undo and clipboard; a JSON UI document system with a runtime and an editor model; an inspector and a style editor; and the text system it draws with (`winfont`: stb_truetype atlas, measure, styled draw). Renderers for OpenGL 4.5 and for Vulkan (on `vk_core`) and a Win32 platform backend are included. MIT, except the two third-party files named under "Licence".
+A C++17 GUI toolkit for programs that draw their own frame: an immediate-mode context (`UIContext`) with windows, menus, popups, text fields, lists, tabs, trees, tooltips and a layout saver; an older set of retained widgets; a draw list with layers and stacking scopes; themes; UTF-8 text editing with undo and clipboard; a JSON UI document system with a runtime and an editor model; an inspector and a style editor; and the text system it draws with (`winfont`: stb_truetype atlas, measure, styled draw). Renderers for OpenGL 4.5 and for Vulkan (on `vk_core`), a texture loader for each, a Win32 platform backend and a Linux platform file are included. MIT, except the two third-party files named under "Licence".
 
 Extracted from a game engine's `ui/` folder and `winfont`; names were kept (`UIContext`, `UIButton`, `GameTextStyles`, files named `ui_*`), there is no namespace.
 
@@ -19,13 +19,14 @@ gui/
                UIInputState, UIPlatform interface, documents, inspector, style editor,
                file picker, atomic_file, sys_dir
   font/        winfont: winfont.h, winfont_textbox.h, GL and Vulkan font backends
-  backends/    ui_renderer_gl.*  ui_renderer_vk.*  ui_platform_win32.*  ui_input_mapper_adapter.*
+  backends/    ui_renderer_gl.*  ui_renderer_vk.*  ui_texture_gl.*  ui_texture_vk.*  ui_texture_rows.h
+               ui_platform_win32.*  ui_platform_linux.*  ui_input_mapper_adapter.*
   shaders/     GLSL sources, gui_spirv.h (generated), gen_gui_spirv.py
   third_party/ json.hpp, stb_truetype.h
   tests/       native tests, build_and_run.bat
 ```
 
-The renderers are not called `gui_renderer_*` and there is no `gui_platform_linux`: file names were not changed when the code left the engine. The engine's own `UIRenderer` facade (a thin switch between the GL and Vulkan renderer, taking an engine render context) is not part of this module. Use `UIRendererGL` or `UIRendererVK` directly.
+The renderers are not called `gui_renderer_*`: file names were not changed when the code left the engine. The engine's own `UIRenderer` facade (a thin switch between the GL and Vulkan renderer, taking an engine render context) is not part of this module. Use `UIRendererGL` or `UIRendererVK` directly.
 
 ## Include paths
 
@@ -39,6 +40,7 @@ A program puts these folders on its include path:
 | `math` | `rect2d.h`, `MathUtils.h`, `color_srgb.h` (all files) |
 | `sys_log` | `sys_log.h` (all files) |
 | `utf8conv` | `utf8conv.h` (Win32 platform backend) |
+| `png_loader` | the two texture files only (`png_loader.h`); its `.cpp` needs `zip_reader` on the path as well |
 | `vk_core`, `vk_core\third_party`, `vk_pipeline_variants` | Vulkan files only; define `VK_NO_PROTOTYPES` |
 | `input` | the mapper adapter only (`input_mapper.h`) |
 
@@ -52,7 +54,10 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 | Font | `font\winfont_gl4_impl.cpp`: the one translation unit that defines `WINFONT_IMPLEMENTATION` (stb_truetype and the `winfont` statics). Needed with either renderer |
 | OpenGL | `font\winfont_backend_gl.cpp`, `backends\ui_renderer_gl.cpp` |
 | Vulkan | `font\winfont_backend_vk.cpp`, `backends\ui_renderer_vk.cpp` |
+| Texture loader, OpenGL (optional) | `backends\ui_texture_gl.cpp` (with `backends\ui_texture_rows.h`), plus `png_loader\png_loader.cpp` and `zip_reader\zip_reader.cpp` |
+| Texture loader, Vulkan (optional) | `backends\ui_texture_vk.cpp` (with `backends\ui_texture_rows.h`), plus `png_loader\png_loader.cpp` and `zip_reader\zip_reader.cpp` |
 | Windows platform | `backends\ui_platform_win32.cpp` (clipboard, cursors, double-click time, modifier keys) |
+| Linux platform | `backends\ui_platform_linux.cpp` (in-memory clipboard, no cursor change, 0.5 second double-click; no OS header, so it compiles on any system) |
 | `input` adapter | `backends\ui_input_mapper_adapter.cpp`, with `input\input_mapper.cpp` and `input\input_names.cpp` |
 | Siblings | `sys_log\sys_log.cpp` always; the `vk_core` sources (see its README) for Vulkan |
 
@@ -65,11 +70,12 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 | `math` | everything (`rect2d.h`, `MathUtils.h`, `color_srgb.h`) |
 | `sys_log` | everything (`LOG_*`; link `sys_log.cpp`, or provide `Log::write`) |
 | `utf8conv` | `backends\ui_platform_win32.cpp` |
-| `vk_core`, `vk_pipeline_variants` | the two Vulkan files, `backends\ui_renderer_vk.*` and `font\winfont_backend_vk.*` |
+| `vk_core`, `vk_pipeline_variants` | the Vulkan files: `backends\ui_renderer_vk.*`, `font\winfont_backend_vk.*`, and `backends\ui_texture_vk.*` (`vk_core` only) |
+| `png_loader`, and through it `zip_reader` | the two texture loaders only, `backends\ui_texture_gl.*` and `backends\ui_texture_vk.*` (and the header they share, `ui_texture_rows.h`) |
 | `input` | only `backends\ui_input_mapper_adapter.*` |
 | `inifile` | the tests (`input_mapper.cpp` is built with it there) |
 
-`png_loader` is not used yet: the module ships no texture loader (see `UITextureBackend` below).
+A host that installs its own `UITextureBackend` needs neither `png_loader` nor `zip_reader`.
 
 ## What the host provides
 
@@ -79,13 +85,14 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 2. Canvas size, every frame. `UIContext::SetCanvasSize(Vec2)`; `UIInputState::BeginFrame(false, logicalW, logicalH)` (the logical size the pointer is mapped into); the renderer's `SetScreenSize(canvasW, canvasH)` and, on Vulkan, the font backend's own `VulkanFontBackend::SetScreenSize(canvasW, canvasH)`. The argument of every `SetScreenSize` is the CANVAS size in UI pixels: the same width and height given to `UIContext::SetCanvasSize`, to `BeginFrame` as the logical size, and used for the projection. It is not the size of the window or the swapchain. The Vulkan viewport and scissor, and the GL scissor, are the canvas size times the framebuffer scale, so passing the real target size as well as a scale applies the scale twice. `SetFramebufferScale(sx, sy)` on the renderer and on the font backend (call it before `Render`) carries the ratio of real target pixels to canvas pixels: target = canvas x scale. Example: a 1920 x 1080 canvas drawn into a 3840 x 2160 target passes `SetScreenSize(1920, 1080)` and `SetFramebufferScale(2, 2)`. `1, 1` when the canvas is the framebuffer; set it back to `1, 1` after `Render` if later draws in the frame are 1:1. The Vulkan font backend does not take its size from the renderer, so call its `SetScreenSize` too; left unset it falls back to the swapchain extent and then multiplies by the scale, which is wrong whenever the canvas differs from the swapchain. The GL font backend has no `SetScreenSize`: it takes the canvas size from the font set (`UIFontSet::SetScreenSizeAll`, which `Render` calls with the renderer's size), uses the host's `glViewport`, and scales only its scissor by `SetFramebufferScale`. The default canvas is 1920 x 1080 until `SetCanvasSize` is called. The `UIRetainedHost::canvas` has the same default.
 3. An input sample: `UIInput_SetSampler(sampler)` with `UIInputSample (*)(bool asOpenGLCoords)`. Fill `x`, `y` (client pixels), `clientWidth`, `clientHeight`, `leftDown`, `rightDown`, `middleDown`, `wheelAccum` (a running counter), `focused`, `keyMods` (`UIPlatformWin32_KeyMods()` on Windows) and `timeSeconds`. Without a sampler every frame reads as an empty sample.
 4. Text and key events, from the window: `UITextInputEvents::PushChar(utf16CodeUnit)` for characters and `PushEditKey(vk, modifiers)` for edit keys (numbers are Win32 virtual-key values); `UINavigationEvents::Push(UINavigationKey)` for navigation keys and `UINavigationEvents::SetHeld(keys)` for keys currently held (`UINavigationWin32::TryMapVirtualKey` maps a virtual key to a `UINavigationKey`). The queues are drained by `UIInputState::BeginFrame`.
-5. Textures. Install a `UITextureBackend` (`Load`, `Destroy`, `FlippedV`) with `UIAtlas_SetTextureBackend(&backend)` before the first `UIAtlas_Register`, and call `UIAtlas_ShutdownAll()` before the graphics device goes away. `UITextureId` is what the renderer hands to the GPU: on OpenGL the texture name, on Vulkan `(uintptr_t)const VkTexture*`. `FlippedV()` must say whether row 0 of the loaded image is at v = 1 (true for the usual OpenGL upload with a vertical flip; false for Vulkan with no flip); the atlas cache flips the region V values to match (see `LESSONS.md`). Colour textures are sRGB.
+5. Textures. The module ships a loader for each renderer (below); `UIAtlas_SetTextureBackend(UITextureGL_Backend())` or `UIAtlas_SetTextureBackend(UITextureVK_Backend(ctx))` before the first `UIAtlas_Register`, and `UIAtlas_ShutdownAll()` before the graphics device goes away. A host may instead install its own `UITextureBackend` (`Load`, `Destroy`, `FlippedV`) with `UIAtlas_SetTextureBackend(&backend)`. `UITextureId` is what the renderer hands to the GPU: on OpenGL the texture name, on Vulkan `(uintptr_t)const VkTexture*`. `FlippedV()` must say whether row 0 of the loaded image is at v = 1 (true for the usual OpenGL upload with a vertical flip; false for Vulkan with no flip); the atlas cache flips the region V values to match (see `LESSONS.md`). Colour textures are sRGB.
 6. Themes: `RegisterAllScreenThemes()` once, then `SetActiveScreenTheme(name)`. Three themes ship: `default`, `windows-light`, `windows-dark`. A program with its own themes calls `RegisterScreenTheme(name, factory)` first. The active theme is `g_screenTheme`, with its colours mirrored in `g_uiTheme` (both defined by the module); bind widgets to `g_uiTheme`.
 7. Retained `ConfirmDialog` and other retained code that needs a draw list, an input state and fonts: `UIRetainedHost_Set({ &drawList, &input, &fonts, Vec2(w, h) })` once. Before that call the retained dialog does nothing.
 
 **OpenGL**
 
 - A header named `gui_gl_loader.h` on the include path, which includes the program's OpenGL loader (a generated one from `glgen`, glew, glad). The module ships none; the GL files include it and need OpenGL 4.5 functions (DSA, persistent mapping).
+- `glViewport(0, 0, targetW, targetH)` with the REAL size of the target in pixels, before `Render`. The renderer never sets the viewport; only its scissors are derived (canvas size times the framebuffer scale). With the 3840 x 2160 example of item 2 (a 1920 x 1080 canvas), that is `glViewport(0, 0, 3840, 2160)`, `SetScreenSize(1920, 1080)` and `SetFramebufferScale(2, 2)`; a viewport left at the canvas size draws the UI into a quarter of the target.
 - `winfont::GLFontBackend::OnFrameBegin()` once per frame, before any text is drawn, and `renderer.SetScreenSize(canvasW, canvasH)` (canvas size, see item 2). Start-up: `fontBackend.Init()` and `renderer.Init()` with the context current, then the font set. Shutdown while the context is still current: `UIAtlas_ShutdownAll()`, `UIFontSet::Destroy()`, `renderer.Shutdown()`, `fontBackend.Shutdown()`.
 
 **Vulkan**
@@ -95,10 +102,22 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 - A screen pass open when `Render` is called (`VK_BeginScreenPass` or `VK_EnsureScreenPass`): the renderer draws into the open pass and never opens or ends one. Its pipelines come from `vk_pipeline_variants` per target format (SDR and HDR scene format are both built).
 - Start-up: `fontBackend.Init(ctx)` (baking a font creates its atlas through it), `renderer.Init(ctx)`, then the font set. Shutdown: `UIAtlas_ShutdownAll()`, `UIFontSet::Destroy()` (the fonts' atlases), `renderer.Shutdown(ctx)`, `fontBackend.Shutdown(ctx)`, then `VK_Shutdown`.
 
+**Textures** (optional: the module's own loaders)
+
+- `UITextureGL_Backend()` (`backends\ui_texture_gl.h`) and `UITextureVK_Backend(VkContext& ctx)` (`backends\ui_texture_vk.h`) each return a `UITextureBackend*` that the module owns (one object per process; do not delete it). Install it with `UIAtlas_SetTextureBackend(...)`.
+- `Load` decodes the PNG with `png_loader` to RGBA8 whatever the file's layout (grey, grey+alpha, palette, RGB, 16-bit, `tRNS`), and uploads it as an sRGB texture with clamp-to-edge. With `nearest` false it has a full mip chain and linear filtering; with `nearest` true one level and point filtering. When a file cannot be decoded or uploaded `Load` returns false and logs one line with the file name and the reason. The path is opened as `png_loader` opens a narrow path.
+- Handle and row order, fixed by the renderers: on OpenGL the `UITextureId` is the GL texture name, the bottom image row is uploaded first (image row 0 at v = 1) and `FlippedV()` is true. On Vulkan it is `(uintptr_t)const VkTexture*`, the top row is uploaded first and `FlippedV()` is false. The Vulkan backend keeps each `VkTexture` in its own allocation so the address stays put while the id is in use. `ui_texture_rows.h` holds the decode and row-order helpers both backends call, so the tests can run them without a GPU.
+- Vulkan `Destroy` goes through `VK_DestroyTexture`, which is deferred (image, view and sampler are freed once the frame slot that may sample them has finished, with no wait for the device). Do not destroy a texture before a draw list that uses it has been rendered.
+- Lifetime. The OpenGL backend needs the host's GL context current for `Load` and `Destroy`; call `UIAtlas_ShutdownAll()` while it is still current, before the context is destroyed. The Vulkan backend keeps a reference to the `ctx` it was given, so `ctx` must outlive its textures; call `UIAtlas_ShutdownAll()` before `VK_Shutdown`. Asking `UITextureVK_Backend` for another context while textures of the first are alive is refused and logged.
+
 **Windows**
 
 - `UIPlatformWin32_Install(hwnd, gameCursor)` once, `UIPlatformWin32_Shutdown()` at exit. The cursor shape the UI wants is chosen per frame; the host forwards `WM_SETCURSOR` for the client area: `SetCursor(UIPlatformWin32_Cursor(gameCursor))` and return `TRUE`. Without it the cursor never changes shape (text beam, resize, move).
 - Clipboard and double-click time come from the same backend. Without `UIPlatformWin32_Install` (and on a platform with no backend, as intended on Linux) `UIPlatform` is an in-memory default: copy and paste work inside the program only, no cursor change, a fixed double-click time. A different platform layer can implement `UIPlatform` and pass it to `UIPlatform_Set`.
+
+**Linux**
+
+- `UIPlatformLinux_Install()` (`backends\ui_platform_linux.h`) once. It installs the portable `UIPlatform`: an in-memory clipboard (copy and paste work inside the program only), no cursor change and a 0.5 second double-click time. The system clipboard and the cursor shapes are not available, because the shared `window` module has no calls for them yet. The file includes no OS header and also compiles on Windows.
 
 **With the `input` module** (optional): `UIInputMapperAdapter_Install(&mapper)` once and `UIInputMapperAdapter_Fill(input)` each frame right after `input.BeginFrame(...)`. It copies the actions `ui_left`, `ui_right`, `ui_up`, `ui_down`, `ui_next`, `ui_prev`, `ui_accept` and `ui_back` (pressed and held) into `input.actionNav`, and routes text-field navigation suppression to `InputMapper::SetSuppressed`. Register those eight actions in your mapper. Without the adapter, raw keys pushed through `UINavigationEvents` still navigate (arrows, Tab, Enter, Escape); gamepads and rebinding are what you lose, and widgets that read only the action fields (`UIFocusGroup`, the modal helper in `ui_modal.h`) do not respond to the keyboard.
 
@@ -266,8 +285,8 @@ The OpenGL frame needs the host's `gui_gl_loader.h`; the compile test supplies a
 - One GUI per process. The text-event and navigation queues, the focus group, tooltip state, inspector, style editor and the active theme are process-wide. Several `UIContext` objects work, with their own widget state and tooltip dwell, but they share those.
 - Edit keys keep Win32 virtual-key numbering. A platform that is not Windows maps its keys to those numbers.
 - A new window accepts input one frame after it first appears.
-- No Linux platform backend. The intent is that on Linux `UIPlatform` stays the in-memory default: no system clipboard and no cursor shapes (nothing has been run there). The shared `window` module has neither yet.
-- No texture loader: the host implements `UITextureBackend` (a PNG loader and a texture upload). Texture loaders for the two backends are planned.
+- The Linux platform file is the in-memory default under the Linux name: no system clipboard and no cursor shapes (nothing has been run on Linux). The shared `window` module has neither yet.
+- The texture loaders decode with `png_loader`, which reads PNG only, and upload RGBA8 only; no compressed formats, no texture arrays, no anisotropic filtering, and no zip archive paths (a path is a file).
 - UI documents default their theme name to `kenney`, a theme this module does not ship. A host that uses documents registers its own theme under the name the document asks for (`RegisterScreenTheme`), or sets the document's `theme` field before it is resolved. An unknown name falls back to `default` and logs an error.
 - Regenerating `shaders\gui_spirv.h` needs `glslangValidator` and `glslc` of the versions named in `shaders\gen_gui_spirv.py`; the output bytes depend on the compiler version. The committed header is the source of truth, and `python shaders\gen_gui_spirv.py --check` says whether this machine's tools reproduce it. `winfont_common.glsl` exists twice, in `font\` and in `shaders\`; keep the two identical (`tests\check_standalone.py` checks).
 - See "What has been tested, and what has not" below for what has and has not run.
@@ -278,14 +297,14 @@ The OpenGL frame needs the host's `gui_gl_loader.h`; the compile test supplies a
 gui\tests\build_and_run.bat [c++17|c++20] [noproof]
 ```
 
-MSVC (found through `vswhere`), Python 3 on `PATH`, and `arial.ttf` in the Windows font folder (or set `GUI_TEST_FONT` to another `.ttf`). It runs, in order: `check_standalone.py` (include seams); `shaders\gen_gui_spirv.py --check` (SKIP when `glslangValidator` or `glslc` is missing); `tests\run_suites.py`, which compiles and runs 20 native suites against this repository's sources only and then the mutation proofs, each of which disables one behaviour in a copy of one source and requires the named assertion to fail (`noproof` leaves those out). It also compiles the README sketch. Exit code 0 only if everything passes. No GPU, no window; output goes to `tests\build\`. `tests\fixtures\` holds two UI documents and an input-action table copied from the engine, used as test data.
+MSVC (found through `vswhere`), Python 3 on `PATH`, and `arial.ttf` in the Windows font folder (or set `GUI_TEST_FONT` to another `.ttf`). It runs, in order: `check_standalone.py` (include seams); `shaders\gen_gui_spirv.py --check` (SKIP when `glslangValidator` or `glslc` is missing); `tests\run_suites.py`, which compiles and runs 21 native suites against this repository's sources only and then the mutation proofs, each of which disables one behaviour in a copy of one source and requires the named assertion to fail (`noproof` leaves those out). It also compiles the README sketch. Exit code 0 only if everything passes. No GPU, no window; output goes to `tests\build\`. `tests\fixtures\` holds two UI documents and an input-action table copied from the engine, used as test data.
 
 ## What has been tested, and what has not
 
-- Built and tested with MSVC on Windows 11, C++17 (C++20 with `/Zc:char8_t-`): the 20 native suites listed by `tests\run_suites.py --list` (widgets, windows, text editing, documents, draw order and batching, atlas cache, file picker, inspector and style editor, platform and input), the mutation proofs, the include-seam check, the shader header check, and a compile of the frame-loop sketch. They need no GPU and no window.
-- The Vulkan renderer, the Vulkan font backend and the Win32 platform file compile and link in this repository, but no GPU test runs here. GPU runs were done in the program the module was extracted from, on one NVIDIA GPU, with OpenGL 4.5 and Vulkan 1.3. The HDR10 output path has never run on a real HDR display.
-- The two OpenGL `.cpp` files (`ui_renderer_gl.cpp`, `winfont_backend_gl.cpp`) have never been compiled in this repository, because the module has no GL loader; only their headers are parsed, through a stand-in loader header in the README sketch test.
-- Nothing has been built or run on Linux yet: not the core, not the font code, not `sys_dir` or `atomic_file`. Statements about Linux in this file describe what is intended.
+- Built and tested with MSVC on Windows 11, C++17 (C++20 with `/Zc:char8_t-`): the 21 native suites listed by `tests\run_suites.py --list` (widgets, windows, text editing, documents, draw order and batching, atlas cache, file picker, inspector and style editor, platform and input, PNG decode and texture row order, the Linux platform file), the mutation proofs, the include-seam check, the shader header check, and a compile of the frame-loop sketch. They need no GPU and no window.
+- The Vulkan renderer, the Vulkan font backend and the Win32 platform file compile and link in this repository, but no GPU test runs here. The same holds for the Vulkan texture loader, `ui_texture_vk.cpp`: the test run compiles it (no link, no device), and its decode and row-order helpers are tested through `ui_texture_rows.h`. What `Load` does with a real device (the sRGB texture, the mip chain, the deferred `Destroy`) has not run. GPU runs were done in the program the module was extracted from, on one NVIDIA GPU, with OpenGL 4.5 and Vulkan 1.3. The HDR10 output path has never run on a real HDR display.
+- The three OpenGL `.cpp` files (`ui_renderer_gl.cpp`, `winfont_backend_gl.cpp`, `ui_texture_gl.cpp`) are not compiled by this module's tests, because the module has no GL loader; only their headers are parsed, through a stand-in loader header in the README sketch test. `ui_texture_gl.cpp` has been compiled once by hand against a GLEW header, with no link and no run; no OpenGL context has run it here.
+- Nothing has been built or run on Linux yet: not the core, not the font code, not `sys_dir`, `atomic_file` or the Linux platform file (its behaviour is tested on Windows). Statements about Linux in this file describe what is intended.
 - The tests need an Arial font file in the Windows font folder, or `GUI_TEST_FONT` pointing at another `.ttf` file.
 
 ## Licence

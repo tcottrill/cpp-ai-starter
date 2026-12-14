@@ -48,10 +48,10 @@ FONT = font_path()
 
 # The include-path contract (README.md) plus what the tests themselves use:
 # joystick.h and input_mapper.h (input), window_keys.h (window), vk_present_policy.h
-# (vk_core), and the test fixtures.
+# (vk_core), zip_reader.h (png_loader.cpp needs it) and the test fixtures.
 CONTRACT = ['MODULE', 'MODULE/core', 'MODULE/font', 'MODULE/backends', 'MODULE/third_party',
-            'math', 'sys_log', 'utf8conv', 'vk_core', 'vk_core/third_party', 'vk_pipeline_variants']
-TEST_ONLY = ['input', 'inifile', 'window', 'MODULE/tests/fixtures']
+            'math', 'sys_log', 'utf8conv', 'png_loader', 'vk_core', 'vk_core/third_party', 'vk_pipeline_variants']
+TEST_ONLY = ['input', 'inifile', 'window', 'zip_reader', 'MODULE/tests/fixtures']
 
 
 def inc_dirs(names):
@@ -145,6 +145,9 @@ SUITES = {
     'platform': dict(
         sources=[T('ui_platform_test.cpp')] + core('ui_platform.cpp', 'ui_input.cpp', 'ui_text_input_events.cpp'),
         libs=[], includes=CORE_ONLY_INCLUDES, warn=[], proof='proof_platform'),
+    'texture_decode': dict(
+        sources=[T('ui_texture_decode_test.cpp'), 'png_loader/png_loader.cpp', 'zip_reader/zip_reader.cpp'] +
+            ['gui/backends/ui_platform_linux.cpp'] + core('ui_platform.cpp'), libs=[]),
     'text_editing': dict(
         sources=[T('ui_text_editing_test.cpp')] + core('ui_text_input_events.cpp', 'ui_element.cpp') + [LOG] +
             core('ui_platform.cpp'), args=['FONT'], proof='proof_text_editing'),
@@ -254,6 +257,27 @@ def compile_readme_example():
         print(r.stdout + r.stderr)
         raise Failure('readme_example: the README sketch does not compile')
     return 'compiles (compile only)'
+
+
+def compile_texture_vk():
+    """ui_texture_vk.cpp needs a Vulkan device to run: compile only, warnings are errors.
+    (The OpenGL twin, ui_texture_gl.cpp, needs the host's GL loader header and is not compiled here.)"""
+    workdir = BUILD / 'texture_vk_compile'
+    if workdir.exists():
+        shutil.rmtree(workdir, ignore_errors=True)
+    workdir.mkdir(parents=True, exist_ok=True)
+    rsp = workdir / 'compile.rsp'
+    rsp.write_text('\n'.join(['/nologo', '/EHsc', '/std:' + STD, '/W3', '/WX', '/utf-8', '/DNOMINMAX'] +
+                             (['/Zc:char8_t-'] if STD != 'c++17' else []) +
+                             ['/DVK_NO_PROTOTYPES', '/c'] + ['/I"%s"' % p for p in inc_dirs(CONTRACT)] +
+                             ['"%s"' % (MODULE / 'backends' / 'ui_texture_vk.cpp')]), encoding='utf-8')
+    r = subprocess.run('cl.exe @"%s"' % rsp, shell=True, cwd=workdir, capture_output=True, text=True,
+                       errors='replace')
+    (workdir / 'build.log').write_text(r.stdout + r.stderr, encoding='utf-8')
+    if r.returncode != 0:
+        print(r.stdout + r.stderr)
+        raise Failure('texture_vk_compile: ui_texture_vk.cpp does not compile')
+    return 'compiles (compile only, no device)'
 
 
 # ----------------------------------------------------------------------------
@@ -617,6 +641,15 @@ def main():
             failed = True
             results.append(('FAIL', 'readme_example', str(f), ''))
             print('FAIL readme_example: %s' % f, flush=True)
+    if ONLY is None:
+        try:
+            note = compile_texture_vk()
+            results.append(('PASS', 'texture_vk_compile', note, ''))
+            print('PASS texture_vk_compile: ' + note, flush=True)
+        except Failure as f:
+            failed = True
+            results.append(('FAIL', 'texture_vk_compile', str(f), ''))
+            print('FAIL texture_vk_compile: %s' % f, flush=True)
     for n in names:
         t0 = time.time()
         try:

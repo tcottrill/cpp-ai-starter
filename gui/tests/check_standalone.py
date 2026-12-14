@@ -34,7 +34,7 @@ GUI_GLOBS = ['core/*.h', 'core/*.cpp', 'font/*.h', 'font/*.cpp',
 # The include-path contract (README.md "Include paths"), as folders.
 CONTRACT_DIRS = [MODULE, MODULE / 'core', MODULE / 'font', MODULE / 'backends',
                  MODULE / 'third_party', SHARED / 'math', SHARED / 'sys_log',
-                 SHARED / 'utf8conv', SHARED / 'vk_core', SHARED / 'vk_core' / 'third_party',
+                 SHARED / 'utf8conv', SHARED / 'png_loader', SHARED / 'vk_core', SHARED / 'vk_core' / 'third_party',
                  SHARED / 'vk_pipeline_variants', SHARED / 'input']
 HOST_PROVIDED = {'gui_gl_loader.h'}
 
@@ -51,6 +51,7 @@ SCOPED = {
     'vk_core.h': ['*_vk.*'], 'vk_frame_alloc.h': ['*_vk.*'], 'vk_pipeline_variants.h': ['*_vk.*'],
     'gui_gl_loader.h': ['*_gl.*'],
     'input_mapper.h': ['ui_input_mapper_adapter.*'],
+    'png_loader.h': ['ui_texture_*'],
     'Windows.h': ['ui_platform_win32.*', 'atomic_file.cpp', 'sys_dir.cpp'],
     'fcntl.h': ['atomic_file.cpp'], 'unistd.h': ['atomic_file.cpp'],
 }

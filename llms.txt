@@ -14,7 +14,7 @@ Read `AGENTS.md` first. It has a table of what each module is for, one section p
 
 - [audio](audio/README.md): mixer, XAudio2/WASAPI/ALSA/PipeWire backends, WAV capture, optional OGG and MP3
 - [glgen](glgen/README.md): generates a minimal OpenGL/WGL loader from the Khronos registry
-- [gui](gui/README.md): GUI toolkit: immediate-mode UIContext, retained widgets, themes, draw list, UI documents, winfont text, GL and Vulkan renderers, Win32 platform backend
+- [gui](gui/README.md): GUI toolkit: immediate-mode UIContext, retained widgets, themes, draw list, UI documents, winfont text, GL and Vulkan renderers with PNG texture loaders, Win32 and Linux platform files
 - [inifile](inifile/README.md): ini reader and writer, one global file, batching, atomic save
 - [input](input/README.md): gamepads and joysticks on Windows and Linux, action mapper, rebinding-menu model
 - [jpeg_loader](jpeg_loader/README.md): JPEG decoder
