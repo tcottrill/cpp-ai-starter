@@ -213,6 +213,8 @@ namespace
                 glDebugMessageCallback(&OpenGLBackend::DebugThunk, this);
                 debugOn = true;
             }
+            if (!haveSrgb)
+                LOG_WARN("OpenGL: the default framebuffer is not sRGB-capable; the output will be too dark");
             std::snprintf(describe_, sizeof(describe_), "OpenGL %s, %s, sRGB framebuffer %s, debug output %s",
                           reinterpret_cast<const char*>(glGetString(GL_VERSION)),
                           reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
@@ -265,6 +267,13 @@ namespace
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
             glReadPixels(0, 0, width_, height_, GL_RGBA, GL_UNSIGNED_BYTE, bottomUp.data());
             glEnable(GL_FRAMEBUFFER_SRGB);
+            const GLenum readError = glGetError();
+            if (readError != GL_NO_ERROR)
+            {
+                ++problems_;
+                LOG_ERROR("the back buffer could not be read (glGetError 0x%04X)", static_cast<unsigned>(readError));
+                return false;
+            }
             out.w = width_;
             out.h = height_;
             out.rgba.resize(bottomUp.size());

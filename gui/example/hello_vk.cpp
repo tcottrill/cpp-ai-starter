@@ -32,17 +32,14 @@ namespace
             if (!VK_Init(ctx_, info))
                 return false;
             deviceUp_ = true;
-            if (validation)
+            if (validation && !ctx_.validationEnabled)
             {
-                if (ctx_.validationEnabled)
-                    std::snprintf(describe_, sizeof(describe_), "Vulkan, validation layer active");
-                else
-                    std::snprintf(describe_, sizeof(describe_), "Vulkan, validation requested but NOT active (layer not installed)");
+                // A run that asked for validation must not pass without it.
+                LOG_ERROR("Vulkan validation was requested (--validation) but the validation layer is not installed");
+                validationMissing_ = true;
+                return false;
             }
-            else
-            {
-                std::snprintf(describe_, sizeof(describe_), "Vulkan, validation off");
-            }
+            std::snprintf(describe_, sizeof(describe_), validation ? "Vulkan, validation layer active" : "Vulkan, validation off");
 
             // The font backend first: baking a font creates its atlas through it.
             // UseVK makes it the process-wide default backend; a font set to a
@@ -154,6 +151,7 @@ namespace
             return static_cast<int>(ctx_.validationErrorCount + ctx_.validationWarningCount);
         }
         bool DeviceLost() const override { return ctx_.deviceLost; }
+        bool ValidationMissing() const override { return validationMissing_; }
         const char* Describe() const override { return describe_; }
 
     private:
@@ -162,6 +160,7 @@ namespace
         UIRendererVK renderer_;
         winfont::VulkanFontBackend* fontBackend_ = nullptr;   // owned by winfont's default slot
         bool deviceUp_ = false;
+        bool validationMissing_ = false;
         bool frameOpen_ = false;
         char describe_[160] = "Vulkan";
     };

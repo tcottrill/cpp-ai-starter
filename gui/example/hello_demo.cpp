@@ -76,8 +76,7 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
     styles_.ResetDefaults();
 
     ui_.Bind(input_, g_uiTheme, fonts_);
-    if (!options.layoutPath.empty())
-        ui_.SetLayoutPath(options.layoutPath);
+    // No SetLayoutPath: the one window is UIWindow_NoSavedLayout, so no layout file is written.
     initialized_ = true;
     return true;
 }
@@ -184,11 +183,8 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
             modalOpen_ = true;
             ui_.Label("This popup blocks the window behind it.");
             ui_.Label("Close it with the button or Escape.");
-            if (ui_.Button("Close") || modalCloseRequested_)
-            {
-                modalCloseRequested_ = false;
+            if (ui_.Button("Close"))
                 ui_.CloseCurrentPopup();
-            }
             ui_.EndPopup();
         }
     }

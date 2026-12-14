@@ -4,7 +4,8 @@ rem Builds hello_gui.exe with MSVC from the modules in this repository.
 rem Usage: build.bat [run or selftest]
 rem   run       build, then start the program
 rem   selftest  build, then run the scripted checks (resize, minimize, input) on
-rem             both backends and check the exit codes
+rem             both backends and check the exit codes; Vulkan runs use the
+rem             validation layer when it is installed (see below)
 rem Output goes to build\ (git-ignored): objects in build\obj\, the compiler's
 rem messages in build\build.log. Nothing outside this repository is needed:
 rem vk_core carries its own Vulkan headers and finds the Vulkan loader at run
@@ -68,19 +69,31 @@ if errorlevel 1 (type build\build.log & echo LINK FAILED & exit /b 1)
 echo Built build\hello_gui.exe (compiler messages: build\build.log)
 
 if /i "%~1"=="run" start "" build\hello_gui.exe
-if /i "%~1"=="selftest" (
-    build\hello_gui.exe --backend=vk --script=resize
-    if errorlevel 1 (echo SELFTEST FAILED: vk resize & exit /b 1)
-    build\hello_gui.exe --backend=vk --script=minimize
-    if errorlevel 1 (echo SELFTEST FAILED: vk minimize & exit /b 1)
-    build\hello_gui.exe --backend=vk --script=input
-    if errorlevel 1 (echo SELFTEST FAILED: vk input & exit /b 1)
-    build\hello_gui.exe --backend=gl --script=resize
-    if errorlevel 1 (echo SELFTEST FAILED: gl resize & exit /b 1)
-    build\hello_gui.exe --backend=gl --script=minimize
-    if errorlevel 1 (echo SELFTEST FAILED: gl minimize & exit /b 1)
-    build\hello_gui.exe --backend=gl --script=input
-    if errorlevel 1 (echo SELFTEST FAILED: gl input & exit /b 1)
-    echo Selftest passed.
-)
+if /i not "%~1"=="selftest" exit /b 0
+
+rem selftest: the scripted checks on both backends. Every Vulkan run is made with
+rem --validation (the Khronos layer plus synchronization validation), so a
+rem validation message fails it. When the layer is not installed the program
+rem exits with code 3; then the Vulkan scripts are run without validation, and
+rem the final line says so. It never passes silently without validation.
+rem (These lines are not inside a parenthesised block, so %VKVAL% is read when
+rem the line runs.)
+set "VKVAL=--validation"
+set "VKNOTE=Vulkan validation active"
+build\hello_gui.exe --backend=vk --validation --script=resize
+if errorlevel 3 (set "VKVAL=" & set "VKNOTE=Vulkan validation SKIPPED: the layer is not installed")
+if errorlevel 3 echo Vulkan validation skipped because the validation layer is not installed; running the Vulkan scripts without it.
+if errorlevel 3 build\hello_gui.exe --backend=vk --script=resize
+if errorlevel 1 (echo SELFTEST FAILED: vk resize & exit /b 1)
+build\hello_gui.exe --backend=vk %VKVAL% --script=minimize
+if errorlevel 1 (echo SELFTEST FAILED: vk minimize & exit /b 1)
+build\hello_gui.exe --backend=vk %VKVAL% --script=input
+if errorlevel 1 (echo SELFTEST FAILED: vk input & exit /b 1)
+build\hello_gui.exe --backend=gl --script=resize
+if errorlevel 1 (echo SELFTEST FAILED: gl resize & exit /b 1)
+build\hello_gui.exe --backend=gl --script=minimize
+if errorlevel 1 (echo SELFTEST FAILED: gl minimize & exit /b 1)
+build\hello_gui.exe --backend=gl --script=input
+if errorlevel 1 (echo SELFTEST FAILED: gl input & exit /b 1)
+echo Selftest passed (%VKNOTE%).
 exit /b 0

@@ -21,7 +21,6 @@ public:
         std::string fontPath;     // a TrueType file
         std::string atlasPng;     // empty or missing: the demo runs without the atlas
         std::string atlasJson;
-        std::string layoutPath;   // where the context may save window positions
         bool        openModal = false;
     };
 
@@ -46,14 +45,12 @@ public:
     UIFontSet&           Fonts() { return fonts_; }
     const GameTextStyles& Styles() const { return styles_; }
 
-    bool AtlasLoaded() const { return atlasLoaded_; }
     bool QuitRequested() const { return quit_; }
 
     // For the scripted checks: drive the same path a click on the button takes,
     // and ask where the modal popup panel was drawn last frame.
     void RequestModal() { modalRequested_ = true; }
     bool ModalRect(Rect2D& out);
-    void RequestCloseModal() { modalCloseRequested_ = true; }
 
     // Where each widget was drawn last frame, and the values the widgets edit,
     // so the input script can aim the pointer and check what a click or a key did.
@@ -76,7 +73,6 @@ private:
     bool quit_ = false;
     bool openModalFirst_ = false;
     bool modalRequested_ = false;
-    bool modalCloseRequested_ = false;
 
     // Widget values (application data; the context keeps no copy).
     bool        checked_ = true;

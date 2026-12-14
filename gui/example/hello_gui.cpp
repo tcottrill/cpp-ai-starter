@@ -58,15 +58,15 @@
 namespace
 {
     constexpr int kShotFrames = 12;        // frames drawn before the picture is taken
-    constexpr int kFrameBudget = 3000;     // a scripted run that is not done by then has failed
-
-    int g_errorLines = 0;                  // error lines logged in this run
+    // Only --shot and --script runs have a frame budget: one that is not done by then
+    // has failed. A plain run has no limit and ends when the window is closed.
+    constexpr int kFrameBudget = 3000;
 
     // ---------------------------------------------------------------- logging
     // Module log lines (window, vk_core) go to the log file and the console.
     void ModuleLog(int level, const char* message)
     {
-        if (level >= 2)      { ++g_errorLines; LOG_ERROR("%s", message); }
+        if (level >= 2)      LOG_ERROR("%s", message);
         else if (level == 1) LOG_WARN("%s", message);
         else                 LOG_INFO("%s", message);
     }
@@ -562,7 +562,6 @@ namespace
             return 1;
         }
         FindAtlas(demoOptions);
-        demoOptions.layoutPath = hello_win32::ExeDir() + "hello_gui_layout.json";
         demoOptions.openModal = options.modal;
 
         std::unique_ptr<IHelloBackend> backend =
@@ -600,16 +599,21 @@ namespace
         }
         else
         {
-            LOG_ERROR("the %s backend could not be started", backend->Name());
+            LOG_INFO("the %s backend could not be started", backend->Name());
+            if (backend->ValidationMissing())
+                result = 3;   // the layer was requested and is not installed (build.bat selftest tells this apart)
         }
 
         if (ready)
         {
             const bool scripted = !options.script.empty();
             const bool shooting = !options.shot.empty();
-            int guard = 0;
-            while (window.PumpEvents() && guard++ < kFrameBudget)
+            const bool automated = scripted || shooting;   // only these have a frame budget
+            int automatedFrames = 0;
+            while (window.PumpEvents())
             {
+                if (automated && ++automatedFrames > kFrameBudget)
+                    break;   // the script or the shot did not finish: failed, reported below
                 const bool presented = app.RunFrame();
                 if (backend->DeviceLost())
                 {

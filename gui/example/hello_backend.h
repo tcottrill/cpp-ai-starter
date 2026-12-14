@@ -62,6 +62,8 @@ public:
     // debug messages of error severity and glGetError results. Zero is clean.
     virtual int  ProblemCount() const = 0;
     virtual bool DeviceLost() const { return false; }
+    // Init failed because validation was requested and the layer is not installed.
+    virtual bool ValidationMissing() const { return false; }
 
     // One line saying what ran (validation layer active or not, GL version).
     virtual const char* Describe() const = 0;
