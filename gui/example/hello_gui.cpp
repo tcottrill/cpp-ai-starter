@@ -599,9 +599,10 @@ namespace
         }
         else
         {
-            LOG_INFO("the %s backend could not be started", backend->Name());
             if (backend->ValidationMissing())
-                result = 3;   // the layer was requested and is not installed (build.bat selftest tells this apart)
+                result = 3;   // the layer was requested and is not installed: the backend already logged its one error line (build.bat selftest tells this code apart)
+            else
+                LOG_ERROR("the %s backend could not be started", backend->Name());
         }
 
         if (ready)

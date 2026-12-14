@@ -22,7 +22,7 @@ set "VSINSTALL="
 for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%i"
 if not defined VSINSTALL (echo No Visual Studio with the C++ x64 tools was found & exit /b 1)
 if "%VSCMD_ARG_TGT_ARCH%"=="" call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat" >nul
-if errorlevel 1 exit /b 1
+if not "%ERRORLEVEL%"=="0" exit /b 1
 
 cd /d "%~dp0"
 if not exist build mkdir build
@@ -53,19 +53,19 @@ set "CXX=/EHsc /std:c++17"
 
 type nul > build\build.log
 cl /c /MP %COMMON% %CXX% %GUIINC% %SIBINC% %VKINC% /Fo:build\obj\ %GUICORE% %GUIFONT% %GUIBACK% %SIBLINGS% %VKCORE% >>build\build.log 2>&1
-if errorlevel 1 (type build\build.log & echo BUILD FAILED in the gui or sibling modules & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (type build\build.log & echo BUILD FAILED in the gui or sibling modules & exit /b 1)
 cl /c /MP %COMMON% %CXX% /DUNICODE /D_UNICODE %WININC% /Fo:build\obj\ %WINDOW% >>build\build.log 2>&1
-if errorlevel 1 (type build\build.log & echo BUILD FAILED in the window module & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (type build\build.log & echo BUILD FAILED in the window module & exit /b 1)
 rem The OpenGL loader is generated C.
 cl /c %COMMON% %GUIINC% /Fo:build\obj\ %LOADER% >>build\build.log 2>&1
-if errorlevel 1 (type build\build.log & echo BUILD FAILED in the OpenGL loader & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (type build\build.log & echo BUILD FAILED in the OpenGL loader & exit /b 1)
 rem This program's own files: warnings are errors, except C4201 (nameless union),
 rem which comes from the math module's MathUtils.h in every file that includes it.
 cl /c /MP %COMMON% %CXX% /WX /wd4201 /DUNICODE /D_UNICODE %GUIINC% %SIBINC% %VKINC% %WININC% /Fo:build\obj\ %MINE% >>build\build.log 2>&1
-if errorlevel 1 (type build\build.log & echo BUILD FAILED in the example files & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (type build\build.log & echo BUILD FAILED in the example files & exit /b 1)
 
 link /nologo /SUBSYSTEM:CONSOLE /OUT:build\hello_gui.exe build\obj\*.obj user32.lib gdi32.lib shell32.lib ole32.lib shcore.lib dwmapi.lib dxgi.lib opengl32.lib >>build\build.log 2>&1
-if errorlevel 1 (type build\build.log & echo LINK FAILED & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (type build\build.log & echo LINK FAILED & exit /b 1)
 echo Built build\hello_gui.exe (compiler messages: build\build.log)
 
 if /i "%~1"=="run" start "" build\hello_gui.exe
@@ -74,26 +74,28 @@ if /i not "%~1"=="selftest" exit /b 0
 rem selftest: the scripted checks on both backends. Every Vulkan run is made with
 rem --validation (the Khronos layer plus synchronization validation), so a
 rem validation message fails it. When the layer is not installed the program
-rem exits with code 3; then the Vulkan scripts are run without validation, and
+rem exits with code 3 (exactly 3; any other non-zero code, a crash included, fails); then the Vulkan scripts are run without validation, and
 rem the final line says so. It never passes silently without validation.
 rem (These lines are not inside a parenthesised block, so %VKVAL% is read when
 rem the line runs.)
 set "VKVAL=--validation"
 set "VKNOTE=Vulkan validation active"
 build\hello_gui.exe --backend=vk --validation --script=resize
-if errorlevel 3 (set "VKVAL=" & set "VKNOTE=Vulkan validation SKIPPED: the layer is not installed")
-if errorlevel 3 echo Vulkan validation skipped because the validation layer is not installed; running the Vulkan scripts without it.
-if errorlevel 3 build\hello_gui.exe --backend=vk --script=resize
-if errorlevel 1 (echo SELFTEST FAILED: vk resize & exit /b 1)
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="3" (set "VKVAL=" & set "VKNOTE=Vulkan validation SKIPPED: the layer is not installed")
+if "%RC%"=="3" echo Vulkan validation skipped because the validation layer is not installed; running the Vulkan scripts without it.
+if "%RC%"=="3" build\hello_gui.exe --backend=vk --script=resize
+if "%RC%"=="3" set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" (echo SELFTEST FAILED: vk resize, exit code %RC% & exit /b 1)
 build\hello_gui.exe --backend=vk %VKVAL% --script=minimize
-if errorlevel 1 (echo SELFTEST FAILED: vk minimize & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: vk minimize & exit /b 1)
 build\hello_gui.exe --backend=vk %VKVAL% --script=input
-if errorlevel 1 (echo SELFTEST FAILED: vk input & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: vk input & exit /b 1)
 build\hello_gui.exe --backend=gl --script=resize
-if errorlevel 1 (echo SELFTEST FAILED: gl resize & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: gl resize & exit /b 1)
 build\hello_gui.exe --backend=gl --script=minimize
-if errorlevel 1 (echo SELFTEST FAILED: gl minimize & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: gl minimize & exit /b 1)
 build\hello_gui.exe --backend=gl --script=input
-if errorlevel 1 (echo SELFTEST FAILED: gl input & exit /b 1)
+if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: gl input & exit /b 1)
 echo Selftest passed (%VKNOTE%).
 exit /b 0
