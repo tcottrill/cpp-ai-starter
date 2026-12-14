@@ -206,14 +206,13 @@ namespace hello_platform
         LinuxWindow_ApplyArgs(argc, argv);   // -x11, -wayland; the last one wins
         if (wantOpenGL)
         {
-            // 4.5 and the compatibility profile: the gui module's shaders begin
-            // "#version 450 compatibility", which only NVIDIA's driver accepts in a core
-            // context (Mesa rejects it: "the compatibility profile is not supported").
-            // 24-bit depth and 8-bit stencil are the request's defaults.
+            // 4.5 and the core profile, the same as on Windows: the gui module's OpenGL
+            // shaders are "#version 450 core". 24-bit depth and 8-bit stencil are the
+            // request's defaults.
             LinuxGlRequest request;
             request.major = 4;
             request.minor = 5;
-            request.coreProfile = false;
+            request.coreProfile = true;
             LinuxWindow_RequestGl(request);
         }
     }
@@ -265,7 +264,7 @@ namespace hello_platform
     {
         if (!LinuxGl_CreateContext())
         {
-            info.error = "OpenGL: the window module could not make an OpenGL 4.5 compatibility-profile context (its own log line says why)";
+            info.error = "OpenGL: the window module could not make an OpenGL 4.5 core context (its own log line says why)";
             return false;
         }
         if (!aaegl_load(&GlGetProc))

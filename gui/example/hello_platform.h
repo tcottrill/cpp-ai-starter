@@ -83,8 +83,8 @@ namespace hello_platform
         std::string error;                 // set when creation failed: one line
     };
 
-    // Makes an OpenGL 4.5 context for the window (Windows: core, debug; Linux: compatibility
-    // profile, see hello_linux.cpp), current on this thread, and
+    // Makes an OpenGL 4.5 context for the window (Windows: core, debug; Linux: core, see
+    // hello_linux.cpp), current on this thread, and
     // loads the generated loader (aae_gl) for it. False and info.error when it
     // cannot be done.
     bool CreateGlContext(ISystemWindow& window, GlContextInfo& info);
