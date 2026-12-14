@@ -45,6 +45,7 @@ examples\hello_window\build.bat run
 | [png_loader](png_loader/README.md) | PNG decoder and encoder | Windows, Linux |
 | [rawinput](rawinput/README.md) | Raw Input keyboards and mice, several devices at once, device names | Windows |
 | [ref6502](ref6502/README.md) | NMOS 6502 interpreter with callback memory, tested with Klaus Dormann's functional test | any (C11) |
+| [steam](steam/README.md) | Steam layer behind a Valve-free header: init, overlay state, achievements and stats, cloud files; no-Steam backend today, the Steamworks SDK backend is not written yet | Windows, Linux |
 | [stick_shape](stick_shape/README.md) | Joystick math: dead zone, saturation, calibration, curves, 4-way gate | any (C++17) |
 | [sys_log](sys_log/README.md) | Asynchronous logger with `LOG_INFO` style macros | Windows, Linux |
 | [utf8conv](utf8conv/README.md) | UTF-8, UTF-16, UTF-32 and wide-string conversion in one header | Windows, Linux |

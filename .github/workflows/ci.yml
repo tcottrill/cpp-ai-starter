@@ -33,6 +33,7 @@ jobs:
           call layered_settings\tests\build.bat || exit /b 1
           call stick_shape\test\build.bat || exit /b 1
           call rawinput\tests\build_and_run.bat || exit /b 1
+          call steam\tests\build_and_run.bat || exit /b 1
 
   linux:
     name: Linux (g++)
@@ -50,3 +51,4 @@ jobs:
           (cd png_loader  && g++ $F -I. -I../zip_reader tests/png_loader_tests.cpp png_loader.cpp ../zip_reader/zip_reader.cpp -o /tmp/t && /tmp/t)
           (cd jpeg_loader && g++ $F -I. tests/jpeg_loader_tests.cpp jpeg_loader.cpp -o /tmp/t && /tmp/t tests/data)
           (cd webp_loader && g++ $F -I. tests/webp_loader_tests.cpp webp_loader.cpp -o /tmp/t && /tmp/t tests/data)
+          sh steam/tests/build_and_run_linux.sh

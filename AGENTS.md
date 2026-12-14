@@ -14,7 +14,7 @@ This repository holds reusable C and C++ modules for games, emulators and deskto
 
 Everything is MIT (`LICENSE`) unless a file or `THIRD_PARTY.md` says otherwise. The exceptions that matter when you choose modules:
 
-- `rawinput.h`, `rawinput.cpp` and `sys_input.h` in `rawinput` still carry GPL-3.0-or-later in their headers. Check the file headers before using them in a project that is not GPL.
+- `rawinput.h`, `rawinput.cpp` and `sys_input.h` in `rawinput` still carry GPL-3.0-or-later in their headers. Check the file headers before using them in a project that is not GPL. They cannot be linked into a program that links Valve's Steamworks SDK (see `steam`).
 - `inifile` and `utf8conv` are public domain (The Unlicense).
 - `gui\third_party\json.hpp` (nlohmann, MIT) and `gui\third_party\stb_truetype.h` (Sean Barrett, MIT or public domain) keep their authors' notices; everything else in `gui` is MIT.
 - `math\MathUtils.h` keeps Erin Catto's 2006-2007 copyright and permission notice (use, copy, modify and distribute, provided the notice appears in all copies) and has no SPDX line; `rect2d.h` and `color_srgb.h` in the same module are MIT.
@@ -53,6 +53,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | `png_loader` | PNG decoder and encoder | Windows, Linux | a program loads or writes `.png` |
 | `rawinput` | Windows Raw Input for keyboards and mice, `key[]`, `mouse_b`, callbacks, per-device state; also the neutral `sys_input.h` | Windows (`sys_input.h` also Linux) | a Windows program needs keyboard/mouse state, several mice, or key codes |
 | `ref6502` | NMOS 6502 interpreter, callback memory, Klaus test runner | any (plain C11) | any task needs a 6502 CPU. Never write a new 6502 core |
+| `steam` | Steam layer behind a Valve-free header (`stm`): init and relaunch check, per-frame pump, overlay state, achievements and stats with a batched store, cloud file calls; null backend today, the real backend needs the Steamworks SDK (not in this repository) and is not written yet | Windows, Linux | a program ships on Steam. Never commit Valve's SDK; never call the SDK directly from a program |
 | `stick_shape` | Joystick math: normalize, dead zone, saturation, calibration, curves, 4-way gate | any (plain C++17) | a program turns raw axis values into game values |
 | `sys_log` | Asynchronous logger: `LOG_INFO(...)` and friends | Windows, Linux | a program logs to a file and console |
 | `utf8conv` | UTF-8 / UTF-16 / UTF-32 / wide string conversion, one header | Windows, Linux | the program converts between `std::string` UTF-8 and `wchar_t` or other widths |
@@ -443,6 +444,31 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 
 ---
 
+## steam
+
+**What it is.** A thin Steam layer in C++17 behind one header with nothing from Valve in it: `steam.h` (namespace `stm`), `steam.cpp` (all the rules), an internal driver interface (`steam_driver.h`) and one driver file per backend. Standard library only, no other module needed, MIT. **State on 2026-12-14: only the null driver exists.** The real backend (`steam_driver_sdk.cpp`) needs the Steamworks SDK and is not written yet, so `stm::Init` returns `Unavailable` in every build today. Sources: `steam\README.md`, `steam\DESIGN.md`.
+
+**Use it for.** A program that will ship on Steam: write it against `steam.h` now; it builds and runs with no SDK and no Steam client. Not a wrapper for the whole SDK: no Steam Input, on-screen keyboard, rich presence, leaderboards, DLC, Workshop or networking.
+
+**Entry points.** `stm::SetLogCallback`, `Init(InitInfo, &reason)` (`Ok`, `Unavailable`, `Relaunching`), `Pump()` once per frame, `Shutdown()`, `Available()`, `UserId()`, `RunningOnSteamDeck()`; `OverlayActive()`, `SetOverlayCallback`, `OverlayNeedsPresent()`; `UnlockAchievement`, `ClearAchievement`, `IsAchievementUnlocked`, `IndicateAchievementProgress`, `SetStatInt` / `GetStatInt`, `SetStatFloat` / `GetStatFloat`, `StoreStatsNow()`; `CloudEnabled()`, `CloudWrite`, `CloudRead`, `CloudExists`, `CloudDelete`.
+
+**How to integrate.** Copy the folder. Compile `steam.cpp` and exactly one driver file (`steam_driver_null.cpp` today); on Linux `add_subdirectory(steam)` and link `shared_steam`. Pass a log callback. Call `Init` before creating the renderer device; on `Relaunching` exit at once; on `Unavailable` carry on. `packaging\` has SteamPipe upload templates (not yet run against a real app).
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC) and `sh tests/build_and_run_linux.sh` (g++) build and run `steam_null_tests` (the null driver) and `steam_logic_tests` (a fake driver: init results, overlay events, the stats schedule with an injected clock, argument checks, cloud limits). No SDK, no Steam client. Nothing has been run against a Steam client yet.
+
+**Rules and traps.**
+
+- Never commit anything from Valve's SDK (header, library or copied declaration), here or in a public program. It is proprietary. `steam/sdk/` is git-ignored as a guard.
+- GPL code cannot be linked with Valve's SDK: a Steam program leaves out `rawinput.h`, `rawinput.cpp`, `sys_input.h`, `input\input_backend_native.cpp` and the Linux evdev keyboard and mouse files, and takes keyboard and mouse from `window` events. A GPL program cannot use the real backend.
+- Stats are sent by `Pump`: after an achievement change on the next `Pump`, otherwise at most once every 60 seconds, and at `Shutdown`. A send Steam refuses at once is retried 60 seconds later. Unlocking an already unlocked achievement sends nothing, so an unlock repeated every frame is safe; `StoreStatsNow()` is not rate-limited.
+- The overlay callback runs inside `Pump`, after Steam's own callbacks have returned; it may call anything in `steam.h`.
+- Cloud writes are whole files of 1 byte to 100 MiB. Steam Auto-Cloud (configured on the partner site, no code) is the first choice for saves.
+- A release for another store is a second build with the null driver; one binary for both is not supported.
+- One owner thread, one Steam connection per process. Setting `STEAMWORKS_SDK_DIR` stops the CMake build with an error until the real backend exists.
+- The driver interface is internal and will change when the real backend is written; programs use `steam.h` only.
+
+---
+
 ## stick_shape
 
 **What it is.** Portable joystick shaping math, `stick_shape.h` + `.cpp`, plain C++17, includes only `<cmath>`, `<cstdint>`, `<algorithm>`. Namespace `stickshape`. No globals, no allocation. Source: `stick_shape\README.md`.
@@ -669,6 +695,8 @@ Only combinations the modules' own docs support are listed.
 - Output and input: `window`, `audio`, `input`/`rawinput` as above, `sys_log`, `inifile`. AAE is the program all of these were extracted from; its tree shows the working arrangement.
 - Video: Vulkan through `vk_core` with the surface from `window`. An emulator that paces itself to the emulated machine's frame rate asks for `VkPresentPref::LowLatency` and runs its limiter only while `VK_NeedsFrameLimiter(ctx)` is true (MAILBOX or IMMEDIATE); with FIFO (the default, or LowLatency's fallback) the display paces it and it runs no limiter.
 
+**Steam release.** `steam` with the null driver until its real backend exists. Call `stm::Init` before the renderer is created (`vk_core`'s `VK_Init` or the OpenGL context), `stm::Pump` once per frame beside `PumpEvents`, and pause from the overlay callback. Keyboard and mouse from `window` events, pads from `input`; not `rawinput` (GPL). Saves through Steam Auto-Cloud.
+
 **Wayland-only window (no `window` module).** `native_window::core` plus `native_window::egl`, as `native_window\INTEGRATION.md` describes for AAE and UltraHLE adapters. Prefer `window`.
 
 **Settings with layers.** `layered_settings` for device-over-game lookups (used for `input_devices.ini` in AAE) next to `inifile` for the main config file. Keep them on different files.
@@ -706,6 +734,7 @@ Where the tests run:
 | `png_loader` | `tests\build_and_run.bat` | `g++ ... -I../zip_reader tests/png_loader_tests.cpp png_loader.cpp ../zip_reader/zip_reader.cpp ...` |
 | `rawinput` | `tests\build_and_run.bat` | not applicable |
 | `ref6502` | `build_klaus.bat` | none documented |
+| `steam` | `tests\build_and_run.bat` | `sh tests/build_and_run_linux.sh` |
 | `stick_shape` | `test\build.bat` | none documented |
 | `sys_log` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/sys_log_tests.cpp sys_log.cpp ...` |
 | `utf8conv` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -Wconversion -I. tests/utf8conv_tests.cpp ...` |

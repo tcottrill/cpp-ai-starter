@@ -22,6 +22,10 @@ CLAUDE.local.md
 # ref6502/README.md says where to get it.
 ref6502/6502_functional_test.bin
 
+# Valve's Steamworks SDK is proprietary and is never committed. It lives
+# outside the repository; this is a guard in case a copy is put here.
+steam/sdk/
+
 # Editor and OS files
 .vs/
 .vscode/
