@@ -6,6 +6,7 @@
 #include "winfont.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 class CountingBackend : public winfont::IFontBackend
 {
@@ -141,8 +142,7 @@ int main(int argc, char** argv)
 		Check(winfont::ReadFileBytes(path, good), "the font file can be read for the failure cases");
 
 		// Failure path 1: stb_truetype rejects the font. The bytes start with a TrueType
-		// signature but hold no tables (bytes that do not start with one are not used:
-		// InitFromTTF passes stb_truetype the offset -1 for them and that is not safe).
+		// signature but hold no tables (bytes with no signature are the next block).
 		{
 			CountingBackend a;
 			winfont::Font font;
@@ -190,6 +190,62 @@ int main(int argc, char** argv)
 			Check(font.GetBackend() == &a && font.initialized && a.created == 1,
 				"the retry used the bound backend");
 			font.Destroy();
+		}
+	}
+
+	// ---- Bytes that are not a font at all: init returns false and does not crash ----
+	// stb_truetype reads the signature without a length check, so InitFromTTF must
+	// refuse data with no TrueType / OpenType signature, and data too short to hold
+	// one, before it reaches stb_truetype. Each buffer is exactly sized (a heap
+	// vector), so a read past its end is a real out-of-bounds read.
+	{
+		std::vector<uint8_t> good;
+		Check(winfont::ReadFileBytes(path, good), "the font file can be read for the not-a-font cases");
+
+		const char* const prose = "This is a plain text file, not a font. It has no tables.\n";
+		struct NotAFont { const char* name; std::vector<uint8_t> bytes; };
+		const NotAFont cases[] = {
+			{ "64 bytes of 0x55", std::vector<uint8_t>(64, 0x55) },
+			{ "64 zero bytes", std::vector<uint8_t>(64, 0x00) },
+			{ "a 3-byte buffer", std::vector<uint8_t>(3, 0x55) },
+			{ "a 15-byte buffer", std::vector<uint8_t>(15, 0x55) },
+			{ "a text file", std::vector<uint8_t>(prose, prose + std::strlen(prose)) },
+		};
+
+		for (const NotAFont& c : cases)
+		{
+			char name[160];
+
+			// The route with a backend bound to the font.
+			{
+				CountingBackend a;
+				winfont::Font font;
+				font.SetBackend(&a);
+				const bool ok = font.InitFromTTF(c.bytes.data(), c.bytes.size(), 18.0f);
+				std::snprintf(name, sizeof(name), "%s: init returns false (bound backend)", c.name);
+				Check(!ok, name);
+				std::snprintf(name, sizeof(name), "%s: the bound backend is still bound", c.name);
+				Check(font.GetBackend() == &a && a.created == 0 && !font.initialized, name);
+				std::snprintf(name, sizeof(name), "%s: a real font then initialises (bound backend)", c.name);
+				Check(font.InitFromTTF(good.data(), good.size(), 18.0f) && font.GetBackend() == &a && a.created == 1, name);
+				font.Destroy();
+			}
+
+			// The route through the default backend.
+			{
+				CountingBackend* d = new CountingBackend();
+				winfont::SetDefaultBackend(d);   // takes ownership
+				winfont::Font font;
+				const bool ok = font.InitFromTTF(c.bytes.data(), c.bytes.size(), 18.0f);
+				std::snprintf(name, sizeof(name), "%s: init returns false (default backend)", c.name);
+				Check(!ok, name);
+				std::snprintf(name, sizeof(name), "%s: the default backend is still the default", c.name);
+				Check(font.GetBackend() == d && d->created == 0 && !font.initialized, name);
+				std::snprintf(name, sizeof(name), "%s: a real font then initialises (default backend)", c.name);
+				Check(font.InitFromTTF(good.data(), good.size(), 18.0f) && d->created == 1, name);
+				font.Destroy();
+				winfont::Shutdown();
+			}
 		}
 	}
 

@@ -811,20 +811,26 @@ def proof_windows(name, suite, workdir):
 
 
 def proof_font_backend(name, suite, workdir):
-    """Two mutations of the restores of the bound backend in InitFromTTF: the opening restore removed, and the
-    three restores after the failure-path Destroy() calls removed. Each must fail its named assertion.
+    """Three mutations of InitFromTTF: the opening restore of the bound backend removed; the four restores after the
+    failure-path Destroy() calls removed; and the not-a-font guard (the offset check) made inert, which must stop the
+    process before the first not-a-font case is answered (a crash), with the earlier lines still printed. Each must
+    fail its named assertion.
     The test source is copied beside a mutated winfont.h, so its quoted include finds that header first."""
     before, after = 'backend = boundBackend;', '(void)boundBackend;'
     original = read('gui/font/winfont.h')
-    # One opening restore plus three failure-path restores; the first occurrence is the opening one.
-    if original.count(before) != 4:
-        raise Failure('font_backend: mutation must identify exactly four source expressions')
+    # One opening restore plus four failure-path restores (the not-a-font guard, the stb_truetype rejection,
+    # the pack failure, the refused atlas); the first occurrence is the opening one.
+    guard = 'if (fontOffset < 0)'
+    if original.count(before) != 5 or original.count(guard) != 1:
+        raise Failure('font_backend: mutation must identify exactly five restores and one guard')
     opening_end = original.index(before) + len(before)
     mutations = [
         ('restore', original.replace(before, after, 1),
          'FAIL: the font still reports the bound backend after baking'),
         ('restore_on_failure', original[:opening_end] + original[opening_end:].replace(before, after),
          'FAIL: after a not-a-font failure the bound backend is still bound'),
+        ('guard', original.replace(guard, 'if (false)'),
+         'PASS: the font file can be read for the not-a-font cases'),
     ]
     proved = 0
     for mname, mutated, expected in mutations:
@@ -838,7 +844,10 @@ def proof_font_backend(name, suite, workdir):
         (mutdir / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
         if result.returncode == 0 or expected not in result.stdout:
             raise Failure('font_backend: mutation %s did not fail the expected assertion' % mname)
-        print('RED PROVED: ' + mname + ' (restore of the bound backend)', flush=True)
+        if mname == 'guard' and 'PASS: 64 bytes of 0x55: init returns false (bound backend)' in result.stdout:
+            raise Failure('font_backend: mutation guard still answered the first not-a-font case')
+        print('RED PROVED: ' + mname + ' (' + ('the not-a-font guard' if mname == 'guard' else
+              'restore of the bound backend') + ')', flush=True)
         proved += 1
     return proved
 

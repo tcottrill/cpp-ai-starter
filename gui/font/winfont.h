@@ -701,7 +701,21 @@ namespace winfont
 
 			ttfBytes.assign(ttfData, ttfData + ttfSize);
 
-			if (!stbtt_InitFont(&fontInfo, ttfBytes.data(), stbtt_GetFontOffsetForIndex(ttfBytes.data(), 0)))
+			// stb_truetype reads the signature without a length check (4 bytes; 16 for a
+			// font collection's header) and returns -1 when the data is not a font; that
+			// -1 must not reach stbtt_InitFont, which would read before the buffer.
+			constexpr size_t kMinFontBytes = 16;
+			const int fontOffset = ttfBytes.size() >= kMinFontBytes
+				? stbtt_GetFontOffsetForIndex(ttfBytes.data(), 0) : -1;
+			if (fontOffset < 0)
+			{
+				LOG_ERROR("winfont: the data is not a TrueType/OpenType font (no font signature, or fewer than %d bytes)",
+					(int)kMinFontBytes);
+				Destroy();
+				backend = boundBackend;   // a rejected font keeps the bound backend, like the other failures
+				return false;
+			}
+			if (!stbtt_InitFont(&fontInfo, ttfBytes.data(), fontOffset))
 			{
 				Destroy();
 				backend = boundBackend;   // a failed bake keeps the bound backend, like the opening one
