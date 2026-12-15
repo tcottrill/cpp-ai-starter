@@ -27,6 +27,7 @@ public:
         std::string startSkin;    // a skin or theme to start with (--skin=); empty: hello-skin
         bool        showSwitcher = true;   // draw the "Skins" window (the --shot run leaves it out)
         bool        openModal = false;
+        bool        borderEditor = false;  // --border-editor (test only): draw the style editor's skin art panel
     };
 
     ~HelloDemo();
@@ -133,6 +134,7 @@ private:
     bool initialized_ = false;
     bool quit_ = false;
     bool openModalFirst_ = false;
+    bool borderEditor_ = false;
     bool modalRequested_ = false;
 
     // The skins.

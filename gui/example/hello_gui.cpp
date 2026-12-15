@@ -5,7 +5,7 @@
 // gui renderers and fonts, and the widgets of hello_demo.cpp.
 //
 //   hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input] [--skin-fields]
-//             [--skin=<name>] [--skins=<folder>] [--switcher] [--validation] [--modal] [-x11|-wayland (Linux)]
+//             [--skin=<name>] [--skins=<folder>] [--switcher] [--validation] [--modal] [--border-editor] [-x11|-wayland (Linux)]
 //
 //   --backend     vk (default) or gl
 //   --font        a TrueType file; default is the platform's (Arial on Windows,
@@ -23,6 +23,7 @@
 //   --skin        start with this skin or theme (a skin of the skins folder, or default,
 //                 windows-light, windows-dark) instead of hello-skin
 //   --skins       the folder of *.skin.json files; default: "skins" beside the atlas
+//   --border-editor  test only: draw the style editor's skin art panel (the border editor) on the skin in use
 //   --switcher    draw the "Skins" window in a --shot run too (a --shot run leaves it out
 //                 so its picture stays the same as before the window existed)
 //
@@ -125,6 +126,7 @@ namespace
         std::string skin;          // --skin=
         std::string skinsFolder;   // --skins=
         bool switcher = false;     // --switcher
+        bool borderEditor = false; // --border-editor
     };
 
     class App final : public IWindowEvents
@@ -863,6 +865,7 @@ namespace
             else if (StartsWith(a, "--skin="))      o.skin = a + 7;
             else if (StartsWith(a, "--skins="))     o.skinsFolder = a + 8;
             else if (std::strcmp(a, "--switcher") == 0)   o.switcher = true;
+            else if (std::strcmp(a, "--border-editor") == 0) o.borderEditor = true;
             else if (hello_platform::IsPlatformArg(a))    {}   // the platform's own words (-x11, -wayland), read by PrepareWindow
             else
             {
@@ -952,6 +955,7 @@ namespace
         // one the README describes, and the same bytes as before the window existed.
         demoOptions.showSwitcher = options.shot.empty() || options.switcher;
         demoOptions.openModal = options.modal;
+        demoOptions.borderEditor = options.borderEditor;
 
         std::unique_ptr<IHelloBackend> backend =
             options.backend == "gl" ? CreateOpenGLBackend() : CreateVulkanBackend();

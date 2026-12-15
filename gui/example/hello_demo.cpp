@@ -16,6 +16,7 @@
 #include "ui_draw.h"
 #include "ui_atlas_cache.h"
 #include "ui_skin_file.h"
+#include "ui_style_editor.h"
 #include "ui_theme_fields.h"
 
 namespace
@@ -84,6 +85,7 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
 {
     backendName_ = backendName ? backendName : "";
     openModalFirst_ = options.openModal;
+    borderEditor_ = options.borderEditor;
 
     // Themes first: the built-in three. This program's own skins are files.
     RegisterAllScreenThemes();
@@ -119,6 +121,16 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
         }
     }
     ResetToStartupSkin();
+    if (borderEditor_)
+    {
+        // Test only (--border-editor): the style editor's skin art panel is drawn by itself, on the
+        // theme in use, for a picture of the border editor. The editor window is not opened.
+        UIStyleEditor& editor = UIStyleEditor::Get();
+        editor.skinTools = true;
+        editor.skinArtOpen = true;
+        editor.SetSkinFolder(skinFolder_);
+        editor.SetSkinSlot("button.skin");
+    }
 
     // No UIFontSet::SetBackendAll needed here: the fonts use winfont's default
     // backend, which the graphics backend installed with UseGL or UseVK. (A
@@ -711,5 +723,7 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
         }
         ui_.EndWindow();
     }
+    if (borderEditor_)
+        UIStyleEditor::Get().DrawSkinArtPanel(ui_, g_screenTheme);
     ui_.End();
 }

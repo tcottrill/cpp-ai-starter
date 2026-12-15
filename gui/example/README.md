@@ -57,7 +57,7 @@ This builds the program inside `org.freedesktop.Sdk//26.08` and writes `dist/Hel
 
 ```
 hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input] [--skin-fields]
-          [--skin=<name>] [--skins=<folder>] [--switcher] [--validation] [--modal] [-x11|-wayland]
+          [--skin=<name>] [--skins=<folder>] [--switcher] [--validation] [--modal] [--border-editor] [-x11|-wayland]
 ```
 
 | Argument | Meaning |
@@ -68,6 +68,7 @@ hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minim
 | `--script=...` | A scripted check (below). Exits by itself; exit code 1 when a check fails, 77 when the platform cannot run the script (a SKIP). Not combinable with `--shot` |
 | `--validation` | Vulkan: the Khronos validation layer with synchronization validation, switched on the way the `vk_core` tests do (`VkInitInfo::validation` and the environment variable `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true`). Any validation error or warning makes the exit code 1. When the layer is not installed the program does not run without it: it logs one error line ("Vulkan validation was requested (--validation) but the validation layer is not installed") and exits with code 3. The Flatpak runtime has no validation layer |
 | `--modal` | Open the modal popup at start (useful with `--shot`) |
+| `--border-editor` | Test only: draw the style editor's skin art panel (the border editor, on the `button.skin` slot of the skin in use) over the demo; with `--shot` it makes a picture of that panel, for example `hello_gui --backend=vk --skin=sample-art --border-editor --shot=border_editor.png`. The style editor window itself is not opened and no skin is saved |
 | `--skin-fields` | Print the field reference of the skin file format (`UISkin_FieldReference()`) and exit; no window. The list in `../README.md`, section "Skins", is this output |
 | `--skin=<name>` | Start with this skin or theme (a skin of the `skins` folder by its `name`, or `default`, `windows-light`, `windows-dark`) instead of `hello-skin`. Every widget is then drawn exactly as the skin says; an unknown name is logged and the start-up skin is used |
 | `--skins=<folder>` | Load the `*.skin.json` files of this folder instead of the `skins` folder beside the atlas. A skin file that names the atlas as `../hello_atlas.png` finds it only when the folder is beside the atlas |
