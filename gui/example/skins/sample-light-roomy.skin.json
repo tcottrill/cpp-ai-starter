@@ -1,0 +1,23 @@
+{
+  // Sample 2: based on the built-in "windows-light", it also changes sizes, not
+  // only colours: taller rows, more space between them, wider padding, round
+  // buttons and a thicker slider. Every number is a field from the field reference
+  // (hello_gui --skin-fields); an out-of-range number is an error.
+  "skin": 1,
+  "name": "sample-light-roomy",
+  "base": "windows-light",
+  "style": {
+    "row.height": 32,
+    "row.gap": 8,
+    "button.radius": 8,
+    "button.border": 2,
+    "button.normalBorder": "#2E7D5B",
+    "button.hoveredBorder": "#1F5C42",
+    "panel.padding.left": 18,
+    "panel.padding.top": 18,
+    "panel.padding.right": 18,
+    "panel.padding.bottom": 18,
+    "slider.trackHeight": 10,
+    "slider.thumbWidth": 18
+  }
+}

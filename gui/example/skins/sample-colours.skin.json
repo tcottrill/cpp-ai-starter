@@ -1,0 +1,16 @@
+{
+  // Sample 1: colours only, about ten lines, based on the built-in "default".
+  // Copy this file, change "name" (it must be new), change the colours, press F5.
+  "skin": 1,
+  "name": "sample-colours",
+  "base": "default",
+  "style": {
+    "overlay.floatingFill": "#241B14",   // the fill of windows
+    "panel.normalBorder": "#D9A441",     // the frame of windows
+    "button.normalFill": "#7A4A1C",
+    "button.hoveredFill": "#A0652A",
+    "button.pressedFill": "#5A3410",
+    "button.normalBorder": "#D9A441",
+    "text.color": "#FFF1C8"
+  }
+}

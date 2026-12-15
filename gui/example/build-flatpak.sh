@@ -3,7 +3,7 @@
 # Builds hello_gui INSIDE org.freedesktop.Sdk//26.08 (so it links against the
 # runtime's libraries) and packages it as dist/HelloGui-x86_64.flatpak on the
 # org.freedesktop.Platform 26.08 runtime, branch "testing". The bundle carries
-# the program, the atlas, a script that runs the scripted checks
+# the program, the atlas, the skins folder, a script that runs the scripted checks
 # (hello_gui_selftest), the desktop file, the metainfo and the icon.
 #
 # Run it with bash (files on /mnt/c are not executable):
@@ -42,7 +42,10 @@ install -Dm755 "$BIN" "$STAGE/files/bin/hello_gui"
 install -Dm755 "$HERE/selftest_linux.sh" "$STAGE/files/bin/hello_gui_selftest"
 install -Dm644 "$HERE/hello_atlas.png" "$STAGE/files/share/hello_gui/hello_atlas.png"
 install -Dm644 "$HERE/hello_atlas.json" "$STAGE/files/share/hello_gui/hello_atlas.json"
-install -Dm644 "$HERE/hello.skin.json" "$STAGE/files/share/hello_gui/hello.skin.json"
+# The skins folder goes beside the atlas (the skin files name it as ../hello_atlas.png).
+for skin in "$HERE"/skins/*.skin.json; do
+  install -Dm644 "$skin" "$STAGE/files/share/hello_gui/skins/$(basename "$skin")"
+done
 install -Dm644 "$META/$ID.desktop" "$STAGE/files/share/applications/$ID.desktop"
 install -Dm644 "$META/$ID.metainfo.xml" "$STAGE/files/share/metainfo/$ID.metainfo.xml"
 install -Dm644 "$META/$ID.svg" "$STAGE/files/share/icons/hicolor/scalable/apps/$ID.svg"

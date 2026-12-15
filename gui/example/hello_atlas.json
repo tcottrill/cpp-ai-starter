@@ -53,12 +53,126 @@
         "w": 64,
         "h": 64
       }
+    },
+    {
+      "filename": "art_button_normal",
+      "frame": {
+        "x": 148,
+        "y": 4,
+        "w": 64,
+        "h": 32
+      },
+      "border": [
+        10,
+        10,
+        10,
+        10
+      ]
+    },
+    {
+      "filename": "art_button_hover",
+      "frame": {
+        "x": 148,
+        "y": 40,
+        "w": 64,
+        "h": 32
+      },
+      "border": [
+        10,
+        10,
+        10,
+        10
+      ]
+    },
+    {
+      "filename": "art_button_pressed",
+      "frame": {
+        "x": 148,
+        "y": 76,
+        "w": 64,
+        "h": 32
+      },
+      "border": [
+        10,
+        10,
+        10,
+        10
+      ]
+    },
+    {
+      "filename": "art_panel",
+      "frame": {
+        "x": 220,
+        "y": 4,
+        "w": 48,
+        "h": 48
+      },
+      "border": [
+        14,
+        14,
+        14,
+        14
+      ]
+    },
+    {
+      "filename": "art_check_frame",
+      "frame": {
+        "x": 220,
+        "y": 60,
+        "w": 32,
+        "h": 32
+      },
+      "border": [
+        9,
+        9,
+        9,
+        9
+      ]
+    },
+    {
+      "filename": "art_check_mark",
+      "frame": {
+        "x": 256,
+        "y": 60,
+        "w": 32,
+        "h": 32
+      }
+    },
+    {
+      "filename": "art_track",
+      "frame": {
+        "x": 272,
+        "y": 4,
+        "w": 48,
+        "h": 16
+      },
+      "border": [
+        8,
+        7,
+        8,
+        7
+      ]
+    },
+    {
+      "filename": "art_thumb",
+      "frame": {
+        "x": 272,
+        "y": 24,
+        "w": 24,
+        "h": 32
+      },
+      "border": [
+        9,
+        9,
+        9,
+        9
+      ]
     }
   ],
   "meta": {
     "app": "make_atlas.py",
     "size": {
-      "w": 144,
+      "w": 328,
       "h": 112
     }
   }

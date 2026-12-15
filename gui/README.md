@@ -394,6 +394,8 @@ A skin can draw buttons, panels, sliders, check boxes, tabs and other parts from
 
 The names `ui.png` and `ui.json` above are examples; use any file names.
 
+Working samples are in `example\skins\`: a colour-only skin, a light skin that also changes sizes, and a skin with pictures for buttons, the slider and the check box (`sample-art`, with art in `example\hello_atlas.png`). Run `hello_gui` and pick them in the Skin list; copy one and edit it (see `example\README.md`, "Skins in the example").
+
 ### How a picture is stretched: borders, `cornerScale`, `contentInset`
 
 A button is wider or taller than its picture, so the picture must stretch. Stretching a rounded corner makes it ugly, so with `nineSlice` the picture is cut into nine cells by four lines, and each cell stretches only as far as it should:
@@ -459,7 +461,7 @@ Pictures need the program's texture backend (`UIAtlas_SetTextureBackend`). Insta
 A skin sets the fields of the screen theme (`ScreenTheme`: its colours, sizes and spacings, and the skin slots). It cannot change:
 
 - fonts: the typeface and the pixel sizes belong to the program's `UIFontSet`; only the text scale (`text.scale`) and the text colours are in a skin;
-- which widget a skin slot applies to. Slots are theme-wide: `button.skin` applies to every button of the active theme. A program that wants one differently skinned button switches the slot on and off around that button, as the example does;
+- which widget a skin slot applies to. Slots are theme-wide: `button.skin` applies to every button of the active theme. A program that wants one differently skinned button switches the slot on and off around that button, as the example's start-up look does;
 - pictures for a widget's disabled state (a disabled widget uses the picture of its normal state with the disabled text colour), and any state beyond normal, hover, pressed and selected;
 - the layout of a program's own screens, and anything that is a widget's behaviour rather than its look.
 

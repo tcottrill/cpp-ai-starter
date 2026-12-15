@@ -11,6 +11,7 @@
 #include "ui_atlas_cache.h"
 #include "ui_context.h"
 #include "ui_input.h"
+#include "ui_skin_file.h"
 #include "winfont.h"
 #include "winfont_textbox.h"
 
@@ -20,8 +21,10 @@ public:
     struct Options
     {
         std::string fontPath;     // a TrueType file
-        std::string skinFile;     // hello.skin.json (next to the atlas it names); empty or
-                                  // missing: the demo runs with plain buttons
+        std::string skinFolder;   // the folder of *.skin.json files (beside the atlas, in "skins");
+                                  // empty or missing: the demo runs with plain buttons
+        std::string startSkin;    // a skin or theme to start with (--skin=); empty: hello-skin
+        bool        showSwitcher = true;   // draw the "Skins" window (the --shot run leaves it out)
         bool        openModal = false;
     };
 
@@ -42,9 +45,34 @@ public:
     // are the canvas size in UI pixels (the client size here).
     void Build(int canvasW, int canvasH, float dt);
 
-    // Re-reads every skin file that changed on disk (the F5 key does this) and logs how
-    // many skins were reloaded. Returns that number.
+    // Re-reads every skin file that changed on disk (the F5 key does this), logs how
+    // many skins were reloaded and shows any problem in the status line. The skin in
+    // use stays in use. Returns the number of skins reloaded.
     int ReloadSkins();
+
+    // The skin list. SkinNames() is what the "Skin" drop-down shows: the three built-in
+    // themes, then every skin of the folder that registered. SelectSkin is what a choice
+    // in the drop-down does (SetActiveScreenTheme, and from then on every widget is drawn
+    // as the skin says); it returns false, and changes nothing, for an unknown name.
+    // ResetToStartupSkin puts back the start-up look, in which only the one "Skinned
+    // button" is drawn with art. ActiveSkin is the name in use.
+    const std::vector<std::string>& SkinNames() const { return skinNames_; }
+    bool SelectSkin(const std::string& name);
+    void ResetToStartupSkin();
+    const std::string& ActiveSkin() const { return activeName_; }
+    // What loading the folder said (errors and warnings), and the status line text.
+    const UISkinMessages& SkinMessages() const { return loadMessages_; }
+    const std::string& SkinStatus() const { return status_; }
+
+    // The self-test's checks of the skin list; each returns false and says why.
+    // SamplesLoadedClean: the four sample skins are registered and loading the folder
+    // gave no error and no warning. SwitchRoundTrips: switching to each skin, to another
+    // and back leaves the theme equal to what the first switch gave. BadFileIsHarmless: a
+    // folder with one file that has an error and one good file loads the good one, names
+    // the error, and leaves the sample skins alone.
+    bool SamplesLoadedClean(std::string* why);
+    bool SwitchRoundTrips(std::string* why);
+    bool BadFileIsHarmless(std::string* why);
     // The self-test's check of the above: PrepareSkinCheck writes a scratch skin
     // (colour red), loads it, and edits the file to green; after ReloadSkins has run,
     // SkinCheckPassed says whether the theme shows green. Both clean up after themselves.
@@ -66,12 +94,14 @@ public:
 
     // Where each widget was drawn last frame, and the values the widgets edit,
     // so the input script can aim the pointer and check what a click or a key did.
-    struct Rects { Rect2D open, skinned, check, name; };
+    struct Rects { Rect2D open, skinned, check, name, skinCombo; };
     const Rects& WidgetRects() const { return rects_; }
     bool Checked() const { return checked_; }
     const std::string& Name() const { return name_; }
     int  Clicks() const { return clicks_; }
     bool ModalOpen() const { return modalOpen_; }
+    // The skin drop-down's list was open when the last frame was built.
+    bool SkinListOpen() const { return skinListOpen_; }
     // The modal popup or the File menu was open when the last frame was built.
     bool AnyPopupOpen() const { return modalOpen_ || menuOpen_; }
 
@@ -88,6 +118,23 @@ private:
     bool quit_ = false;
     bool openModalFirst_ = false;
     bool modalRequested_ = false;
+
+    // The skins.
+    std::string       skinFolder_;
+    std::vector<std::string> skinNames_;
+    UISkinMessages    loadMessages_;      // from the start-up load of the folder
+    UISkinMessages    reloadMessages_;    // from the last F5
+    std::string       status_;
+    std::string       startName_;         // the skin the program starts with
+    std::string       activeName_;
+    std::string       pendingSkin_;       // chosen in the drop-down, applied before the next frame
+    bool              startupLook_ = false;   // only the one "Skinned button" uses the button art
+    bool              startupLookAtStart_ = false;
+    bool              showSwitcher_ = true;
+    bool              skinListOpen_ = false;
+    int               skinsLoaded_ = 0;
+    void RefreshSkinNames();
+    void UpdateStatus();
 
     // Widget values (application data; the context keeps no copy).
     bool        checked_ = true;

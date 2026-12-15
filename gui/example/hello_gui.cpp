@@ -5,7 +5,7 @@
 // gui renderers and fonts, and the widgets of hello_demo.cpp.
 //
 //   hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input] [--skin-fields]
-//             [--validation] [--modal] [-x11|-wayland (Linux)]
+//             [--skin=<name>] [--skins=<folder>] [--switcher] [--validation] [--modal] [-x11|-wayland (Linux)]
 //
 //   --backend     vk (default) or gl
 //   --font        a TrueType file; default is the platform's (Arial on Windows,
@@ -20,6 +20,11 @@
 //   --validation  Vulkan: the Khronos validation layer (with synchronization checks)
 //   --modal       open the modal popup at start
 //   --skin-fields print the field reference of the skin file format and exit (no window)
+//   --skin        start with this skin or theme (a skin of the skins folder, or default,
+//                 windows-light, windows-dark) instead of hello-skin
+//   --skins       the folder of *.skin.json files; default: "skins" beside the atlas
+//   --switcher    draw the "Skins" window in a --shot run too (a --shot run leaves it out
+//                 so its picture stays the same as before the window existed)
 //
 // This file is the host: window events in, frames out. The widgets are in
 // hello_demo.cpp; the two graphics backends are in hello_vk.cpp and hello_gl.cpp;
@@ -117,6 +122,9 @@ namespace
         bool validation = false;
         bool modal = false;
         bool skinFields = false;   // print the skin field reference and exit
+        std::string skin;          // --skin=
+        std::string skinsFolder;   // --skins=
+        bool switcher = false;     // --switcher
     };
 
     class App final : public IWindowEvents
@@ -261,9 +269,15 @@ namespace
                 backend_.Render(demo_.Context().DrawList(), demo_.Fonts(), demo_.Styles(), canvasW, canvasH);
 
                 const bool wantShot = !options_.shot.empty() && presentedFrames_ + 1 >= kShotFrames;
-                presented = backend_.EndFrame(wantShot ? &shot_ : nullptr);
+                const bool wantCapture = captureNext_ && !wantShot;   // the input script's own picture
+                presented = backend_.EndFrame(wantShot ? &shot_ : wantCapture ? &capture_ : nullptr);
                 if (wantShot && presented)
                     shotTaken_ = true;
+                if (wantCapture && presented)
+                {
+                    captureNext_ = false;
+                    captureReady_ = true;
+                }
             }
             else
             {
@@ -551,6 +565,29 @@ namespace
             inputWait_ = 3;
         }
 
+        // A picture of the window is not blank when many pixels differ from its first pixel.
+        static bool PictureNonBlank(const HelloImage& img)
+        {
+            if (img.w <= 0 || img.h <= 0 || img.rgba.size() < static_cast<size_t>(img.w) * img.h * 4)
+                return false;
+            size_t other = 0;
+            for (size_t i = 4; i + 2 < img.rgba.size(); i += 4)
+                if (img.rgba[i] != img.rgba[0] || img.rgba[i + 1] != img.rgba[1] || img.rgba[i + 2] != img.rgba[2])
+                    ++other;
+            return other > 2000;
+        }
+        // Pixels whose colour differs between two pictures of the same size.
+        static int PictureDifference(const HelloImage& a, const HelloImage& b)
+        {
+            if (a.w != b.w || a.h != b.h || a.rgba.size() != b.rgba.size())
+                return a.w * a.h;
+            int count = 0;
+            for (size_t i = 0; i + 2 < a.rgba.size(); i += 4)
+                if (a.rgba[i] != b.rgba[i] || a.rgba[i + 1] != b.rgba[i + 1] || a.rgba[i + 2] != b.rgba[i + 2])
+                    ++count;
+            return count;
+        }
+
         void Aim(const Rect2D& r) { OnPointerMove(static_cast<int>(r.x + r.width * 0.5f), static_cast<int>(r.y + r.height * 0.5f)); }
         void Press() { OnPointerButton(PointerButton::Left, true, g_in.x, g_in.y); }
         void Release() { OnPointerButton(PointerButton::Left, false, g_in.x, g_in.y); }
@@ -587,6 +624,56 @@ namespace
         {
             auto rects = [this]() { return demo_.WidgetRects(); };
             inputSteps_.push_back([]() {});   // a settling frame; the widgets draw first
+
+            // The skins: the sample skins loaded cleanly, a switch away and back gives the same
+            // theme, a file with an error does not stop the others; then each skin is drawn and
+            // its picture must be a real one and differ from the start-up picture; then the
+            // drop-down itself is clicked and a skin picked with the keyboard.
+            auto checkWhy = [this](bool (HelloDemo::*test)(std::string*), std::string what) {
+                Check([this, test, what]() {
+                    std::string why;
+                    const bool ok = (demo_.*test)(&why);
+                    if (!ok)
+                        LOG_ERROR("input check detail: %s", why.c_str());
+                    return ok;
+                }, what);
+            };
+            checkWhy(&HelloDemo::SamplesLoadedClean, "the sample skins are registered and loading their folder gave no error or warning");
+            checkWhy(&HelloDemo::SwitchRoundTrips, "switching to each sample skin, away and back gives the same theme");
+            checkWhy(&HelloDemo::BadFileIsHarmless, "a skin file with an error is reported and the other skins still load");
+            inputSteps_.push_back([this]() { captureReady_ = false; captureNext_ = true; });
+            Check([this]() {
+                defaultPicture_ = capture_;
+                return captureReady_ && PictureNonBlank(defaultPicture_);
+            }, "the picture of the start-up skin is not blank");
+            for (const char* skin : { "hello-skin", "sample-colours", "sample-light-roomy", "sample-art" })
+            {
+                const std::string name = skin;
+                inputSteps_.push_back([this, name]() { demo_.SelectSkin(name); });
+                inputSteps_.push_back([]() {});
+                inputSteps_.push_back([this]() { captureReady_ = false; captureNext_ = true; });
+                Check([this, name]() {
+                    const int different = PictureDifference(capture_, defaultPicture_);
+                    LOG_INFO("skin %s: %d pixels differ from the start-up picture", name.c_str(), different);
+                    return captureReady_ && PictureNonBlank(capture_) && different > 100;
+                }, "the picture of the skin " + name + " is not blank and differs from the start-up picture");
+            }
+            inputSteps_.push_back([this]() { demo_.ResetToStartupSkin(); });
+            inputSteps_.push_back([]() {});
+            inputSteps_.push_back([this, rects]() { Aim(rects().skinCombo); });
+            inputSteps_.push_back([this]() { Press(); });
+            inputSteps_.push_back([this]() { Release(); });
+            inputSteps_.push_back([]() {});
+            Check([this]() { return demo_.SkinListOpen(); }, "a click on the Skin drop-down opened its list");
+            inputSteps_.push_back([this]() { OnKeyDown(WKEY_DOWN, false); OnKeyUp(WKEY_DOWN); });
+            inputSteps_.push_back([this]() { OnKeyDown(WKEY_RETURN, false); OnKeyUp(WKEY_RETURN); });
+            inputSteps_.push_back([]() {});
+            Check([this]() {
+                LOG_INFO("skin in use after the drop-down pick: %s", demo_.ActiveSkin().c_str());
+                return demo_.ActiveSkin() == "sample-art" && !demo_.SkinListOpen();
+            }, "choosing the next entry in the Skin drop-down switched to that skin");
+            inputSteps_.push_back([this]() { demo_.ResetToStartupSkin(); });
+            inputSteps_.push_back([]() {});
             // Skin files reload: a scratch skin is loaded, one colour in its file is changed,
             // F5 (the key that reloads skins) is pressed, and the theme must show the change.
             inputSteps_.push_back([this]() {
@@ -692,6 +779,10 @@ namespace
 
         int  checks_ = 0, skippedChecks_ = 0;
         bool skinCheckReady_ = false;   // input script: the scratch skin was written and loaded
+        bool captureNext_ = false;      // input script: keep the next presented frame as a picture
+        bool captureReady_ = false;
+        HelloImage capture_;
+        HelloImage defaultPicture_;     // input script: the start-up look, to compare the skins with
         bool expectQuit_ = false;    // input script: the last step asked to quit; the loop must end
         int  quitWait_ = 0;
         bool captureQuit_ = false;   // input script: count quit keys instead of quitting
@@ -726,6 +817,9 @@ namespace
             else if (std::strcmp(a, "--validation") == 0) o.validation = true;
             else if (std::strcmp(a, "--modal") == 0)      o.modal = true;
             else if (std::strcmp(a, "--skin-fields") == 0) o.skinFields = true;
+            else if (StartsWith(a, "--skin="))      o.skin = a + 7;
+            else if (StartsWith(a, "--skins="))     o.skinsFolder = a + 8;
+            else if (std::strcmp(a, "--switcher") == 0)   o.switcher = true;
             else if (hello_platform::IsPlatformArg(a))    {}   // the platform's own words (-x11, -wayland), read by PrepareWindow
             else
             {
@@ -754,15 +848,17 @@ namespace
     // The platform lists where the atlas may be, best first. When none exists the
     // last path is passed on anyway, so the texture loader reports the missing
     // file by name.
-    void FindAtlas(HelloDemo::Options& d)
+    void FindAtlas(HelloDemo::Options& d, const std::string& skinsOverride)
     {
         const std::vector<std::string> candidates = hello_platform::AtlasCandidates();
         std::string png = candidates.back();
         for (const std::string& c : candidates)
             if (std::filesystem::exists(std::filesystem::u8path(c))) { png = c; break; }
-        // The skin file sits next to the atlas it names (the same lookup finds both).
-        const std::filesystem::path skin = std::filesystem::u8path(png).parent_path() / "hello.skin.json";
-        d.skinFile = skin.generic_u8string();
+        // The skins folder sits next to the atlas the skins name (the same lookup finds both),
+        // unless --skins= says where it is.
+        const std::filesystem::path skins = skinsOverride.empty()
+            ? std::filesystem::u8path(png).parent_path() / "skins" : std::filesystem::u8path(skinsOverride);
+        d.skinFolder = skins.generic_u8string();
     }
 
     bool SaveShot(const std::string& path, const HelloImage& img)
@@ -807,7 +903,11 @@ namespace
             return 1;
         }
         LOG_INFO("font: %s", demoOptions.fontPath.c_str());
-        FindAtlas(demoOptions);
+        FindAtlas(demoOptions, options.skinsFolder);
+        demoOptions.startSkin = options.skin;
+        // A --shot run has no skin window unless it is asked for: the plain picture is the
+        // one the README describes, and the same bytes as before the window existed.
+        demoOptions.showSwitcher = options.shot.empty() || options.switcher;
         demoOptions.openModal = options.modal;
 
         std::unique_ptr<IHelloBackend> backend =

@@ -1,0 +1,70 @@
+{
+  // Sample 3: pictures. Based on sample-colours (a base can be another skin of the
+  // same folder), it draws buttons, the slider track and thumb and the check box
+  // from the example atlas (hello_atlas.png, one folder up) instead of colours.
+  // Every picture is a named region of hello_atlas.json (the art_* ones).
+  //
+  // nineSlice stretches the middle of a picture and keeps its corners. "border" is
+  // the size of the corners in pixels of the picture. cornerScale 1 draws the
+  // corners at the picture's own size, shrinking them in proportion when the widget
+  // is smaller than the picture, so one picture serves widgets of any height.
+  // A slot with no region of its own for a state uses its base region.
+  "skin": 1,
+  "name": "sample-art",
+  "base": "sample-colours",
+  "atlases": [
+    { "name": "hello", "image": "../hello_atlas.png", "regions": "../hello_atlas.json", "filter": "linear" }
+  ],
+  "style": {
+    "button.skin.enabled": true,
+    "button.skin.atlas": "hello",
+    "button.skin.region": "art_button_normal",
+    "button.skin.hoverRegion": "art_button_hover",
+    "button.skin.pressedRegion": "art_button_pressed",
+    "button.skin.nineSlice": true,
+    "button.skin.border": 10,
+    "button.skin.cornerScale": 1,
+    "button.skin.hoverBrightness": 1,
+    "button.skin.pressedBrightness": 1,
+
+    "panel.skin.enabled": true,
+    "panel.skin.atlas": "hello",
+    "panel.skin.region": "art_panel",
+    "panel.skin.nineSlice": true,
+    "panel.skin.border": 14,
+    "panel.skin.cornerScale": 1,
+
+    "slider.trackSkin.enabled": true,
+    "slider.trackSkin.atlas": "hello",
+    "slider.trackSkin.region": "art_track",
+    "slider.trackSkin.nineSlice": true,
+    "slider.trackSkin.border.left": 8,
+    "slider.trackSkin.border.top": 7,
+    "slider.trackSkin.border.right": 8,
+    "slider.trackSkin.border.bottom": 7,
+    "slider.trackSkin.cornerScale": 1,
+    "slider.trackHeight": 12,
+
+    "slider.thumbSkin.enabled": true,
+    "slider.thumbSkin.atlas": "hello",
+    "slider.thumbSkin.region": "art_thumb",
+    "slider.thumbSkin.nineSlice": true,
+    "slider.thumbSkin.border": 9,
+    "slider.thumbSkin.cornerScale": 1,
+    "slider.thumbSkin.hoverBrightness": 1.1,
+    "slider.thumbSkin.pressedBrightness": 0.9,
+    "slider.thumbWidth": 16,
+    "slider.thumbHeight": 22,
+
+    "checkbox.frameSkin.enabled": true,
+    "checkbox.frameSkin.atlas": "hello",
+    "checkbox.frameSkin.region": "art_check_frame",
+    "checkbox.frameSkin.nineSlice": true,
+    "checkbox.frameSkin.border": 9,
+    "checkbox.frameSkin.cornerScale": 1,
+
+    "checkbox.checkSkin.enabled": true,
+    "checkbox.checkSkin.atlas": "hello",
+    "checkbox.checkSkin.region": "art_check_mark"
+  }
+}
