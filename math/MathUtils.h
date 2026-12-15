@@ -34,10 +34,6 @@
 #include <cstdlib>
 #include <functional>
 
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4244) // int/float/double narrowing, e.g. lerp<int>
-#endif
 
 namespace aae {
 namespace math {
@@ -69,7 +65,7 @@ inline float degrees(float rad) { return rad * (180.0f / pi); }
 // Linear interpolation, a at t = 0 and b at t = 1. Works for any type with
 // +, - and * float (the vectors below, float, double; int truncates).
 template<typename T>
-inline T lerp(const T& a, const T& b, float t) { return a + (b - a) * t; }
+inline T lerp(const T& a, const T& b, float t) { return static_cast<T>(a + (b - a) * t); }
 
 template<typename T>
 inline T mix(const T& a, const T& b, float t) { return lerp(a, b, t); }
@@ -300,8 +296,26 @@ inline ivec3 clamp(const ivec3& v, const ivec3& lo, const ivec3& hi)
 }
 
 // ============================================================================
-// tvec4<T>: vec4 (float), vec4f, vec4d, vec4i. Components also read as r, g, b, a.
+// tvec4<T>: vec4 (float), vec4f, vec4d, vec4i. Components also read as
+// r, g, b, a (the same storage as x, y, z, w).
+//
+// The nameless structs inside the union are a compiler extension that MSVC,
+// GCC and Clang all support. The pragmas around the struct switch off the
+// warning about it for this declaration only, so a file that includes this
+// header sees no warning, at any warning level.
 // ============================================================================
+
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wgnu-anonymous-struct"
+#pragma clang diagnostic ignored "-Wnested-anon-types"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4201) // nameless struct/union
+#endif
 
 template<typename T>
 struct tvec4 {
@@ -327,6 +341,14 @@ struct tvec4 {
 
     T dot(const tvec4& o) const { return x * o.x + y * o.y + z * o.z + w * o.w; }
 };
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 using vec4f = tvec4<float>;
 using vec4d = tvec4<double>;
@@ -506,10 +528,6 @@ struct hash<aae::math::ivec2> {
     }
 };
 } // namespace std
-
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
 
 #ifdef AAE_RESTORE_CLAMP_MACRO
 #pragma pop_macro("clamp")
