@@ -416,6 +416,9 @@ struct UIDrawCommand
 // are resolved in emission order, so reordering never changes what a command
 // is clipped by.
 // -----------------------------------------------------------------------------
+// The most quads one tiled nine-patch may emit (centre, edges); above it the stretched form is drawn.
+inline constexpr long long kNinePatchMaxTileQuads = 4096;
+
 class UIDrawList
 {
 public:
@@ -719,6 +722,22 @@ public:
     //                source UVs are unchanged. 1.0 (default) is the behaviour
     //                described above. The target-side shrink above still
     //                applies after the scale.
+    //   tile      -- false (the default): the centre and the four edges are
+    //                stretched, as described above, and not one vertex differs
+    //                from the call without this parameter. True: the centre cell
+    //                is filled by repeating the centre art at its drawn size
+    //                (source pixels times drawScale), starting at the cell's
+    //                top-left; the last column and row are cut off by trimming
+    //                the quad and its UVs in proportion, never squeezed. The top
+    //                and bottom edge cells repeat along x and the left and right
+    //                edge cells along y the same way. The corners are the same
+    //                as without tiling. It works with either direction of v (the
+    //                OpenGL atlas convention stores v reversed): the trimmed last
+    //                row cuts the BOTTOM of the art on screen in both. No sampler
+    //                wrap is used (the art lives in an atlas): the repeats are
+    //                quads. If the repeat would need more than
+    //                kNinePatchMaxTileQuads quads, the call draws the stretched
+    //                form instead and sets *tileFellBack (when given) to true.
     //
     // When all four borders are zero the call degenerates to a single
     // AddSpriteRect, so callers can route everything through this entry
@@ -737,8 +756,11 @@ public:
         float brightness = 1.0f,
         UIDrawLayer layer = UIDrawLayer::Content,
         int zOrder = 0,
-        float drawScale = 1.0f)
+        float drawScale = 1.0f,
+        bool tile = false,
+        bool* tileFellBack = nullptr)
     {
+        if (tileFellBack) *tileFellBack = false;
         if (!texture || regionPxW <= 0 || regionPxH <= 0 ||
             rect.width <= 0.0f || rect.height <= 0.0f)
         {
@@ -858,19 +880,94 @@ public:
                           tint, brightness, layer, zOrder);
         };
 
+        // Tiling: counts first, so the guard can fall back before anything is emitted.
+        bool tileX = false, tileY = false;
+        float tw = 0.0f, th = 0.0f;
+        int cols = 0, rows = 0;
+        if (tile && drawScale > 0.0f)
+        {
+            tw = (rW - bL - bR) * drawScale;   // the centre art at its drawn size
+            th = (rH - bT - bB) * drawScale;
+            const float cellW = x2 - x1, cellH = y2 - y1;
+            if (tw > 0.0f && cellW > 0.0f)
+            {
+                tileX = true;
+                cols = (int)std::ceil(cellW / tw - 1e-4f);
+            }
+            if (th > 0.0f && cellH > 0.0f)
+            {
+                tileY = true;
+                rows = (int)std::ceil(cellH / th - 1e-4f);
+            }
+            const long long quads = (tileX && tileY ? (long long)cols * rows : 0LL) +
+                (tileX ? 2LL * cols : 0LL) + (tileY ? 2LL * rows : 0LL);
+            if (quads > kNinePatchMaxTileQuads)
+            {
+                tileX = tileY = false;
+                if (tileFellBack) *tileFellBack = true;
+            }
+        }
+
+        // A run of cells along x inside [x1, x2] or along y inside [y1, y2]: each repeat
+        // is one tile wide (tall); the last is trimmed, with its UVs in proportion. The
+        // trim is a fraction of the tile's UV span, so a reversed span (v1 > v2, the
+        // OpenGL atlas convention) cuts the same end of the art on screen.
+        auto alongX = [&](float dy0, float dy1, float sv0, float sv1)
+        {
+            for (int i = 0; i < cols; ++i)
+            {
+                const float dx0 = x1 + i * tw;
+                const float w = (std::min)(tw, x2 - dx0);
+                if (w <= 0.0f) break;
+                emit(dx0, dy0, dx0 + w, dy1, u1, sv0, u1 + (u2 - u1) * (w / tw), sv1);
+            }
+        };
+        auto alongY = [&](float dx0, float dx1, float su0, float su1)
+        {
+            for (int j = 0; j < rows; ++j)
+            {
+                const float dy0 = y1 + j * th;
+                const float h = (std::min)(th, y2 - dy0);
+                if (h <= 0.0f) break;
+                emit(dx0, dy0, dx1, dy0 + h, su0, v1, su1, v1 + (v2 - v1) * (h / th));
+            }
+        };
+
         // Row 0 (top edge)
         emit(x0, y0, x1, y1,  u0, v0, u1, v1);   // top-left corner
-        emit(x1, y0, x2, y1,  u1, v0, u2, v1);   // top edge
+        if (tileX) alongX(y0, y1, v0, v1);
+        else       emit(x1, y0, x2, y1,  u1, v0, u2, v1);   // top edge
         emit(x2, y0, x3, y1,  u2, v0, u3, v1);   // top-right corner
 
         // Row 1 (middle)
-        emit(x0, y1, x1, y2,  u0, v1, u1, v2);   // left edge
-        emit(x1, y1, x2, y2,  u1, v1, u2, v2);   // center
-        emit(x2, y1, x3, y2,  u2, v1, u3, v2);   // right edge
+        if (tileY) alongY(x0, x1, u0, u1);
+        else       emit(x0, y1, x1, y2,  u0, v1, u1, v2);   // left edge
+        if (tileX && tileY)
+        {
+            for (int j = 0; j < rows; ++j)   // centre: row by row
+            {
+                const float dy0 = y1 + j * th;
+                const float h = (std::min)(th, y2 - dy0);
+                if (h <= 0.0f) break;
+                const float sv1 = v1 + (v2 - v1) * (h / th);
+                for (int i = 0; i < cols; ++i)
+                {
+                    const float dx0 = x1 + i * tw;
+                    const float w = (std::min)(tw, x2 - dx0);
+                    if (w <= 0.0f) break;
+                    emit(dx0, dy0, dx0 + w, dy0 + h, u1, v1, u1 + (u2 - u1) * (w / tw), sv1);
+                }
+            }
+        }
+        else
+            emit(x1, y1, x2, y2,  u1, v1, u2, v2);   // center
+        if (tileY) alongY(x2, x3, u2, u3);
+        else       emit(x2, y1, x3, y2,  u2, v1, u3, v2);   // right edge
 
         // Row 2 (bottom edge)
         emit(x0, y2, x1, y3,  u0, v2, u1, v3);   // bottom-left corner
-        emit(x1, y2, x2, y3,  u1, v2, u2, v3);   // bottom edge
+        if (tileX) alongX(y2, y3, v2, v3);
+        else       emit(x1, y2, x2, y3,  u1, v2, u2, v3);   // bottom edge
         emit(x2, y2, x3, y3,  u2, v2, u3, v3);   // bottom-right corner
     }
 

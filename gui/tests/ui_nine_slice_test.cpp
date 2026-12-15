@@ -273,6 +273,99 @@ int main()
         Check(Near(UIChrome_TextFrameInset(unevenSkin, big), drawnMax(Draw(unevenSkin, big)) + 4.f), "text inset equals the drawn edge plus 4 (uneven skin border)");
     }
 
+    {
+        // Tiling (UIChromeSkin::tile, AddNinePatch's tile parameter). The six hashes above pin
+        // tile false (the draw goes through the same call with tile false). Here: 64 x 64 art,
+        // borders 16 (centre 32 x 32), into 16 + 100 + 16 by 16 + 70 + 16.
+        const Vec4 full(0.f, 0.f, 1.f, 1.f), flipped(0.f, 1.f, 1.f, 0.f);
+        auto patch = [](const Vec4& uv, const Rect2D& rect, bool tile, float scale, bool* fell = nullptr)
+        {
+            UIDrawList list;
+            list.AddNinePatch(rect, 100, uv, 64, 64, 16, 16, 16, 16, Vec4(1, 1, 1, 1), 1.f, UIDrawLayer::ContentBack, 3, scale, tile, fell);
+            return list;
+        };
+        auto same = [](const UIDrawSpriteRectCommand& a, const UIDrawSpriteRectCommand& b)
+        { return std::memcmp(&a.rect, &b.rect, sizeof a.rect) == 0 && std::memcmp(&a.uv, &b.uv, sizeof a.uv) == 0; };
+        const Rect2D target(0, 0, 132, 102);
+        const UIDrawList stretch = patch(full, target, false, 1.f);
+        const UIDrawList tiled = patch(full, target, true, 1.f);
+        Check(stretch.Size() == 9, "tile false: nine cells");
+        Check(tiled.Size() == 30, "tile true: 4 x 3 centre quads + 4 top + 4 bottom + 3 left + 3 right + 4 corners");
+        // Order: 0 TL, 1..4 top, 5 TR, 6..8 left, 9..20 centre (row-major), 21..23 right, 24 BL, 25..28 bottom, 29 BR.
+        Check(same(Cell(tiled, 0), Cell(stretch, 0)) && same(Cell(tiled, 5), Cell(stretch, 2)) &&
+              same(Cell(tiled, 24), Cell(stretch, 6)) && same(Cell(tiled, 29), Cell(stretch, 8)), "tile true: the four corners are the stretch case's");
+        {
+            bool inside = true;
+            for (int i = 9; i <= 20; ++i)
+            {
+                const auto& r = Cell(tiled, i).rect;
+                inside = inside && r.x >= 16.f - 1e-4f && r.y >= 16.f - 1e-4f && r.x + r.width <= 116.f + 1e-4f && r.y + r.height <= 86.f + 1e-4f;
+            }
+            Check(inside, "tile true: every centre quad lies inside the centre cell");
+        }
+        const auto& c00 = Cell(tiled, 9);    // column 0, row 0
+        const auto& c30 = Cell(tiled, 12);   // last column, first row
+        const auto& c02 = Cell(tiled, 17);   // first column, last row
+        const auto& c32 = Cell(tiled, 20);   // last column, last row
+        Check(Near(c00.rect.x, 16.f) && Near(c00.rect.y, 16.f) && Near(c00.rect.width, 32.f) && Near(c00.rect.height, 32.f), "tile true: the first tile starts at the centre cell's top-left, 32 x 32");
+        Check(Near(c30.rect.width, 4.f) && Near(c30.rect.height, 32.f) && Near(c30.rect.x, 112.f), "tile true: the last column is 4 wide (cut off, not squeezed)");
+        Check(Near(c02.rect.height, 6.f) && Near(c02.rect.width, 32.f) && Near(c02.rect.y, 80.f), "tile true: the last row is 6 high");
+        Check(Near(c32.rect.width, 4.f) && Near(c32.rect.height, 6.f), "tile true: the corner tile is 4 x 6");
+        // UVs: the centre spans u 0.25..0.75 and v 0.25..0.75; trimmed in proportion.
+        Check(Near(c00.uv.x, 0.25f) && Near(c00.uv.z, 0.75f) && Near(c00.uv.y, 0.25f) && Near(c00.uv.w, 0.75f), "tile true: a whole tile has the whole centre UV span");
+        Check(Near(c30.uv.x, 0.25f) && Near(c30.uv.z - c30.uv.x, 0.5f * 4.f / 32.f), "tile true: the last column's u span is 4/32 of the centre's");
+        Check(Near(c02.uv.y, 0.25f) && Near(c02.uv.w - c02.uv.y, 0.5f * 6.f / 32.f), "tile true: the last row's v span is 6/32 of the centre's, from the top of the art");
+        // Edges: top 4 quads (widths 32, 32, 32, 4), left 3 (heights 32, 32, 6); the other axis is the border's.
+        Check(Near(Cell(tiled, 1).rect.width, 32.f) && Near(Cell(tiled, 4).rect.width, 4.f) && Near(Cell(tiled, 1).rect.height, 16.f) &&
+              Near(Cell(tiled, 4).uv.z - Cell(tiled, 4).uv.x, 0.5f * 4.f / 32.f), "tile true: the top edge repeats 4 times, the last 4 wide");
+        Check(Near(Cell(tiled, 6).rect.height, 32.f) && Near(Cell(tiled, 8).rect.height, 6.f) && Near(Cell(tiled, 6).rect.width, 16.f) &&
+              Near(Cell(tiled, 8).uv.w - Cell(tiled, 8).uv.y, 0.5f * 6.f / 32.f), "tile true: the left edge repeats 3 times, the last 6 high");
+        Check(Near(Cell(tiled, 25).rect.width, 32.f) && Near(Cell(tiled, 28).rect.width, 4.f) && Near(Cell(tiled, 25).rect.y, 86.f) &&
+              Near(Cell(tiled, 21).rect.height, 32.f) && Near(Cell(tiled, 23).rect.height, 6.f) && Near(Cell(tiled, 21).rect.x, 116.f),
+              "tile true: the bottom and right edges repeat the same way");
+        // Reversed v (the OpenGL atlas convention): same quads on screen, the trimmed row still shows the TOP of the art.
+        const UIDrawList flippedStretch = patch(flipped, target, false, 1.f);
+        const UIDrawList flippedTiled = patch(flipped, target, true, 1.f);
+        Check(flippedTiled.Size() == 30, "reversed v: also 30 quads");
+        bool sameRects = true;
+        for (size_t i = 0; i < 30; ++i)
+            sameRects = sameRects && std::memcmp(&Cell(flippedTiled, (int)i).rect, &Cell(tiled, (int)i).rect, sizeof(Rect2D)) == 0;
+        Check(sameRects, "reversed v: the quads sit where they do with the normal direction");
+        {
+            const auto& whole = Cell(flippedTiled, 9);    // first tile: v from 0.75 (art top) down to 0.25
+            const auto& cut = Cell(flippedTiled, 17);     // last row: trimmed, 6 of 32
+            Check(Near(whole.uv.y, 0.75f) && Near(whole.uv.w, 0.25f), "reversed v: a whole tile spans v 0.75 to 0.25");
+            Check(Near(cut.uv.y, 0.75f) && Near(cut.uv.w, 0.75f - 0.5f * 6.f / 32.f), "reversed v: the trimmed last row starts at the top of the art and loses its bottom");
+            Check(same(Cell(flippedTiled, 0), Cell(flippedStretch, 0)) && same(Cell(flippedTiled, 29), Cell(flippedStretch, 8)), "reversed v: corners equal the stretch case's");
+        }
+        // The guard: 94 x 94 centre tiles (and more) fall back to the stretched cells.
+        {
+            bool fell = false;
+            const Rect2D huge(0, 0, 3000, 3000);
+            const UIDrawList big = patch(full, huge, true, 1.f, &fell);
+            const UIDrawList plain = patch(full, huge, false, 1.f);
+            bool equal = big.Size() == plain.Size();
+            for (size_t i = 0; equal && i < big.Size(); ++i) equal = same(Cell(big, (int)i), Cell(plain, (int)i));
+            Check(fell && big.Size() == 9 && equal, "more than 4096 quads: falls back to the stretched vertices and says so");
+            bool fellSmall = true;
+            patch(full, target, true, 1.f, &fellSmall);
+            Check(!fellSmall, "a tile that fits does not report a fallback");
+        }
+        // cornerScale 0.5 halves the tile (through the skin helper): border 8, tile 16 x 16.
+        {
+            const int sixteen[4] = { 16, 16, 16, 16 };
+            UIChromeSkin skin = MakeSkin("art", sixteen, 0.5f);
+            skin.tile = true;
+            const UIDrawList half = Draw(skin, target);
+            // centre cell 116 x 86 in tiles of 16: 8 columns x 6 rows; edges 8 + 8 + 6 + 6; corners 4.
+            Check(half.Size() == 48u + 28u + 4u && Near(Cell(half, 16).rect.width, 16.f) && Near(Cell(half, 16).rect.height, 16.f) && Near(Cell(half, 0).rect.width, 8.f),
+                  "cornerScale 0.5 with tile: border 8, tiles 16 x 16 (half of 32)");
+            skin.tile = false;
+
+            Check(Draw(skin, target).Size() == 9, "tile false through the skin helper is the nine cells");
+        }
+    }
+
     std::printf("UI nine slice tests: %d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

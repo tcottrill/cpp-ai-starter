@@ -81,6 +81,18 @@ struct UIChromeSkin
     // cornerScale. The source UVs do not change. Only used when isNinePatch.
     float       cornerScale = 0.0f;
 
+    // Tiling for nine-slice art (field "<slot>.tile"). false (the default) stretches
+    // the centre and the edges, exactly as always. true repeats the centre art at its
+    // drawn size (source pixels times the scale the border cells use: 1 when
+    // cornerScale is 0) across the centre cell, starting at its top-left, cutting off
+    // the last column and row; the edge cells repeat along their own axis. The
+    // repeats are quads in the draw list (UIDrawList::AddNinePatch), not sampler wrap,
+    // so art in an atlas works; a linearly filtered atlas bleeds neighbouring texels
+    // into tile edges, so leave a 1 to 2 pixel border of repeated edge pixels around
+    // tiling art in the atlas, or register the atlas with nearest filtering. Only used
+    // when isNinePatch.
+    bool        tile = false;
+
     // Distance (canvas px) from the rect edge to where content such as text
     // may start, for art whose visible frame (bevels, inner highlights)
     // reaches past the 9-slice border. 0 = slice border + 4 px.

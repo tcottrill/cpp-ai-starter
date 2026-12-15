@@ -147,6 +147,7 @@ static std::vector<Mutation> AllMutations()
         add("pressedBrightness", [](UIChromeSkin& u, size_t k) { u.pressedBrightness += Delta(k); });
         add("selectedBrightness", [](UIChromeSkin& u, size_t k) { u.selectedBrightness += Delta(k); });
         add("isNinePatch", [](UIChromeSkin& u, size_t) { u.isNinePatch = !u.isNinePatch; });
+        add("tile", [](UIChromeSkin& u, size_t) { u.tile = !u.tile; });
         add("border[0]", [](UIChromeSkin& u, size_t k) { u.border[0] += 1 + (int)(k % 7); });
         add("border[1]", [](UIChromeSkin& u, size_t k) { u.border[1] += 1 + (int)(k % 7); });
         add("border[2]", [](UIChromeSkin& u, size_t k) { u.border[2] += 1 + (int)(k % 7); });
@@ -300,11 +301,21 @@ int main()
             "scrollbar.trackSkin", "scrollbar.thumbSkin", "tooltip.skin", "textField.skin" };
         const char* parts[] = { ".enabled", ".nineSlice", ".atlas", ".region", ".hoverRegion", ".pressedRegion", ".selectedRegion",
             ".brightness", ".hoverBrightness", ".pressedBrightness", ".selectedBrightness", ".contentInset",
-            ".border.left", ".border.top", ".border.right", ".border.bottom", ".border", ".cornerScale" };
+            ".border.left", ".border.top", ".border.right", ".border.bottom", ".border", ".cornerScale", ".tile" };
         bool all = true;
         for (const char* slot : slots)
             for (const char* part : parts) all = all && UIThemeField_Find(std::string(slot) + part);
-        Check(all, "all 15 skin slots have all 18 sub-fields");
+        Check(all, "all 15 skin slots have all 19 sub-fields");
+    }
+
+    // Tile: a bool, default false, in every skin slot.
+    {
+        ScreenTheme t = MakeDefaultScreenTheme();
+        Check(!t.buttonSkin.tile && !t.tooltipSkin.tile, "tile defaults to false");
+        Check(UIThemeFields_Apply(t, Json{ { "button.skin.tile", true } }) && t.buttonSkin.tile && !t.panelSkin.tile, "tile is read from a skin file");
+        std::vector<UIThemeFieldError> errors;
+        Check(!UIThemeFields_Apply(t, Json{ { "panel.skin.tile", 1 } }, &errors) && !errors.empty() && errors[0].field == "panel.skin.tile", "tile must be a bool");
+        Check(UIThemeFields_Dump(t)["button.skin.tile"] == true, "tile is part of the dump");
     }
 
     // Corner scale: a number 0..4, default 0, in every skin slot.

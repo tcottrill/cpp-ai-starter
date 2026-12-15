@@ -4,6 +4,7 @@
 #ifndef UI_WIDGETS_H
 #define UI_WIDGETS_H
 
+#include <set>
 #include <string>
 
 #include "ui_draw.h"
@@ -14,6 +15,7 @@
 #include "ui_atlas_cache.h"     // UIAtlas_FindRegion + UIAtlasRegion (skin helper)
 #include "screen_theme.h"       // UIChromeSkin (skin helper)
 #include "rect2d.h"
+#include "sys_log.h"
 
 // -----------------------------------------------------------------------------
 // Two-API model
@@ -176,6 +178,17 @@ inline float UIChrome_TextFrameInset(const UIChromeSkin& skin, const Rect2D& rec
 	return border > 0.0f ? border + 4.0f : 0.0f;
 }
 
+// A tiled nine-patch that would need more than kNinePatchMaxTileQuads quads is
+// drawn stretched instead; this logs that once per skin slot (keyed by the slot's
+// address, which is stable inside g_screenTheme).
+inline void UIChrome_NoteTileFallback(const UIChromeSkin& skin)
+{
+	static std::set<const UIChromeSkin*> reported;
+	if (reported.insert(&skin).second)
+		LOG_WARN("UI skin: a tiled nine-slice (atlas '%s', region '%s') needs more than %lld quads; drawn stretched",
+			skin.atlasName.c_str(), skin.regionName.c_str(), (long long)kNinePatchMaxTileQuads);
+}
+
 // -----------------------------------------------------------------------------
 // UIChrome_TryDrawSkinned
 //
@@ -251,6 +264,7 @@ inline bool UIChrome_TryDrawSkinned(
 		// JSON loader. AddNinePatch degenerates to AddSpriteRect when all
 		// four borders are zero.
 		int edge[4];
+		bool tileFellBack = false;
 		UIChrome_NineSliceBorder(skin, region, edge);
 		const int bL = edge[0], bT = edge[1], bR = edge[2], bB = edge[3];
 
@@ -280,7 +294,7 @@ inline bool UIChrome_TryDrawSkinned(
 				Vec4(1.0f, 1.0f, 1.0f, 1.0f),
 				brightness,
 				layer, zOrder,
-				s);
+				s, skin.tile, &tileFellBack);
 		}
 		else
 		{
@@ -291,8 +305,11 @@ inline bool UIChrome_TryDrawSkinned(
 				bL, bT, bR, bB,
 				Vec4(1.0f, 1.0f, 1.0f, 1.0f),
 				brightness,
-				layer, zOrder);
+				layer, zOrder,
+				1.0f, skin.tile, &tileFellBack);
 		}
+		if (tileFellBack)
+			UIChrome_NoteTileFallback(skin);
 	}
 	else
 	{

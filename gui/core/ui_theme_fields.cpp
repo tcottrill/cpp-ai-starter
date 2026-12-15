@@ -155,6 +155,7 @@ const std::vector<UIThemeField>& UIThemeFields()
             auto text = [&](const char* name, std::string UIChromeSkin::* field) { Add<std::string>(out, prefix + name, "string", 0, 0, [=](ScreenTheme& t) -> std::string& { return (t.*member).*field; }); };
             auto number = [&](const char* name, float UIChromeSkin::* field) { Add<float>(out, prefix + name, "number", 0, 16, [=](ScreenTheme& t) -> float& { return (t.*member).*field; }); };
             boolean(".enabled", &UIChromeSkin::enabled); boolean(".nineSlice", &UIChromeSkin::isNinePatch);
+            boolean(".tile", &UIChromeSkin::tile);   // nine-slice only: repeat the centre art instead of stretching it
             text(".atlas", &UIChromeSkin::atlasName); text(".region", &UIChromeSkin::regionName);
             text(".hoverRegion", &UIChromeSkin::hoverRegionName); text(".pressedRegion", &UIChromeSkin::pressedRegionName); text(".selectedRegion", &UIChromeSkin::selectedRegionName);
             number(".brightness", &UIChromeSkin::normalBrightness); number(".hoverBrightness", &UIChromeSkin::hoverBrightness); number(".pressedBrightness", &UIChromeSkin::pressedBrightness); number(".selectedBrightness", &UIChromeSkin::selectedBrightness);
@@ -334,7 +335,7 @@ struct Comparer
         Text(path + ".selectedRegionName", a.selectedRegionName, b.selectedRegionName);
         Float(path + ".normalBrightness", a.normalBrightness, b.normalBrightness); Float(path + ".hoverBrightness", a.hoverBrightness, b.hoverBrightness);
         Float(path + ".pressedBrightness", a.pressedBrightness, b.pressedBrightness); Float(path + ".selectedBrightness", a.selectedBrightness, b.selectedBrightness);
-        Bool(path + ".isNinePatch", a.isNinePatch, b.isNinePatch);
+        Bool(path + ".isNinePatch", a.isNinePatch, b.isNinePatch); Bool(path + ".tile", a.tile, b.tile);
         for (int i = 0; i < 4; ++i) Int(path + ".border[" + std::to_string(i) + "]", a.border[i], b.border[i]);
         Float(path + ".cornerScale", a.cornerScale, b.cornerScale);
         Int(path + ".contentInset", a.contentInset, b.contentInset);
