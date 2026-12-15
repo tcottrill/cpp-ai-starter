@@ -50,7 +50,7 @@ No file in the module includes an engine header, a rendering library, `rawinput`
 
 | Part | Files |
 |---|---|
-| Core | every `core\*.cpp` (36 files). Compile all of them: the immediate widgets use the retained ones |
+| Core | every `core\*.cpp` (37 files). Compile all of them: the immediate widgets use the retained ones |
 | Font | `font\winfont_gl4_impl.cpp`: the one translation unit that defines `WINFONT_IMPLEMENTATION` (stb_truetype and the `winfont` statics). Needed with either renderer |
 | OpenGL | `font\winfont_backend_gl.cpp`, `backends\ui_renderer_gl.cpp` |
 | Vulkan | `font\winfont_backend_vk.cpp`, `backends\ui_renderer_vk.cpp` |

@@ -202,7 +202,7 @@ void StyleAndSettings()
     { std::ifstream file("style-validation.json"); auto saved = nlohmann::json::parse(file, nullptr, false); document = saved.is_object() ? saved : nlohmann::json::object(); }
     Check(document.contains("one") && document.contains("two"), "saving current theme preserves other themes");
     editor.Activate(defaults, g_screenTheme, g_uiTheme);
-    Check(g_screenTheme.textInputSkin.contentInset == 18 && g_uiTheme.button.colors.normalFill.x == .25f,
+    Check(g_screenTheme.textInputSkin.contentInset == 18 && std::fabs(g_uiTheme.button.colors.normalFill.x - .25f) < 1e-6f,
         "table round trip includes integer skin and colour channels");
     editor.Revert(); editor.ApplyPending(g_screenTheme, g_uiTheme);
     Check(g_uiTheme.textScale == 1.f, "theme switch revert uses original code defaults");

@@ -110,7 +110,7 @@ CONTEXT_SOURCES = core('ui_context.cpp', 'ui_inspector.cpp', 'ui_context_widgets
                        'atomic_file.cpp', 'ui_draw_order.cpp', 'ui_text_input_events.cpp', 'ui_element.cpp',
                        'ui_platform.cpp', 'ui_tooltip.cpp', 'ui_context_core_widgets.cpp') + MAPPER + [INI, LOG]
 
-DOC_MODEL = core('ui_document.cpp', 'ui_document_style.cpp', 'atomic_file.cpp')
+DOC_MODEL = core('ui_document.cpp', 'ui_document_style.cpp', 'ui_theme_fields.cpp', 'atomic_file.cpp')
 DOC_HISTORY = DOC_MODEL + core('ui_document_history.cpp')
 
 # name -> description of one suite. keys:
@@ -167,7 +167,7 @@ SUITES = {
         sources=[T('ui_font_backend_test.cpp')] + [LOG], args=['FONT'], proof='proof_font_backend'),
     'inspector_style': dict(
         sources=[T('ui_inspector_style_test.cpp')] + core('ui_context.cpp', 'ui_context_widgets.cpp',
-            'ui_context_core_widgets.cpp', 'ui_context_windows.cpp', 'ui_inspector.cpp', 'ui_style_editor.cpp',
+            'ui_context_core_widgets.cpp', 'ui_context_windows.cpp', 'ui_inspector.cpp', 'ui_style_editor.cpp', 'ui_theme_fields.cpp',
             'ui_draw_order.cpp', 'ui_tooltip.cpp', 'ui_text_input_events.cpp', 'ui_element.cpp',
             'ui_platform.cpp') + MAPPER + ['input/input_settings_menu.cpp', INI, LOG] + core('atomic_file.cpp'),
         args=['FONT'], proof='proof_inspector_style'),
@@ -186,11 +186,13 @@ SUITES = {
     'text_wrap': dict(
         sources=[T('ui_text_wrap_test.cpp')] + core('ui_element.cpp') + [LOG] + core('ui_platform.cpp'),
         args=['FONT']),
+    'theme_fields': dict(
+        sources=[T('ui_theme_fields_test.cpp')] + core('ui_theme_fields.cpp', 'screen_theme.cpp') + [LOG], libs=[]),
     'windows': dict(
         sources=[T('ui_context_windows_test.cpp')] + core('ui_context.cpp', 'ui_inspector.cpp',
             'ui_context_widgets.cpp', 'ui_draw_order.cpp', 'ui_tooltip.cpp', 'ui_text_input_events.cpp',
             'ui_element.cpp') + MAPPER + [INI, LOG] + core('ui_platform.cpp', 'ui_context_core_widgets.cpp',
-            'atomic_file.cpp', 'ui_style_editor.cpp', 'ui_context_windows.cpp'),
+            'atomic_file.cpp', 'ui_style_editor.cpp', 'ui_theme_fields.cpp', 'ui_context_windows.cpp'),
         args=['FONT'], proof='proof_windows'),
 }
 
@@ -575,20 +577,20 @@ INSPECTOR_MUTATIONS = {
     'text-measure': ('gui/core/ui_context_widgets.cpp', 'text.c_str(), theme->textScale)', 'text.c_str(), 1.f)', 'text scale measurement and drawing agree'),
     'text-draw': ('gui/core/ui_context_widgets.cpp', 'UITextAlign::Center, UITextVAlign::Middle, c.theme->textScale, UI_TEXT_CLIP)', 'UITextAlign::Center, UITextVAlign::Middle, 1.f, UI_TEXT_CLIP)', 'text scale measurement and drawing agree'),
     'radius': ('gui/core/ui_context_widgets.cpp', 'theme->button.cornerRadii.topLeft)', '0.f)', 'radius affects context fallback chrome'),
-    'style-load': ('gui/core/ui_style_editor.cpp', 'field.Write(edited_, (float)std::clamp(value, (double)field.minimum, (double)field.maximum));', '(void)value;', 'style override round trip'),
+    'style-load': ('gui/core/ui_style_editor.cpp', 'Write(edited_, *control, (float)std::clamp(value, (double)control->minimum, (double)control->maximum));', '(void)value;', 'style override round trip'),
     'style-save': ('gui/core/ui_style_editor.cpp', 'return AtomicFile::Write(path_, document.dump(2) + "\\n", error);', 'return true;', 'style override round trip'),
-    'style-changed-only': ('gui/core/ui_style_editor.cpp', 'if (value == field.Read(defaults_))\n            continue;', 'if (false) continue;', 'save writes only changed fields'),
+    'style-changed-only': ('gui/core/ui_style_editor.cpp', 'auto changed = UIThemeFields_Diff(edited_, defaults_);', 'auto changed = UIThemeFields_Dump(edited_);', 'save writes only changed fields'),
     'style-keep-themes': ('gui/core/ui_style_editor.cpp', '    auto document = ReadDocument(path_);', '    auto document = nlohmann::json::object();', 'saving current theme preserves other themes'),
-    'style-revert': ('gui/core/ui_style_editor.cpp', 'if (field.number)\n            *field.number(edited_) = *field.number(defaults_);', 'if (field.number) {}', 'revert restores code defaults'),
-    'style-exact-defaults': ('gui/core/ui_style_editor.cpp', '*field.number(edited_) = *field.number(defaults_);', 'field.Write(edited_, field.Read(defaults_));', 'revert restores code defaults outside curated ranges exactly'),
+    'style-revert': ('gui/core/ui_style_editor.cpp', 'edited_ = defaults_;', '(void)defaults_;', 'revert restores code defaults'),
+    'style-exact-defaults': ('gui/core/ui_style_editor.cpp', 'edited_ = defaults_;', 'edited_ = defaults_; edited_.colors.button.padding.left = std::clamp(edited_.colors.button.padding.left, 0.f, 48.f);', 'revert restores code defaults outside curated ranges exactly'),
     'style-emit': ('gui/core/ui_style_editor.cpp', 'if (!open)\n        return;', 'return;', 'style editor emits its reusable window on caller context'),
-    'editor-passive-defaults': ('gui/core/ui_style_editor.cpp', 'float value = std::clamp(field.Read(edited_), field.minimum, field.maximum);', 'float value = field.Read(edited_);', 'opening style editor does not normalize code defaults'),
+    'editor-passive-defaults': ('gui/core/ui_style_editor.cpp', 'float value = std::clamp(Read(edited_, control), control.minimum, control.maximum);', 'float value = Read(edited_, control);', 'opening style editor does not normalize code defaults'),
     'disabled': ('gui/core/ui_inspector.cpp', 'enabled_ = enabled;', 'enabled_ = true;', 'disabled inspector collects nothing'),
     'freeze-reopen': ('gui/core/ui_inspector.cpp', 'frozen_ = false;', '// Reopen remains frozen.', 'reopening a disabled frozen inspector starts live'),
     'stats': ('gui/core/ui_inspector.cpp', 'stats_ = { UIDrawGPUStats::LastRender(), commands, popups, states };', 'stats_ = {};', 'stats snapshot precedes inspector commands and uses actual previous draw count'),
     'deferred-stats': ('gui/core/ui_context.cpp', 'p.inspector->SetContextStats(p.popups.size(), states_.size());', 'p.inspector->SetContextStats(0, 0);', 'deferred context stats accumulate before final capture'),
     'style-defaults': ('gui/core/ui_style_editor.cpp', 'defaults_ = defaults;', 'defaults_ = edited_;', 'theme switch revert uses original code defaults'),
-    'style-clamp': ('gui/core/ui_style_editor.cpp', 'value = std::clamp(value, minimum, maximum);', '(void)minimum;', 'style values clamp to curated range'),
+    'style-clamp': ('gui/core/ui_style_editor.cpp', 'value = std::clamp(value, control.minimum, control.maximum);', '(void)control;', 'style values clamp to curated range'),
     'settings-hidden': ('input/input_settings_menu.cpp', 'return std::find(hidden_.begin(), hidden_.end(), work_.GetActionName(h)) == hidden_.end();', 'return true;', 'hidden tool actions preserve existing settings rows'),
 }
 

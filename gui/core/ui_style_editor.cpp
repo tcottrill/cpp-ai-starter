@@ -1,85 +1,106 @@
 // SPDX-License-Identifier: MIT
 #include "ui_style_editor.h"
+#include "ui_theme_fields.h"
 #include "ui_context.h"
 #include "atomic_file.h"
 #include "json.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
-#include <functional>
 
 namespace
 {
-struct Field
+// One slider of the editor: a number field of the shared table, or one channel
+// of a colour field. The table (ui_theme_fields.h) owns names, types and the
+// reading and writing; this list only chooses which fields get a slider, what
+// the slider is labelled and its curated range. Colour channels are shown and
+// edited LINEAR (0..3 = r, g, b, a); the saved file holds the table's values.
+struct Control
 {
-    std::string name;
-    std::function<float*(ScreenTheme&)> number;
-    std::function<int*(ScreenTheme&)> integer;
+    std::string label;       // shown on the slider
+    std::string field;       // name in the table
+    int channel = -1;        // -1 = a number field
     float minimum = 0.f, maximum = 1.f;
-    float Read(ScreenTheme& theme) const
+    bool integer = false;
+    std::string TableName() const
     {
-        return number ? *number(theme) : (float)*integer(theme);
-    }
-    void Write(ScreenTheme& theme, float value) const
-    {
-        value = std::clamp(value, minimum, maximum);
-        if (number)
-            *number(theme) = value;
-        else
-            *integer(theme) = (int)std::round(value);
+        static const char* suffix[] = { ".r", ".g", ".b", ".a" };
+        return channel < 0 ? field : field + suffix[channel];
     }
 };
-const std::vector<Field>& Fields()
+const std::vector<Control>& Controls()
 {
-    static const std::vector<Field> fields = []
+    static const std::vector<Control> controls = []
     {
-        std::vector<Field> result;
-        auto number = [&](const char* name, std::function<float*(ScreenTheme&)> pointer, float min, float max)
-        { result.push_back({ name, pointer, {}, min, max }); };
-        auto color = [&](const char* name, std::function<Vec4*(ScreenTheme&)> pointer)
+        std::vector<Control> result;
+        auto number = [&](const char* label, const char* field, float min, float max)
+        { result.push_back({ label, field, -1, min, max, false }); };
+        auto color = [&](const char* label, const char* field)
         {
             const char* suffix[] = { ".r", ".g", ".b", ".a" };
             for (int channel = 0; channel < 4; ++channel)
-                result.push_back({ std::string(name) + suffix[channel],
-                    [pointer, channel](ScreenTheme& t)
-                    {
-                        Vec4& value = *pointer(t);
-                        switch (channel)
-                        {
-                        case 0: return &value.x;
-                        case 1: return &value.y;
-                        case 2: return &value.z;
-                        default: return &value.w;
-                        }
-                    }, {}, 0.f, 1.f });
+                result.push_back({ std::string(label) + suffix[channel], field, channel, 0.f, 1.f, false });
         };
-        number("textScale", [](ScreenTheme& t) { return &t.colors.textScale; }, .5f, 2.f);
-        number("row.height", [](ScreenTheme& t) { return &t.colors.row.height; }, 16.f, 80.f);
-        number("row.gap", [](ScreenTheme& t) { return &t.colors.row.gap; }, 0.f, 32.f);
-        number("layout.itemGap", [](ScreenTheme& t) { return &t.colors.layout.itemGap; }, 0.f, 40.f);
-        number("panel.border", [](ScreenTheme& t) { return &t.colors.panel.borderThickness; }, 0.f, 8.f);
-        number("button.border", [](ScreenTheme& t) { return &t.colors.button.borderThickness; }, 0.f, 8.f);
-        number("button.radius", [](ScreenTheme& t) { return &t.colors.button.cornerRadii.topLeft; }, 0.f, 30.f);
-        number("button.padding.left", [](ScreenTheme& t) { return &t.colors.button.padding.left; }, 0.f, 48.f);
-        number("button.padding.right", [](ScreenTheme& t) { return &t.colors.button.padding.right; }, 0.f, 48.f);
-        number("button.padding.top", [](ScreenTheme& t) { return &t.colors.button.padding.top; }, 0.f, 32.f);
-        number("button.padding.bottom", [](ScreenTheme& t) { return &t.colors.button.padding.bottom; }, 0.f, 32.f);
-        number("panel.padding.left", [](ScreenTheme& t) { return &t.colors.panel.innerPadding.left; }, 0.f, 48.f);
-        number("panel.padding.right", [](ScreenTheme& t) { return &t.colors.panel.innerPadding.right; }, 0.f, 48.f);
-        number("panel.padding.top", [](ScreenTheme& t) { return &t.colors.panel.innerPadding.top; }, 0.f, 48.f);
-        number("panel.padding.bottom", [](ScreenTheme& t) { return &t.colors.panel.innerPadding.bottom; }, 0.f, 48.f);
-        color("bodyText", [](ScreenTheme& t) { return &t.colors.bodyText; });
-        color("panel.fill", [](ScreenTheme& t) { return &t.colors.panel.colors.normalFill; });
-        color("button.fill", [](ScreenTheme& t) { return &t.colors.button.colors.normalFill; });
-        color("button.hover", [](ScreenTheme& t) { return &t.colors.button.colors.hoveredFill; });
-        color("button.text", [](ScreenTheme& t) { return &t.colors.button.colors.normalText; });
-        number("button.skin.brightness", [](ScreenTheme& t) { return &t.buttonSkin.normalBrightness; }, 0.f, 2.f);
-        number("panel.skin.brightness", [](ScreenTheme& t) { return &t.panelSkin.normalBrightness; }, 0.f, 2.f);
-        result.push_back({ "textField.skin.contentInset", {}, [](ScreenTheme& t) { return &t.textInputSkin.contentInset; }, 0.f, 64.f });
-        number("textField.skin.brightness", [](ScreenTheme& t) { return &t.textInputSkin.normalBrightness; }, 0.f, 2.f);
+        number("textScale", "text.scale", .5f, 2.f);
+        number("row.height", "row.height", 16.f, 80.f);
+        number("row.gap", "row.gap", 0.f, 32.f);
+        number("layout.itemGap", "layout.itemGap", 0.f, 40.f);
+        number("panel.border", "panel.border", 0.f, 8.f);
+        number("button.border", "button.border", 0.f, 8.f);
+        number("button.radius", "button.radius", 0.f, 30.f);
+        number("button.padding.left", "button.padding.left", 0.f, 48.f);
+        number("button.padding.right", "button.padding.right", 0.f, 48.f);
+        number("button.padding.top", "button.padding.top", 0.f, 32.f);
+        number("button.padding.bottom", "button.padding.bottom", 0.f, 32.f);
+        number("panel.padding.left", "panel.padding.left", 0.f, 48.f);
+        number("panel.padding.right", "panel.padding.right", 0.f, 48.f);
+        number("panel.padding.top", "panel.padding.top", 0.f, 48.f);
+        number("panel.padding.bottom", "panel.padding.bottom", 0.f, 48.f);
+        color("bodyText", "text.color");
+        color("panel.fill", "panel.normalFill");
+        color("button.fill", "button.normalFill");
+        color("button.hover", "button.hoveredFill");
+        color("button.text", "button.normalText");
+        number("button.skin.brightness", "button.skin.brightness", 0.f, 2.f);
+        number("panel.skin.brightness", "panel.skin.brightness", 0.f, 2.f);
+        result.push_back({ "textField.skin.contentInset", "textField.skin.contentInset", -1, 0.f, 64.f, true });
+        number("textField.skin.brightness", "textField.skin.brightness", 0.f, 2.f);
         return result;
     }();
-    return fields;
+    return controls;
+}
+const UIThemeField& TableField(const Control& control)
+{
+    return *UIThemeField_Find(control.field);
+}
+float Read(const ScreenTheme& theme, const Control& control)
+{
+    const nlohmann::json value = TableField(control).read(theme);
+    if (control.channel < 0)
+        return value.get<float>();
+    if (control.channel == 3)
+        return value[3].get<float>();
+    return Srgb_ChannelToLinear(value[control.channel].get<float>());
+}
+void Write(ScreenTheme& theme, const Control& control, float value)
+{
+    value = std::clamp(value, control.minimum, control.maximum);
+    const UIThemeField& field = TableField(control);
+    if (control.channel < 0)
+    {
+        field.write(theme, control.integer ? nlohmann::json((int)std::round(value)) : nlohmann::json(value));
+        return;
+    }
+    nlohmann::json color = field.read(theme);
+    color[control.channel] = control.channel == 3 ? value : UIThemeFields_LinearToSrgb(value);
+    field.write(theme, color);
+}
+const Control* FindControl(const std::string& name)
+{
+    for (const auto& control : Controls())
+        if (control.label == name || control.TableName() == name)
+            return &control;
+    return nullptr;
 }
 nlohmann::json ReadDocument(const std::string& path)
 {
@@ -104,17 +125,31 @@ void UIStyleEditor::Activate(const ScreenTheme& defaults, ScreenTheme& screen, U
     const auto theme = document.find(defaults.name);
     if (theme != document.end() && theme->is_object())
     {
-        for (const auto& field : Fields())
+        for (auto entry = theme->begin(); entry != theme->end(); ++entry)
         {
-            const auto entry = theme->find(field.name);
-            if (entry == theme->end() || !entry->is_number())
-                continue;
-            const double value = entry->get<double>();
-            if (!std::isfinite(value))
-                continue;
-            if (field.integer && std::trunc(value) != value)
-                continue;
-            field.Write(edited_, (float)std::clamp(value, (double)field.minimum, (double)field.maximum));
+            // A number with a slider keeps the curated range; everything else
+            // in the table is applied as the table validates it.
+            const Control* control = nullptr;
+            for (const auto& candidate : Controls())
+                if (candidate.channel < 0 && candidate.field == entry.key())
+                    control = &candidate;
+            if (control)
+            {
+                if (!entry->is_number())
+                    continue;
+                const double value = entry->get<double>();
+                if (!std::isfinite(value))
+                    continue;
+                if (control->integer && std::trunc(value) != value)
+                    continue;
+                Write(edited_, *control, (float)std::clamp(value, (double)control->minimum, (double)control->maximum));
+            }
+            else
+            {
+                nlohmann::json one = nlohmann::json::object();
+                one[entry.key()] = entry.value();
+                UIThemeFields_Apply(edited_, one);
+            }
         }
     }
     pending_ = true;
@@ -132,43 +167,24 @@ bool UIStyleEditor::SetField(const std::string& name, float value)
 {
     if (!std::isfinite(value))
         return false;
-    for (const auto& field : Fields())
-    {
-        if (field.name != name)
-            continue;
-        field.Write(edited_, value);
-        pending_ = true;
-        return true;
-    }
-    return false;
+    const Control* control = FindControl(name);
+    if (!control)
+        return false;
+    Write(edited_, *control, value);
+    pending_ = true;
+    return true;
 }
 bool UIStyleEditor::Save()
 {
     auto document = ReadDocument(path_);
-    auto changed = nlohmann::json::object();
-    for (const auto& field : Fields())
-    {
-        const float value = field.Read(edited_);
-        if (value == field.Read(defaults_))
-            continue;
-        if (field.integer)
-            changed[field.name] = (int)value;
-        else
-            changed[field.name] = value;
-    }
+    auto changed = UIThemeFields_Diff(edited_, defaults_);
     document[edited_.name] = std::move(changed);
     std::string error;
     return AtomicFile::Write(path_, document.dump(2) + "\n", error);
 }
 void UIStyleEditor::Revert()
 {
-    for (const auto& field : Fields())
-    {
-        if (field.number)
-            *field.number(edited_) = *field.number(defaults_);
-        else
-            *field.integer(edited_) = *field.integer(defaults_);
-    }
+    edited_ = defaults_;
     pending_ = true;
 }
 void UIStyleEditor::Emit(UIContext& context, unsigned windowFlags)
@@ -195,18 +211,18 @@ void UIStyleEditor::Emit(UIContext& context, unsigned windowFlags)
         context.Label("Changes apply next frame. Colours are linear RGBA.");
         // One label column for every field so the sliders line up.
         float labelWidth = 0.f;
-        for (const auto& field : Fields())
-            labelWidth = (std::max)(labelWidth, context.CalcTextSize(field.name.c_str()).x);
+        for (const auto& control : Controls())
+            labelWidth = (std::max)(labelWidth, context.CalcTextSize(control.label.c_str()).x);
         context.PushLabelWidth(labelWidth + 16.f);
-        for (const auto& field : Fields())
+        for (const auto& control : Controls())
         {
             // Sliders normalize their argument even without input. Normalize
             // the display copy so opening this window cannot edit a factory
             // default that intentionally lies outside the curated range.
-            float value = std::clamp(field.Read(edited_), field.minimum, field.maximum);
+            float value = std::clamp(Read(edited_, control), control.minimum, control.maximum);
             context.SetNextItemWidth(-1.f);
-            if (context.SliderFloat(field.name.c_str(), value, field.minimum, field.maximum))
-                SetField(field.name, value);
+            if (context.SliderFloat(control.label.c_str(), value, control.minimum, control.maximum))
+                SetField(control.label, value);
         }
         context.PopLabelWidth();
     }

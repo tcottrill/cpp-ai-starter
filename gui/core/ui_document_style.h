@@ -2,15 +2,11 @@
 #pragma once
 #include "ui_document.h"
 #include "screen_theme.h"
-#include <functional>
+#include "ui_theme_fields.h"
 #include <unordered_map>
 namespace UIDocument {
-struct StyleField {
-    std::string name, type;
-    float minimum = 0, maximum = 1;
-    std::function<Json(const ScreenTheme&)> read;
-    std::function<void(ScreenTheme&,const Json&)> write;
-};
+// The field table lives in ui_theme_fields.h; the document names it StyleField.
+using StyleField = UIThemeField;
 const std::vector<StyleField>& StyleFields();
 bool ApplyStyle(ScreenTheme&, const Json&, Diagnostics* errors = nullptr);
 ScreenTheme ResolveTheme(const Document&, const Node* = nullptr);
