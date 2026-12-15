@@ -352,6 +352,7 @@ bool HelloDemo::BadFileIsHarmless(std::string* why)
     UISkinMessages messages;
     const int loaded = UISkin_LoadFolder(dir.generic_u8string(), &messages);
     fs::remove_all(dir, ec);
+    fs::remove(ScratchDir(), ec);   // the parent too, when nothing else is in it (fails harmlessly otherwise)
     int errors = 0;
     for (const UISkinMessage& m : messages)
         if (m.error && m.file.find("a-bad.skin.json") != std::string::npos && m.field == "button.noSuchField")
@@ -536,6 +537,7 @@ bool HelloDemo::FolderCheckVerify(int stage, std::string* why)
     {
         std::error_code ec;
         std::filesystem::remove_all(ScratchDir() / "folder", ec);
+        std::filesystem::remove(ScratchDir(), ec);   // leave no empty scratch folder behind
         SetSkinFolder(folderCheckRealFolder_);
         RefreshSkinNames(false);   // forget the scratch skins' names
         UpdateStatus();

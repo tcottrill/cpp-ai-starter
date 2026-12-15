@@ -3,11 +3,13 @@
 // (immediate-mode windows, popups, modals, menus and combo lists). No GPU: a fake
 // UITextureBackend hands out a texture id and the test reads the draw commands.
 //
-// The hashes in kBaseline were captured from the code as it was BEFORE the three slots
-// existed (a slot that is off, or whose art is missing, must draw exactly that): FNV-1a
-// over the bytes of every command's type, stacking level, layer, z, rectangle, style and
-// text. Lines ending in "// NEWMEMBERS" use a member added by the same change; the
-// capture was made from this file with those lines removed.
+// No absolute draw-list hash is pinned here. The scenes contain buttons and popups whose
+// size comes from measured text, so any hash would depend on the font file (the module's
+// g++ run uses another font). Instead the scene is drawn once, in the same run, with the
+// theme exactly as it was before the three slots existed (every slot at its default): that
+// is the REFERENCE. A slot that is off, whose art is missing, or that is disabled must
+// produce a draw list equal to the reference, command by command. That the defaults still
+// draw what the old code drew is carried by this equality plus the engine's screenshot gate.
 #define UI_TEST_REAL_SKIN_SOURCES
 #define main windows_test_main
 #include "ui_context_windows_test.cpp"
@@ -32,7 +34,8 @@ struct FakeBackend : UITextureBackend
     bool FlippedV() const override { return false; }
 };
 
-uint64_t Hash(const UIDrawList& list)
+// FNV-1a over the bytes of one command: type, stacking level, layer, z, rectangle, style, text.
+uint64_t CommandHash(const UIDrawCommand& c)
 {
     uint64_t h = 1469598103934665603ull;
     auto mix = [&](const void* p, size_t n)
@@ -40,7 +43,6 @@ uint64_t Hash(const UIDrawList& list)
         const unsigned char* b = static_cast<const unsigned char*>(p);
         for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; }
     };
-    for (const auto& c : list.Commands())
     {
         const int head[4] = { (int)c.type, (int)c.stackLevel, (int)c.stackSeq, 0 };
         mix(head, sizeof head);
@@ -72,6 +74,23 @@ uint64_t Hash(const UIDrawList& list)
         }
     }
     return h;
+}
+// Two draw lists are the same when they have the same number of commands and every command
+// hashes equal. On a difference, the index of the first differing command is printed.
+bool SameList(const UIDrawList& a, const UIDrawList& b, const char* what)
+{
+    if (a.Size() != b.Size())
+    {
+        std::printf("  %s: %zu commands against the reference's %zu\n", what, a.Size(), b.Size());
+        return false;
+    }
+    for (size_t i = 0; i < a.Size(); ++i)
+        if (CommandHash(a.Commands()[i]) != CommandHash(b.Commands()[i]))
+        {
+            std::printf("  %s: command %zu differs from the reference\n", what, i);
+            return false;
+        }
+    return true;
 }
 
 constexpr unsigned kStateful = UIWindow_Movable | UIWindow_Resizable | UIWindow_Collapsible | UIWindow_NoSavedLayout;
@@ -112,6 +131,31 @@ UIDrawList SceneTwoWindows()
         if (i == 2) f.Frame(560, 160, true, true, false); else f.Frame();
         f.ui.BeginWindow("First", Rect2D(100, 100, 300, 250), kStateful); f.ui.Button("A"); f.ui.EndWindow();
         f.ui.BeginWindow("Second", Rect2D(500, 100, 300, 250), kStateful); f.ui.Button("B"); f.ui.EndWindow();
+        f.ui.End();
+    }
+    return f.ui.DrawList();
+}
+
+// A stateful window collapsed by a click on its collapse glyph (the window then draws its title row only).
+UIDrawList SceneCollapsed()
+{
+    Fixture f;
+    f.Frame(); f.Window(kStateful); f.ui.Button("OK"); f.End();
+    f.Frame(115, 115, true, true); if (f.Window(kStateful)) f.ui.Button("OK"); f.End();
+    f.Frame(); if (f.Window(kStateful)) f.ui.Button("OK"); f.End();
+    f.Frame(); if (f.Window(kStateful)) f.ui.Button("OK"); f.End();
+    return f.ui.DrawList();
+}
+// A modal on its own (no window behind it); the button's rectangle is returned through `button`.
+UIDrawList SceneModalOnly(Rect2D* button = nullptr)
+{
+    Fixture f;
+    const UIId popup = f.ui.GetId("Dialog");
+    for (int i = 0; i < 4; ++i)
+    {
+        f.Frame();
+        if (i == 0) f.ui.OpenPopup(popup);
+        if (f.ui.BeginPopupModal(popup, "Sure?")) { f.ui.Button("Yes"); if (button) *button = f.ui.LastItemRect(); f.ui.EndPopup(); }
         f.ui.End();
     }
     return f.ui.DrawList();
@@ -206,9 +250,6 @@ Vec4 UVOf(const char* region)
 }
 void Reset() { g_screenTheme = MakeDefaultScreenTheme(); g_uiTheme = g_screenTheme.colors; }
 
-// Pinned from the code before the three slots existed (see the top of the file).
-const uint64_t kBaseline[4] = { 0x7ef2f3619a02c97dull, 0xcb16a1083dae53d5ull, 0xf8c4dcbde66db0d7ull, 0xbbcfa816c8db3600ull };   // stateful, legacy, popup, modal
-
 }   // namespace
 
 int main(int argc, char** argv)
@@ -219,31 +260,42 @@ int main(int argc, char** argv)
     Prepare();
     Reset();
 
-    const uint64_t now[4] = { Hash(SceneStateful()), Hash(SceneLegacy()), Hash(ScenePopup(false)), Hash(ScenePopup(true)) };
-    if (argc > 2 && std::string(argv[2]) == "--print")
+    // The reference: every scene drawn with the theme as it was before the three slots existed
+    // (all slots at their defaults). Taken in this run, so it is right for whatever font is in use.
+    const UIDrawList refStateful = SceneStateful(), refLegacy = SceneLegacy(), refPopup = ScenePopup(false), refModal = ScenePopup(true), refCollapsed = SceneCollapsed();
+    Check(refStateful.Size() > 0 && refLegacy.Size() > 0 && refPopup.Size() > 0 && refModal.Size() > 0 && refCollapsed.Size() > 0, "the reference scenes draw something");
     {
-        for (int i = 0; i < 4; ++i) std::printf("0x%016llxull,\n", (unsigned long long)now[i]);
-        return 0;
+        // The reference is the old colour-drawn look: no sprite cells at all.
+        size_t sprites = 0;
+        for (const UIDrawList* l : { &refStateful, &refLegacy, &refPopup, &refModal, &refCollapsed }) sprites += Sprites(*l).size();
+        Check(sprites == 0, "slots at their defaults: no scene emits a sprite cell (only rectangles, borders and text)");
     }
-    Check(now[0] == kBaseline[0], "slots off: a stateful window draws what it drew before the slots existed");
-    Check(now[1] == kBaseline[1], "slots off: a flags-zero window draws what it drew before");
-    Check(now[2] == kBaseline[2], "slots off: a popup draws what it drew before");
-    Check(now[3] == kBaseline[3], "slots off: a modal draws what it drew before");
+    Check(SameList(SceneStateful(), refStateful, "stateful") && SameList(SceneLegacy(), refLegacy, "legacy") &&
+          SameList(ScenePopup(false), refPopup, "popup") && SameList(ScenePopup(true), refModal, "modal") && SameList(SceneCollapsed(), refCollapsed, "collapsed"),
+          "slots off: a second drawing of every scene equals the reference command by command");
 
     // Enabled but with the art missing (unregistered atlas, then unknown region): the same commands.
     Reset();
     g_screenTheme.windowSkin = Art("nowhere", "frame");                                      // NEWMEMBERS
     g_screenTheme.windowTitleSkin = Art("wx", "no_such_region");                             // NEWMEMBERS
     g_screenTheme.popupSkin = Art("nowhere", "popup");                                       // NEWMEMBERS
-    Check(Hash(SceneStateful()) == kBaseline[0] && Hash(SceneLegacy()) == kBaseline[1] &&    // NEWMEMBERS
-          Hash(ScenePopup(false)) == kBaseline[2] && Hash(ScenePopup(true)) == kBaseline[3], // NEWMEMBERS
-          "art missing: every scene draws exactly what it drew with the slots off");         // NEWMEMBERS
+    Check(SameList(SceneStateful(), refStateful, "stateful") && SameList(SceneLegacy(), refLegacy, "legacy") &&   // NEWMEMBERS
+          SameList(ScenePopup(false), refPopup, "popup") && SameList(ScenePopup(true), refModal, "modal") &&     // NEWMEMBERS
+          SameList(SceneCollapsed(), refCollapsed, "collapsed"),                                                  // NEWMEMBERS
+          "art missing: every scene draws exactly what the reference draws, command by command");                // NEWMEMBERS
     // Present but disabled.
     Reset();
     g_screenTheme.windowSkin = Art("wx", "frame"); g_screenTheme.windowSkin.enabled = false;  // NEWMEMBERS
+    g_screenTheme.windowTitleSkin = Art("wx", "title"); g_screenTheme.windowTitleSkin.enabled = false;   // NEWMEMBERS
     g_screenTheme.popupSkin = Art("wx", "popup"); g_screenTheme.popupSkin.enabled = false;    // NEWMEMBERS
-    Check(Hash(SceneStateful()) == kBaseline[0] && Hash(ScenePopup(false)) == kBaseline[2],   // NEWMEMBERS
-          "art present but the slot disabled: the same commands");                           // NEWMEMBERS
+    Check(SameList(SceneStateful(), refStateful, "stateful") && SameList(ScenePopup(false), refPopup, "popup") &&   // NEWMEMBERS
+          SameList(ScenePopup(true), refModal, "modal") && SameList(SceneCollapsed(), refCollapsed, "collapsed"),   // NEWMEMBERS
+          "art present but the slots disabled: the same commands as the reference");                               // NEWMEMBERS
+    // A contentInset on a slot whose art is missing or disabled changes nothing either.
+    Reset();
+    g_screenTheme.windowSkin = Art("nowhere", "frame", 9);                                   // NEWMEMBERS
+    Check(SameList(SceneStateful(), refStateful, "stateful") && SameList(ScenePopup(true), refModal, "modal"),   // NEWMEMBERS
+          "art missing with a contentInset: the padding is not changed");                    // NEWMEMBERS
 
     const Vec4 frameUV = UVOf("frame"), focusUV = UVOf("frame_focus"), popupUV = UVOf("popup"), titleUV = UVOf("title");
 
@@ -362,6 +414,57 @@ int main(int argc, char** argv)
         };
         const Rect2D zero = autoSized(0), seven = autoSized(7);                              // NEWMEMBERS
         Check(zero.width > 0.f && Near(seven.width, zero.width + 14.f) && Near(seven.height, zero.height + 14.f), "contentInset 7: an auto-sized window is 14 wider and 14 taller (all four sides)");   // NEWMEMBERS
+    }
+
+    // A collapsed window: the body art covers the title row only (VisibleRect), the title strip the same row.
+    {
+        Reset();
+        g_screenTheme.windowSkin = Art("wx", "frame");                                       // NEWMEMBERS
+        g_screenTheme.windowTitleSkin = Art("wx", "title");                                  // NEWMEMBERS
+        const UIDrawList art = SceneCollapsed();
+        int bodyCells = 0, titleCells = 0;
+        const Rect2D body = SpriteBounds(art, frameUV, &bodyCells), strip = SpriteBounds(art, titleUV, &titleCells);
+        const float th = g_uiTheme.panel.titleHeight;
+        Check(bodyCells == 9 && Near(body.x, 100.f) && Near(body.y, 100.f) && Near(body.width, 300.f) && Near(body.height, th), "a collapsed window: windowSkin covers the title row only");
+        Check(titleCells == 9 && Near(strip.y, 100.f) && Near(strip.width, 300.f) && Near(strip.height, th), "a collapsed window: windowTitleSkin covers the same row");
+        Check(!HasText(art, "OK"), "a collapsed window: the content is not drawn");
+    }
+
+    // A modal with selectedRegion: a modal always has the focused look, whatever window is behind it.
+    {
+        Reset();
+        Rect2D panel;
+        const bool hadPanel = OverlayPanel(SceneModalOnly(), panel);   // the colour-drawn panel (reference)
+        g_screenTheme.windowSkin = Art("wx", "frame");                                       // NEWMEMBERS
+        g_screenTheme.windowSkin.selectedRegionName = "frame_focus";                         // NEWMEMBERS
+        const UIDrawList art = SceneModalOnly();
+        int base = 0, focus = 0;
+        SpriteBounds(art, frameUV, &base);
+        const Rect2D drawn = SpriteBounds(art, focusUV, &focus);
+        Check(hadPanel && focus == 9 && base == 0 && Near(drawn.x, panel.x) && Near(drawn.y, panel.y) && Near(drawn.width, panel.width) && Near(drawn.height, panel.height),
+              "a modal draws selectedRegion over its panel (never the base region)");
+        g_screenTheme.windowSkin.selectedRegionName.clear();                                 // NEWMEMBERS
+        int onlyBase = 0;
+        SpriteBounds(SceneModalOnly(), frameUV, &onlyBase);
+        Check(onlyBase == 9, "a modal without a selectedRegion draws the base region");
+    }
+
+    // A modal with contentInset: the padding is 12 + inset on all four sides, and the popup grows with it.
+    {
+        auto modalWith = [&](int inset, Rect2D& panel, Rect2D& button)
+        {
+            Reset();
+            g_screenTheme.windowSkin = Art("wx", "frame", inset);                            // NEWMEMBERS
+            panel = SpriteBounds(SceneModalOnly(&button), frameUV);
+        };
+        Rect2D p0, b0, p7, b7;
+        modalWith(0, p0, b0);                                                                // NEWMEMBERS
+        modalWith(7, p7, b7);                                                                // NEWMEMBERS
+        Check(p0.width > 0.f && Near(b0.x - p0.x, 12.f), "a modal without contentInset: the content starts 12 from the left edge");
+        Check(Near(b7.x - p7.x, 19.f), "a modal with contentInset 7: the content starts 12 + 7 from the left edge");   // NEWMEMBERS
+        Check(Near(p7.height, p0.height + 14.f), "a modal with contentInset 7 is 14 taller (top and bottom)");           // NEWMEMBERS
+        Check(Near(b7.y - p7.y, (b0.y - p0.y) + 7.f), "a modal with contentInset 7: the content starts 7 lower below the top edge");   // NEWMEMBERS
+        Check(p7.width >= p0.width - 1e-4f, "a modal with contentInset 7 is not narrower");   // NEWMEMBERS
     }
 
     std::printf("Window art tests: %d checks, %d failures\n", checks, failures);

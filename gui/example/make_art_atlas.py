@@ -163,12 +163,14 @@ def thumb():
 
 # WINDOW: art_window is a 56 x 56 picture with a 12 pixel border, so its centre is
 # a 32 x 32 tile that sample-art repeats across the whole window ("window.skin.tile").
-# Linear filtering would let the neighbouring texel bleed into the edge of every
-# repeated tile, so two things keep the seams out: the pixels around the centre (the
-# inner part of the border, inside the thin frame) are the same weave continued, that
-# is the tile's own pixels wrapped round, and the atlas gets a 2 pixel gutter of
-# repeated edge pixels around the whole picture. The weave has a period of 32 pixels
-# in both directions and is drawn at 1 pixel per pixel (no supersampling).
+# Linear filtering lets the texel just outside the centre bleed into the edge of every
+# repeated tile, and that texel belongs to the inner part of the border. What keeps the
+# repeat seams out is that those pixels (inside the thin frame) are the same weave
+# continued, that is the tile's own pixels wrapped round. The 2 pixel gutter of
+# repeated edge pixels around the whole picture is another thing: it protects the
+# picture's outer edge from the neighbouring region, not the repeat seams. The weave
+# has a period of 32 pixels in both directions and is drawn at 1 pixel per pixel
+# (no supersampling).
 TILE = 32
 TILE_BORDER = 12
 GUTTER = 2

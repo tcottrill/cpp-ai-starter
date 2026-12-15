@@ -7,8 +7,12 @@
 // The hashes in kBaseline were captured from the code as it was BEFORE cornerScale
 // existed (cornerScale 0 must stay byte-identical to that output): FNV-1a over the
 // bytes of rect, uv, tint, brightness, command type, layer and z of every command.
+// These hashes contain no text and no measured size (the test calls the nine-slice code
+// directly with a fake texture backend), so they do not depend on any font file and stay
+// absolute.
 #include "ui_widgets.h"
 #include "ui_atlas_cache.h"
+#include "sys_log.h"
 
 #include <algorithm>
 #include <cmath>
@@ -338,18 +342,91 @@ int main()
             Check(Near(cut.uv.y, 0.75f) && Near(cut.uv.w, 0.75f - 0.5f * 6.f / 32.f), "reversed v: the trimmed last row starts at the top of the art and loses its bottom");
             Check(same(Cell(flippedTiled, 0), Cell(flippedStretch, 0)) && same(Cell(flippedTiled, 29), Cell(flippedStretch, 8)), "reversed v: corners equal the stretch case's");
         }
-        // The guard: 94 x 94 centre tiles (and more) fall back to the stretched cells.
+        // The guard: more than kNinePatchMaxTileQuads quads (65536) fall back to the stretched cells.
         {
             bool fell = false;
-            const Rect2D huge(0, 0, 3000, 3000);
+            const Rect2D huge(0, 0, 10000, 10000);   // 311 x 311 centre tiles of 32 px
             const UIDrawList big = patch(full, huge, true, 1.f, &fell);
             const UIDrawList plain = patch(full, huge, false, 1.f);
             bool equal = big.Size() == plain.Size();
             for (size_t i = 0; equal && i < big.Size(); ++i) equal = same(Cell(big, (int)i), Cell(plain, (int)i));
-            Check(fell && big.Size() == 9 && equal, "more than 4096 quads: falls back to the stretched vertices and says so");
+            Check(fell && big.Size() == 9 && equal, "more than 65536 quads: falls back to the stretched vertices and says so");
             bool fellSmall = true;
             patch(full, target, true, 1.f, &fellSmall);
             Check(!fellSmall, "a tile that fits does not report a fallback");
+            // The guard counts the centre AND the edges: a centre of exactly 255 x 255 tiles is 65025 quads,
+            // with the edges (2 x 255 + 2 x 255 = 1020) it is 66045 and falls back; 250 x 250 does not.
+            bool fellEdges = false, fellFits = true;
+            patch(full, Rect2D(0, 0, 32 + 255 * 32, 32 + 255 * 32), true, 1.f, &fellEdges);
+            const UIDrawList fits = patch(full, Rect2D(0, 0, 32 + 250 * 32, 32 + 250 * 32), true, 1.f, &fellFits);
+            Check(fellEdges && !fellFits && fits.Size() == 250u * 250u + 4u * 250u + 4u, "the quad guard counts the centre plus the edges (250 x 250 tiles fit, 255 x 255 do not)");
+        }
+        // A 16 px texture on a full 1920 x 1080 window: about 8100 quads, and it must tile (it did not under the old 4096).
+        {
+            bool fell = true;
+            const UIDrawList wall = patch(full, Rect2D(0, 0, 1920, 1080), true, 0.5f, &fell);   // border 8, tile 16 x 16
+            Check(!fell && wall.Size() > 8000u && wall.Size() < 8500u, "a 16 px tile on a 1920 x 1080 window tiles (about 8100 quads)");
+        }
+        // A tiny tile (a ratio far above 2^31) cannot overflow: the count is clamped as a double, then the guard falls back.
+        {
+            bool fell = false;
+            const UIDrawList tiny = patch(full, Rect2D(0, 0, 4000, 4000), true, 1e-9f, &fell);
+            Check(fell && tiny.Size() == patch(full, Rect2D(0, 0, 4000, 4000), false, 1e-9f).Size() && tiny.Size() < 100u, "a tile of 3e-8 px on a 4000 px cell falls back (no integer overflow)");
+        }
+        // Neighbouring tiles share an exact coordinate: tile i's right edge is tile i+1's left edge, bit for bit,
+        // also at fractional positions and sizes, and the last tile ends on the cell edge.
+        {
+            const Rect2D odd(10.5f, 20.25f, 333.37f, 211.11f);
+            for (float scale : { 1.f, 0.7f, 0.37f })
+            {
+                const UIDrawList list = patch(full, odd, true, scale);
+                const float cellX0 = odd.x + 16.f * scale, cellX1 = odd.x + odd.width - 16.f * scale;
+                const float cellY0 = odd.y + 16.f * scale, cellY1 = odd.y + odd.height - 16.f * scale;
+                // Centre quads are the ones whose left edge is at or past cellX0 and top at or past cellY0 and inside the cell.
+                float prevRight = -1.f, prevBottom = -1.f, rowTop = -1.f;
+                bool joined = true, rowsJoined = true, endsOnEdge = true;
+                float lastRight = 0.f, lastBottom = 0.f;
+                for (size_t i = 0; i < list.Size(); ++i)
+                {
+                    const auto& r = Cell(list, (int)i).rect;
+                    if (r.x < cellX0 || r.y < cellY0 || r.x + r.width > cellX1 + 1e-3f || r.y + r.height > cellY1 + 1e-3f) continue;   // not a centre quad
+                    if (r.y == rowTop) { joined = joined && r.x == prevRight; }
+                    else
+                    {
+                        if (rowTop >= 0.f) { rowsJoined = rowsJoined && r.y == prevBottom; endsOnEdge = endsOnEdge && prevRight == cellX1; }
+                        joined = joined && r.x == cellX0;
+                        rowTop = r.y;
+                    }
+                    prevRight = r.x + r.width; prevBottom = r.y + r.height;
+                    lastRight = prevRight; lastBottom = prevBottom;
+                }
+                endsOnEdge = endsOnEdge && lastRight == cellX1 && lastBottom == cellY1;
+                char label[160];
+                std::snprintf(label, sizeof label, "tile joins (scale %.2f): neighbours share their coordinate, the last tile ends on the cell edge", scale);
+                Check(joined && rowsJoined && endsOnEdge, label);
+            }
+        }
+        // The fallback is logged once per slot, not once per draw.
+        {
+            const std::string logPath = (fs::current_path() / "nine_slice_tile.log").string();
+            Log::open(logPath);
+            int onceSlotA = 0;
+            const int sixteen[4] = { 16, 16, 16, 16 };
+            UIChromeSkin slotA = MakeSkin("art", sixteen, 0.0f), slotB = slotA;
+            slotA.tile = slotB.tile = true;
+            const Rect2D huge(0, 0, 10000, 10000);
+            Draw(slotA, huge); Draw(slotA, huge); Draw(slotA, huge);
+            Draw(slotB, huge);
+            Draw(slotA, Rect2D(0, 0, 100, 100));
+            Log::flush();
+            Log::close();
+            std::ifstream in(logPath);
+            std::string line;
+            while (std::getline(in, line)) if (line.find("needs more than") != std::string::npos) ++onceSlotA;
+            Check(onceSlotA == 2, "a tile fallback is logged once per slot: three draws of slot A and one of slot B give two lines");
+            UIChromeSkin slotC = slotA;
+            const bool first = UIChrome_NoteTileFallback(slotC), second = UIChrome_NoteTileFallback(slotC);
+            Check(first && !second, "UIChrome_NoteTileFallback reports true the first time for a slot and false after");
         }
         // cornerScale 0.5 halves the tile (through the skin helper): border 8, tile 16 x 16.
         {

@@ -417,7 +417,7 @@ struct UIDrawCommand
 // is clipped by.
 // -----------------------------------------------------------------------------
 // The most quads one tiled nine-patch may emit (centre, edges); above it the stretched form is drawn.
-inline constexpr long long kNinePatchMaxTileQuads = 4096;
+inline constexpr long long kNinePatchMaxTileQuads = 65536;
 
 class UIDrawList
 {
@@ -883,23 +883,31 @@ public:
         // Tiling: counts first, so the guard can fall back before anything is emitted.
         bool tileX = false, tileY = false;
         float tw = 0.0f, th = 0.0f;
-        int cols = 0, rows = 0;
+        long long cols = 0, rows = 0;
         if (tile && drawScale > 0.0f)
         {
             tw = (rW - bL - bR) * drawScale;   // the centre art at its drawn size
             th = (rH - bT - bB) * drawScale;
+            // The counts are made in double and clamped BEFORE they become an integer, so a
+            // tiny tile (a huge ratio) cannot overflow; a clamped count is over the guard.
+            const double limit = (double)kNinePatchMaxTileQuads + 1.0;
+            auto countOf = [&](float cell, float tile1) -> long long
+            {
+                const double n = std::ceil((double)cell / (double)tile1 - 1e-4);
+                return n > limit ? (long long)limit : (n < 1.0 ? 1LL : (long long)n);
+            };
             const float cellW = x2 - x1, cellH = y2 - y1;
             if (tw > 0.0f && cellW > 0.0f)
             {
                 tileX = true;
-                cols = (int)std::ceil(cellW / tw - 1e-4f);
+                cols = countOf(cellW, tw);
             }
             if (th > 0.0f && cellH > 0.0f)
             {
                 tileY = true;
-                rows = (int)std::ceil(cellH / th - 1e-4f);
+                rows = countOf(cellH, th);
             }
-            const long long quads = (tileX && tileY ? (long long)cols * rows : 0LL) +
+            const long long quads = (tileX && tileY ? cols * rows : 0LL) +
                 (tileX ? 2LL * cols : 0LL) + (tileY ? 2LL * rows : 0LL);
             if (quads > kNinePatchMaxTileQuads)
             {
@@ -908,28 +916,42 @@ public:
             }
         }
 
+        // The edges of the tiles of one run: the position of edge i (0 .. n) is computed from
+        // its index, `start + i * size`, so tile i's right edge and tile i+1's left edge are the
+        // same number and no gap or overlap of one ulp can appear. Edge 0 is the cell's own
+        // edge and the last edge is the cell's far edge exactly.
+        auto edgeAt = [](float start, float end, float size, long long n, long long i) -> float
+        {
+            if (i <= 0) return start;
+            if (i >= n) return end;
+            return (std::min)(start + (float)i * size, end);
+        };
         // A run of cells along x inside [x1, x2] or along y inside [y1, y2]: each repeat
         // is one tile wide (tall); the last is trimmed, with its UVs in proportion. The
         // trim is a fraction of the tile's UV span, so a reversed span (v1 > v2, the
         // OpenGL atlas convention) cuts the same end of the art on screen.
+        auto fractionOf = [](float from, float to, float size, long long i, long long n) -> float
+        {
+            if (i + 1 < n) return 1.0f;   // a whole tile
+            const float f = (to - from) / size;
+            return f > 1.0f ? 1.0f : f;
+        };
         auto alongX = [&](float dy0, float dy1, float sv0, float sv1)
         {
-            for (int i = 0; i < cols; ++i)
+            for (long long i = 0; i < cols; ++i)
             {
-                const float dx0 = x1 + i * tw;
-                const float w = (std::min)(tw, x2 - dx0);
-                if (w <= 0.0f) break;
-                emit(dx0, dy0, dx0 + w, dy1, u1, sv0, u1 + (u2 - u1) * (w / tw), sv1);
+                const float dx0 = edgeAt(x1, x2, tw, cols, i), dx1 = edgeAt(x1, x2, tw, cols, i + 1);
+                if (dx1 <= dx0) break;
+                emit(dx0, dy0, dx1, dy1, u1, sv0, u1 + (u2 - u1) * fractionOf(dx0, dx1, tw, i, cols), sv1);
             }
         };
         auto alongY = [&](float dx0, float dx1, float su0, float su1)
         {
-            for (int j = 0; j < rows; ++j)
+            for (long long j = 0; j < rows; ++j)
             {
-                const float dy0 = y1 + j * th;
-                const float h = (std::min)(th, y2 - dy0);
-                if (h <= 0.0f) break;
-                emit(dx0, dy0, dx1, dy0 + h, su0, v1, su1, v1 + (v2 - v1) * (h / th));
+                const float dy0 = edgeAt(y1, y2, th, rows, j), dy1 = edgeAt(y1, y2, th, rows, j + 1);
+                if (dy1 <= dy0) break;
+                emit(dx0, dy0, dx1, dy1, su0, v1, su1, v1 + (v2 - v1) * fractionOf(dy0, dy1, th, j, rows));
             }
         };
 
@@ -944,18 +966,16 @@ public:
         else       emit(x0, y1, x1, y2,  u0, v1, u1, v2);   // left edge
         if (tileX && tileY)
         {
-            for (int j = 0; j < rows; ++j)   // centre: row by row
+            for (long long j = 0; j < rows; ++j)   // centre: row by row
             {
-                const float dy0 = y1 + j * th;
-                const float h = (std::min)(th, y2 - dy0);
-                if (h <= 0.0f) break;
-                const float sv1 = v1 + (v2 - v1) * (h / th);
-                for (int i = 0; i < cols; ++i)
+                const float dy0 = edgeAt(y1, y2, th, rows, j), dy1 = edgeAt(y1, y2, th, rows, j + 1);
+                if (dy1 <= dy0) break;
+                const float sv1 = v1 + (v2 - v1) * fractionOf(dy0, dy1, th, j, rows);
+                for (long long i = 0; i < cols; ++i)
                 {
-                    const float dx0 = x1 + i * tw;
-                    const float w = (std::min)(tw, x2 - dx0);
-                    if (w <= 0.0f) break;
-                    emit(dx0, dy0, dx0 + w, dy0 + h, u1, v1, u1 + (u2 - u1) * (w / tw), sv1);
+                    const float dx0 = edgeAt(x1, x2, tw, cols, i), dx1 = edgeAt(x1, x2, tw, cols, i + 1);
+                    if (dx1 <= dx0) break;
+                    emit(dx0, dy0, dx1, dy1, u1, v1, u1 + (u2 - u1) * fractionOf(dx0, dx1, tw, i, cols), sv1);
                 }
             }
         }

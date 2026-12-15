@@ -181,12 +181,14 @@ inline float UIChrome_TextFrameInset(const UIChromeSkin& skin, const Rect2D& rec
 // A tiled nine-patch that would need more than kNinePatchMaxTileQuads quads is
 // drawn stretched instead; this logs that once per skin slot (keyed by the slot's
 // address, which is stable inside g_screenTheme).
-inline void UIChrome_NoteTileFallback(const UIChromeSkin& skin)
+inline bool UIChrome_NoteTileFallback(const UIChromeSkin& skin)
 {
 	static std::set<const UIChromeSkin*> reported;
-	if (reported.insert(&skin).second)
-		LOG_WARN("UI skin: a tiled nine-slice (atlas '%s', region '%s') needs more than %lld quads; drawn stretched",
-			skin.atlasName.c_str(), skin.regionName.c_str(), (long long)kNinePatchMaxTileQuads);
+	if (!reported.insert(&skin).second)
+		return false;
+	LOG_WARN("UI skin: a tiled nine-slice (atlas '%s', region '%s') needs more than %lld quads; drawn stretched",
+		skin.atlasName.c_str(), skin.regionName.c_str(), (long long)kNinePatchMaxTileQuads);
+	return true;
 }
 
 // -----------------------------------------------------------------------------
