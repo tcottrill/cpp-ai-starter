@@ -162,7 +162,9 @@ const std::vector<UIThemeField>& UIThemeFields()
             out.push_back({ prefix + ".rotation", "number", 0, 3,
                 [=](const ScreenTheme& t) -> Json { return (int)(t.*member).rotation; },
                 [=](ScreenTheme& t, const Json& v) { (t.*member).rotation = (UIDrawRotation)(v.get<int>() & 3); } });
-            Add<int>(out, prefix + ".contentInset", "number", 0, 128, [=](ScreenTheme& t) -> int& { return (t.*member).contentInset; });
+            // 0 = nine-slice border cells at source size; above 0 they scale (see UIChromeSkin::cornerScale).
+            Add<float>(out, prefix + ".cornerScale", "number", 0, 4, [=](ScreenTheme& t) -> float& { return (t.*member).cornerScale; });
+            Add<int>(out, prefix + ".contentInset", "number", 0, 128,[=](ScreenTheme& t) -> int& { return (t.*member).contentInset; });
             const char* edge[4] = { ".border.left", ".border.top", ".border.right", ".border.bottom" };   // border[0..3] = L, T, R, B
             for (int i = 0; i < 4; ++i) Add<int>(out, prefix + edge[i], "number", 0, 256, [=](ScreenTheme& t) -> int& { return (t.*member).border[i]; });
             // Shorthand: reads the left border, writes all four. Not part of Dump or Diff.
@@ -334,6 +336,7 @@ struct Comparer
         Float(path + ".pressedBrightness", a.pressedBrightness, b.pressedBrightness); Float(path + ".selectedBrightness", a.selectedBrightness, b.selectedBrightness);
         Bool(path + ".isNinePatch", a.isNinePatch, b.isNinePatch);
         for (int i = 0; i < 4; ++i) Int(path + ".border[" + std::to_string(i) + "]", a.border[i], b.border[i]);
+        Float(path + ".cornerScale", a.cornerScale, b.cornerScale);
         Int(path + ".contentInset", a.contentInset, b.contentInset);
         Int(path + ".rotation", (int)a.rotation, (int)b.rotation);
     }

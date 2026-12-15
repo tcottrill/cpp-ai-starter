@@ -715,6 +715,10 @@ public:
     //                    on either axis, borders are further scaled to fit so
     //                    corners do not overlap.
     //   tint, brightness, layer, zOrder -- same semantics as AddSpriteRect.
+    //   drawScale -- multiplies the SCREEN size of the border cells only; the
+    //                source UVs are unchanged. 1.0 (default) is the behaviour
+    //                described above. The target-side shrink above still
+    //                applies after the scale.
     //
     // When all four borders are zero the call degenerates to a single
     // AddSpriteRect, so callers can route everything through this entry
@@ -732,7 +736,8 @@ public:
         const Vec4& tint = Vec4(1.0f, 1.0f, 1.0f, 1.0f),
         float brightness = 1.0f,
         UIDrawLayer layer = UIDrawLayer::Content,
-        int zOrder = 0)
+        int zOrder = 0,
+        float drawScale = 1.0f)
     {
         if (!texture || regionPxW <= 0 || regionPxH <= 0 ||
             rect.width <= 0.0f || rect.height <= 0.0f)
@@ -780,10 +785,10 @@ public:
         // authored border sum on either axis, shrink borders proportionally.
         // This keeps corners visible (just smaller) on a tiny button rather
         // than overlapping into a visual mess.
-        float dL = bL;
-        float dT = bT;
-        float dR = bR;
-        float dB = bB;
+        float dL = bL * drawScale;
+        float dT = bT * drawScale;
+        float dR = bR * drawScale;
+        float dB = bB * drawScale;
         if (dL + dR > rect.width)
         {
             const float s = rect.width / (dL + dR);

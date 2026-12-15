@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MIT
+// Native test for nine-slice chrome (UIChrome_TryDrawSkinned in ui/ui_widgets.h and
+// UIDrawList::AddNinePatch in ui/ui_draw.h), in particular UIChromeSkin::cornerScale.
+// No GPU: a fake UITextureBackend hands out a texture id, and the test inspects the
+// sprite-rect commands the draw list holds.
+//
+// The hashes in kBaseline were captured from the code as it was BEFORE cornerScale
+// existed (cornerScale 0 must stay byte-identical to that output): FNV-1a over the
+// bytes of rect, uv, tint, brightness, command type, layer and z of every command.
+#include "ui_widgets.h"
+#include "ui_atlas_cache.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace fs = std::filesystem;
+
+static int failures = 0;
+static void Check(bool ok, const char* name)
+{
+    std::printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
+    if (!ok) ++failures;
+}
+
+struct FakeBackend : UITextureBackend
+{
+    bool Load(const std::string&, bool, UITextureId& outId, int& outW, int& outH) override
+    {
+        outId = 100; outW = 128; outH = 64; return true;
+    }
+    void Destroy(UITextureId) override {}
+    bool FlippedV() const override { return false; }
+};
+
+static uint64_t Hash(const UIDrawList& list)
+{
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](const void* p, size_t n)
+    {
+        const unsigned char* b = static_cast<const unsigned char*>(p);
+        for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; }
+    };
+    for (const auto& c : list.Commands())
+    {
+        const auto& s = c.spriteRect;
+        const float f[13] = { s.rect.x, s.rect.y, s.rect.width, s.rect.height, s.uv.x, s.uv.y, s.uv.z, s.uv.w,
+                              s.tint.x, s.tint.y, s.tint.z, s.tint.w, s.brightness };
+        mix(f, sizeof f);
+        const int i[3] = { (int)c.type, (int)s.layer, s.zOrder };
+        mix(i, sizeof i);
+    }
+    return h;
+}
+
+struct Case
+{
+    const char* name;
+    const char* region;
+    int border[4];
+    Rect2D rect;
+    uint64_t baseline;   // output of the code before cornerScale existed
+};
+
+// 64 x 64 art, atlas region "art" (borders given by the skin) and "authored" (atlas border 8,6,10,4).
+static const Case kBaseline[] = {
+    { "12 px border into 300x32",       "art",      { 12, 12, 12, 12 }, Rect2D(10, 20, 300, 32),  0xc08259296a0d7c35ull },
+    { "12 px border into 300x128",      "art",      { 12, 12, 12, 12 }, Rect2D(10, 20, 300, 128), 0x8cb84d479a81a39full },
+    { "12 px border into 20x20",        "art",      { 12, 12, 12, 12 }, Rect2D(3, 4, 20, 20),     0xa8215707eab096e3ull },
+    { "atlas-authored border",          "authored", { 0, 0, 0, 0 },     Rect2D(0, 0, 200, 50),    0xaf9a6eb5ac456e44ull },
+    { "uneven border 4,8,12,16",        "art",      { 4, 8, 12, 16 },   Rect2D(7, 9, 100, 100),   0x146343b506bd28a2ull },
+    { "12 px border into 64x64 (1:1)",  "art",      { 12, 12, 12, 12 }, Rect2D(0, 0, 64, 64),     0x0aa1d4f55bd522b6ull },
+};
+
+static UIChromeSkin MakeSkin(const char* region, const int border[4], float cornerScale)
+{
+    UIChromeSkin skin;
+    skin.enabled = true;
+    skin.atlasName = "fx";
+    skin.regionName = region;
+    skin.isNinePatch = true;
+    for (int i = 0; i < 4; ++i) skin.border[i] = border[i];
+    skin.cornerScale = cornerScale;
+    return skin;
+}
+
+static UIDrawList Draw(const UIChromeSkin& skin, const Rect2D& rect)
+{
+    UIDrawList list;
+    UIChrome_TryDrawSkinned(list, rect, skin, UIVisualState::Hovered, UIDrawLayer::ContentBack, 3);
+    return list;
+}
+
+// Cell order from AddNinePatch: TL, top, TR, left, centre, right, BL, bottom, BR.
+static const UIDrawSpriteRectCommand& Cell(const UIDrawList& list, int i) { return list.Commands()[(size_t)i].spriteRect; }
+
+static bool SameUVs(const UIDrawList& a, const UIDrawList& b)
+{
+    if (a.Size() != b.Size()) return false;
+    for (size_t i = 0; i < a.Size(); ++i)
+        if (std::memcmp(&a.Commands()[i].spriteRect.uv, &b.Commands()[i].spriteRect.uv, sizeof(Vec4)) != 0) return false;
+    return true;
+}
+
+static bool Near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
+
+int main()
+{
+    const fs::path dir = fs::current_path() / "nine_slice_fixture";
+    fs::create_directories(dir);
+    { std::ofstream(dir / "a.png") << ""; }
+    {
+        std::ofstream j(dir / "a.json");
+        j << "{\"frames\":[{\"filename\":\"art\",\"frame\":{\"x\":0,\"y\":0,\"w\":64,\"h\":64}},"
+             "{\"filename\":\"authored\",\"frame\":{\"x\":64,\"y\":0,\"w\":64,\"h\":64},\"border\":[8,6,10,4]}],"
+             "\"meta\":{\"size\":{\"w\":128,\"h\":64}}}";
+    }
+    FakeBackend backend;
+    UIAtlas_SetTextureBackend(&backend);
+    if (!UIAtlas_Register("fx", (dir / "a.png").generic_string(), (dir / "a.json").generic_string(), UIATLAS_FILTER_LINEAR))
+    {
+        std::printf("FAIL: the test atlas did not register\n");
+        return 1;
+    }
+
+    // cornerScale 0 is today's output, byte for byte.
+    for (const auto& c : kBaseline)
+    {
+        const UIDrawList list = Draw(MakeSkin(c.region, c.border, 0.0f), c.rect);
+        char label[160];
+        std::snprintf(label, sizeof label, "cornerScale 0 is byte-identical to the old output: %s", c.name);
+        Check(Hash(list) == c.baseline, label);
+    }
+
+    // 64 x 64 art with 12 px borders.
+    const int twelve[4] = { 12, 12, 12, 12 };
+    const UIDrawList zero32  = Draw(MakeSkin("art", twelve, 0.f), Rect2D(10, 20, 300, 32));
+    const UIDrawList one32   = Draw(MakeSkin("art", twelve, 1.f), Rect2D(10, 20, 300, 32));
+    const UIDrawList one128  = Draw(MakeSkin("art", twelve, 1.f), Rect2D(10, 20, 300, 128));
+    const UIDrawList two128  = Draw(MakeSkin("art", twelve, 2.f), Rect2D(10, 20, 300, 128));
+
+    Check(zero32.Size() == 9 && Near(Cell(zero32, 0).rect.width, 12.f) && Near(Cell(zero32, 0).rect.height, 12.f) &&
+          Near(Cell(zero32, 8).rect.width, 12.f) && Near(Cell(zero32, 8).rect.height, 12.f),
+          "cornerScale 0 into 300x32: corners are 12 x 12");
+    Check(one32.Size() == 9 && Near(Cell(one32, 0).rect.width, 6.f) && Near(Cell(one32, 0).rect.height, 6.f) &&
+          Near(Cell(one32, 2).rect.width, 6.f) && Near(Cell(one32, 6).rect.height, 6.f) && Near(Cell(one32, 8).rect.width, 6.f),
+          "cornerScale 1 into 300x32: corners are 6 x 6 (target is half the art height)");
+    Check(Near(Cell(one32, 1).rect.height, 6.f) && Near(Cell(one32, 3).rect.width, 6.f) && Near(Cell(one32, 5).rect.width, 6.f) &&
+          Near(Cell(one32, 7).rect.height, 6.f), "cornerScale 1 into 300x32: the edge thickness is 6 too");
+    Check(Near(Cell(one32, 0).rect.x, 10.f) && Near(Cell(one32, 0).rect.y, 20.f) && Near(Cell(one32, 8).rect.x + Cell(one32, 8).rect.width, 310.f) &&
+          Near(Cell(one32, 8).rect.y + Cell(one32, 8).rect.height, 52.f), "cornerScale 1 into 300x32: the cells still fill the rect");
+    Check(one128.Size() == 9 && Near(Cell(one128, 0).rect.width, 12.f) && Near(Cell(one128, 0).rect.height, 12.f) &&
+          Near(Cell(one128, 8).rect.width, 12.f) && Near(Cell(one128, 8).rect.height, 12.f),
+          "cornerScale 1 into 300x128: corners are 12 x 12 (never enlarged above the scale)");
+    Check(two128.Size() == 9 && Near(Cell(two128, 0).rect.width, 24.f) && Near(Cell(two128, 0).rect.height, 24.f) &&
+          Near(Cell(two128, 8).rect.width, 24.f) && Near(Cell(two128, 8).rect.height, 24.f),
+          "cornerScale 2 into 300x128: corners are 24 x 24");
+    Check(SameUVs(zero32, one32) && SameUVs(zero32, one128) && SameUVs(zero32, two128),
+          "the cell UVs are equal for cornerScale 0, 1 and 2");
+    {
+        // A scale of 1 into a rect of the art's own size changes nothing.
+        const UIDrawList list = Draw(MakeSkin("art", twelve, 1.f), Rect2D(0, 0, 64, 64));
+        Check(Hash(list) == kBaseline[5].baseline, "cornerScale 1 into the art's own size is the old output");
+    }
+    {
+        // Smaller than the art on both axes: scaled by the smaller ratio (20 / 64), cells still 9.
+        const UIDrawList list = Draw(MakeSkin("art", twelve, 1.f), Rect2D(3, 4, 20, 20));
+        Check(list.Size() == 9 && Near(Cell(list, 0).rect.width, 3.75f) && Near(Cell(list, 0).rect.height, 3.75f),
+              "cornerScale 1 into 20x20: corners are 12 * 20/64 = 3.75 and the centre survives (the old output lost it)");
+    }
+    {
+        // Wide and short: the height ratio decides; narrow and tall: the width ratio does.
+        const UIDrawList wide = Draw(MakeSkin("art", twelve, 1.f), Rect2D(0, 0, 640, 16));
+        const UIDrawList tall = Draw(MakeSkin("art", twelve, 1.f), Rect2D(0, 0, 16, 640));
+        Check(Near(Cell(wide, 0).rect.width, 3.f) && Near(Cell(wide, 0).rect.height, 3.f), "the smaller of the two ratios decides (640x16)");
+        Check(Near(Cell(tall, 0).rect.width, 3.f) && Near(Cell(tall, 0).rect.height, 3.f), "the smaller of the two ratios decides (16x640)");
+    }
+    {
+        // Atlas-authored borders take the scale too; uneven borders scale per edge.
+        const int none[4] = { 0, 0, 0, 0 };
+        const UIDrawList list = Draw(MakeSkin("authored", none, 0.5f), Rect2D(0, 0, 200, 50));
+        Check(list.Size() == 9 && Near(Cell(list, 0).rect.width, 4.f) && Near(Cell(list, 0).rect.height, 3.f) &&
+              Near(Cell(list, 8).rect.width, 5.f) && Near(Cell(list, 8).rect.height, 2.f),
+              "an atlas-authored border 8,6,10,4 at cornerScale 0.5 draws 4,3,5,2");
+    }
+    {
+        // A large scale is capped by the target: 30 wide / 64 art = 0.46875, so 12 px borders draw 5.625 px.
+        const UIDrawList list = Draw(MakeSkin("art", twelve, 4.f), Rect2D(0, 0, 30, 400));
+        Check(list.Size() == 9 && Near(Cell(list, 0).rect.width, 5.625f) && Near(Cell(list, 0).rect.height, 5.625f) &&
+              Near(Cell(list, 2).rect.x + Cell(list, 2).rect.width, 30.f),
+              "cornerScale 4 into 30x400: capped by the width ratio, corners 5.625 px, the cells fill the rect");
+    }
+
+    std::printf("UI nine slice tests: %d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}

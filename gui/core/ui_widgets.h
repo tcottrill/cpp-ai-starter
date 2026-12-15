@@ -172,14 +172,37 @@ inline bool UIChrome_TryDrawSkinned(
 		const int bR = skinBorderSet ? skin.border[2] : region.border[2];
 		const int bB = skinBorderSet ? skin.border[3] : region.border[3];
 
-		list.AddNinePatch(rect,
-			region.texture,
-			region.uv,
-			region.pxWidth, region.pxHeight,
-			bL, bT, bR, bB,
-			Vec4(1.0f, 1.0f, 1.0f, 1.0f),
-			brightness,
-			layer, zOrder);
+		if (skin.cornerScale > 0.0f && region.pxWidth > 0 && region.pxHeight > 0)
+		{
+			// Opt-in corner scaling: the border cells are drawn at
+			// border * s screen pixels, s = min(cornerScale, targetH / sourceH,
+			// targetW / sourceW). The source UVs are unchanged.
+			float s = skin.cornerScale;
+			const float sh = rect.height / (float)region.pxHeight;
+			const float sw = rect.width / (float)region.pxWidth;
+			if (sh < s) s = sh;
+			if (sw < s) s = sw;
+			list.AddNinePatch(rect,
+				region.texture,
+				region.uv,
+				region.pxWidth, region.pxHeight,
+				bL, bT, bR, bB,
+				Vec4(1.0f, 1.0f, 1.0f, 1.0f),
+				brightness,
+				layer, zOrder,
+				s);
+		}
+		else
+		{
+			list.AddNinePatch(rect,
+				region.texture,
+				region.uv,
+				region.pxWidth, region.pxHeight,
+				bL, bT, bR, bB,
+				Vec4(1.0f, 1.0f, 1.0f, 1.0f),
+				brightness,
+				layer, zOrder);
+		}
 	}
 	else
 	{

@@ -72,6 +72,15 @@ struct UIChromeSkin
     bool        isNinePatch = false;
     int         border[4]   = { 0, 0, 0, 0 };   // L, T, R, B
 
+    // Optional corner scaling for nine-slice art. 0 (the default) draws the
+    // border cells at their source pixel size, as always. Greater than 0 (up
+    // to 4) draws the border cells (corners and edge thickness) at
+    // border * s screen pixels, s = min(cornerScale, targetH / regionSourceH,
+    // targetW / regionSourceW), so 1 means "native size, shrinking in
+    // proportion when the widget is smaller than the art" and never above
+    // cornerScale. The source UVs do not change. Only used when isNinePatch.
+    float       cornerScale = 0.0f;
+
     // Distance (canvas px) from the rect edge to where content such as text
     // may start, for art whose visible frame (bevels, inner highlights)
     // reaches past the 9-slice border. 0 = slice border + 4 px.

@@ -151,6 +151,7 @@ static std::vector<Mutation> AllMutations()
         add("border[1]", [](UIChromeSkin& u, size_t k) { u.border[1] += 1 + (int)(k % 7); });
         add("border[2]", [](UIChromeSkin& u, size_t k) { u.border[2] += 1 + (int)(k % 7); });
         add("border[3]", [](UIChromeSkin& u, size_t k) { u.border[3] += 1 + (int)(k % 7); });
+        add("cornerScale", [](UIChromeSkin& u, size_t k) { u.cornerScale += Delta(k); });
         add("contentInset", [](UIChromeSkin& u, size_t k) { u.contentInset += 1 + (int)(k % 11); });
         add("rotation", [](UIChromeSkin& u, size_t k) { u.rotation = (UIDrawRotation)((1 + (int)(k % 3)) & 3); });
     }
@@ -299,11 +300,24 @@ int main()
             "scrollbar.trackSkin", "scrollbar.thumbSkin", "tooltip.skin", "textField.skin" };
         const char* parts[] = { ".enabled", ".nineSlice", ".atlas", ".region", ".hoverRegion", ".pressedRegion", ".selectedRegion",
             ".brightness", ".hoverBrightness", ".pressedBrightness", ".selectedBrightness", ".contentInset",
-            ".border.left", ".border.top", ".border.right", ".border.bottom", ".border" };
+            ".border.left", ".border.top", ".border.right", ".border.bottom", ".border", ".cornerScale" };
         bool all = true;
         for (const char* slot : slots)
             for (const char* part : parts) all = all && UIThemeField_Find(std::string(slot) + part);
-        Check(all, "all 15 skin slots have all 17 sub-fields");
+        Check(all, "all 15 skin slots have all 18 sub-fields");
+    }
+
+    // Corner scale: a number 0..4, default 0, in every skin slot.
+    {
+        ScreenTheme t = MakeDefaultScreenTheme();
+        Check(t.buttonSkin.cornerScale == 0.f && t.textInputSkin.cornerScale == 0.f, "cornerScale defaults to 0");
+        Check(UIThemeFields_Apply(t, Json{ { "button.skin.cornerScale", 1.5 }, { "tooltip.skin.cornerScale", 4 } }) &&
+              t.buttonSkin.cornerScale == 1.5f && t.tooltipSkin.cornerScale == 4.f && t.panelSkin.cornerScale == 0.f, "cornerScale is read from a skin file");
+        std::vector<UIThemeFieldError> errors;
+        Check(!UIThemeFields_Apply(t, Json{ { "panel.skin.cornerScale", 4.5 } }, &errors) && !errors.empty() && errors[0].field == "panel.skin.cornerScale",
+              "cornerScale above 4 is an error naming the field");
+        Check(!UIThemeFields_Apply(t, Json{ { "panel.skin.cornerScale", -1 } }), "a negative cornerScale is an error");
+        Check(UIThemeFields_Dump(t)["button.skin.cornerScale"] == 1.5, "cornerScale is part of the dump");
     }
 
     // Nine-slice borders: named edges, one shorthand, no old names.

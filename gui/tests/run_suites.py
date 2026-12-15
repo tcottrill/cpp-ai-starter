@@ -171,6 +171,8 @@ SUITES = {
             'ui_draw_order.cpp', 'ui_tooltip.cpp', 'ui_text_input_events.cpp', 'ui_element.cpp',
             'ui_platform.cpp') + MAPPER + ['input/input_settings_menu.cpp', INI, LOG] + core('atomic_file.cpp'),
         args=['FONT'], proof='proof_inspector_style'),
+    'nine_slice': dict(
+        sources=[T('ui_nine_slice_test.cpp')] + core('ui_atlas_cache.cpp') + [LOG], libs=[]),
     'platform': dict(
         sources=[T('ui_platform_test.cpp')] + core('ui_platform.cpp', 'ui_input.cpp', 'ui_text_input_events.cpp'),
         libs=[], includes=CORE_ONLY_INCLUDES, warn=[], proof='proof_platform'),
