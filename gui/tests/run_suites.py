@@ -862,6 +862,11 @@ SKIN_FILE_MUTATIONS = {
     'base-cycle': ('if (cur == d.name)', 'if (false)', 'a reload that would make a cycle of bases is refused'),
     'last-good': ('if (!read) continue;', 'if (false) continue;', 'a broken file reports its error and the last good values stay'),
     'atlas-prefix': ('UIAtlas_SetPath(prefix);', '(void)prefix;', "the atlas cache's path prefix is restored"),
+    'save-verify': ('if (!UIThemeFields_Apply(reloaded, reread["style"], &errors))',
+                    'UIThemeFields_Apply(reloaded, reread["style"], &errors);\n        if (false)',
+                    "a number outside its field's range is refused, naming text.scale"),
+    'load-is-reload': ('const bool replacing = Skins().count(d.name) != 0;', 'const bool replacing = false;',
+                       'B, based on A, was rebuilt on the new A'),
     'atlas-shared': ('(live || owner->second.queued))\n        return AtlasResult::Left;', 'false)\n        return AtlasResult::Left;',
                     'the same atlas named by a second skin is loaded once'),
 }

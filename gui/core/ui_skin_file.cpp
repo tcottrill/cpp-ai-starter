@@ -63,7 +63,20 @@ struct AtlasOwner
 struct Pending
 {
     AtlasDef def;
-    std::string key, display, skinName;
+    std::string key, display;
+};
+
+// Holds the atlas cache's global path prefix at "" while it lives and puts it back
+// when it goes out of scope, on every way out (a return, an exception from the
+// texture backend). The cache prepends the prefix to both paths of an atlas; the
+// paths of a skin are absolute.
+struct AtlasPathGuard
+{
+    std::string prefix;
+    AtlasPathGuard() : prefix(UIAtlas_GetPath()) { UIAtlas_SetPath(""); }
+    ~AtlasPathGuard() { UIAtlas_SetPath(prefix); }
+    AtlasPathGuard(const AtlasPathGuard&) = delete;
+    AtlasPathGuard& operator=(const AtlasPathGuard&) = delete;
 };
 
 std::map<std::string, LoadedSkin>& Skins() { static std::map<std::string, LoadedSkin> m; return m; }
@@ -273,7 +286,7 @@ AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std
         if (!allowQueue) return AtlasResult::Failed;
         auto& queue = PendingList();
         queue.erase(std::remove_if(queue.begin(), queue.end(), [&](const Pending& p) { return p.def.name == def.name; }), queue.end());
-        queue.push_back({ def, key, display, "" });
+        queue.push_back({ def, key, display });
         AtlasOwner entry;
         entry.def = def;
         entry.key = key;
@@ -283,11 +296,11 @@ AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std
         return AtlasResult::Queued;
     }
 
-    // The cache prepends its global path prefix to both paths; ours are absolute.
-    const std::string prefix = UIAtlas_GetPath();
-    UIAtlas_SetPath("");
-    const bool ok = UIAtlas_Register(def.name, def.image, def.regions, def.nearest ? UIATLAS_FILTER_NEAREST : UIATLAS_FILTER_LINEAR);
-    UIAtlas_SetPath(prefix);
+    bool ok = false;
+    {
+        AtlasPathGuard guard;
+        ok = UIAtlas_Register(def.name, def.image, def.regions, def.nearest ? UIATLAS_FILTER_NEAREST : UIATLAS_FILTER_LINEAR);
+    }
     if (!ok)
     {
         Report(out, false, display, "atlases", "atlas '" + def.name + "' could not be registered (see the log)");
@@ -450,11 +463,7 @@ bool Install(const SkinData& d, fs::file_time_type time, UISkinMessages* out)
     {
         const AtlasResult r = RegisterAtlas(def, d.key, d.display, out, true);
         if (r == AtlasResult::Failed) failed.insert(def.name);
-        if (r == AtlasResult::Queued)
-        {
-            queued = true;
-            PendingList().back().skinName = d.name;
-        }
+        if (r == AtlasResult::Queued) queued = true;
     }
     if (queued)
         Report(out, false, d.display, "atlases", "no texture backend is installed; the atlases of this skin are queued and "
@@ -490,6 +499,26 @@ int RegisterPending(UISkinMessages* out)
         for (const auto& kv : Skins())
             CheckSlots(kv.second, &registered, {}, out);
     return count;
+}
+
+// After the skins in `reloaded` were installed from new contents (a reload, or a load of a
+// file that was already loaded): every skin based on one of them is rebuilt from its own
+// last good contents, bases first (`reloaded` grows as they are rebuilt), and the active
+// theme is re-activated when it is among them.
+void RebuildDependents(std::set<std::string>& reloaded, UISkinMessages* out)
+{
+    auto& skins = Skins();
+    std::vector<std::string> all;
+    for (const auto& kv : skins) all.push_back(kv.first);
+    std::stable_sort(all.begin(), all.end(), [](const std::string& a, const std::string& b) { return Depth(a) < Depth(b); });
+    for (const auto& name : all)
+    {
+        if (reloaded.count(name)) continue;
+        const LoadedSkin copy = skins[name];
+        if (!reloaded.count(copy.data.base)) continue;
+        if (Install(copy.data, copy.time, out)) reloaded.insert(name);
+    }
+    if (reloaded.count(g_screenTheme.name)) SetActiveScreenTheme(g_screenTheme.name);
 }
 
 // ---- Writing --------------------------------------------------------------------
@@ -535,7 +564,16 @@ bool UISkin_LoadFile(const std::string& path, UISkinMessages* messages)
     SkinData d;
     fs::file_time_type time;
     if (!ParseFile(path, path, d, time, messages)) return false;
-    return Install(d, time, messages);
+    // A file that is already loaded is a reload: skins based on it are rebuilt and the
+    // active theme is re-activated when it is affected.
+    const bool replacing = Skins().count(d.name) != 0;
+    if (!Install(d, time, messages)) return false;
+    if (replacing)
+    {
+        std::set<std::string> reloaded = { d.name };
+        RebuildDependents(reloaded, messages);
+    }
+    return true;
 }
 
 int UISkin_RegisterPendingAtlases(UISkinMessages* messages)
@@ -587,6 +625,7 @@ int UISkin_LoadFolder(const std::string& folder, UISkinMessages* messages)
     }
 
     std::vector<int> stack;
+    std::set<std::string> replaced;   // skins of this folder that were already loaded: handled as a reload
     std::function<bool(int)> visit = [&](int i) -> bool
     {
         if (items[i].state == 2) return items[i].ok;
@@ -618,7 +657,12 @@ int UISkin_LoadFolder(const std::string& folder, UISkinMessages* messages)
                     Report(messages, true, items[i].d.display, "base", "base skin '" + base + "' of skin '" + items[i].d.name + "' could not be loaded");
             }
         }
-        if (ok) ok = Install(items[i].d, items[i].time, messages);
+        if (ok)
+        {
+            const bool replacing = Skins().count(items[i].d.name) != 0;
+            ok = Install(items[i].d, items[i].time, messages);
+            if (ok && replacing) replaced.insert(items[i].d.name);
+        }
         stack.pop_back();
         items[i].state = 2;
         items[i].ok = ok;
@@ -628,6 +672,7 @@ int UISkin_LoadFolder(const std::string& folder, UISkinMessages* messages)
     int count = 0;
     for (size_t i = 0; i < items.size(); ++i)
         if (visit(static_cast<int>(i))) ++count;
+    if (!replaced.empty()) RebuildDependents(replaced, messages);
     return count;
 }
 
@@ -650,6 +695,20 @@ bool UISkin_SaveFile(const std::string& path, const ScreenTheme& theme, const st
                                                                                               : MakeScreenThemeByName(baseName);
     const Json style = UIThemeFields_Diff(theme, base);
 
+    // A number that is not finite has no text in a file.
+    std::function<bool(const Json&)> finite = [&](const Json& v)
+    {
+        if (v.is_array())
+        {
+            for (const auto& item : v) if (!finite(item)) return false;
+            return true;
+        }
+        return !v.is_number_float() || std::isfinite(v.get<double>());
+    };
+    for (auto it = style.begin(); it != style.end(); ++it)
+        if (!finite(it.value()))
+            return refuse("cannot save '" + theme.name + "': field '" + it.key() + "' holds a number that is not finite");
+
     std::string text = "{\n  \"skin\": 1,\n  \"name\": " + Quote(theme.name) + ",\n  \"base\": " + Quote(baseName) + ",\n";
     if (!atlases.empty())
     {
@@ -671,6 +730,33 @@ bool UISkin_SaveFile(const std::string& path, const ScreenTheme& theme, const st
         first = false;
     }
     text += first ? "}\n}\n" : "\n  }\n}\n";
+
+    // Check what was built before anything is written: read the text back the way a load
+    // does, apply it to the base, and require every member of the theme to come back.
+    // Whatever a file cannot express (a number outside its field's range, a colour
+    // channel outside 0..1, a member without a field) is refused here, naming it.
+    {
+        Json reread;
+        try
+        {
+            reread = Json::parse(text, nullptr, true, true);
+        }
+        catch (const Json::exception& e)
+        {
+            return refuse("cannot save '" + theme.name + "': the file text would not read back (" + e.what() + ")");
+        }
+        ScreenTheme reloaded = base;
+        std::vector<UIThemeFieldError> errors;
+        if (!UIThemeFields_Apply(reloaded, reread["style"], &errors))
+        {
+            const UIThemeFieldError& e = errors.front();
+            return refuse("cannot save '" + theme.name + "': field '" + e.field + "' holds a value a skin file cannot hold (" + e.message +
+                          "; numbers must be inside the field's range, colour channels 0..1)");
+        }
+        const std::string difference = ScreenTheme_FirstDifference(reloaded, theme, 1e-6f);
+        if (!difference.empty())
+            return refuse("cannot save '" + theme.name + "': member '" + difference + "' would not come back from the file");
+    }
 
     std::error_code ec;
     const fs::path destination(path);
@@ -713,19 +799,7 @@ int UISkin_ReloadChanged(UISkinMessages* messages)
         if (Install(d, time, messages)) reloaded.insert(name);
     }
 
-    // Skins based on a reloaded skin are rebuilt from their own last good contents, bases first.
-    std::vector<std::string> all;
-    for (const auto& kv : skins) all.push_back(kv.first);
-    std::stable_sort(all.begin(), all.end(), [](const std::string& a, const std::string& b) { return Depth(a) < Depth(b); });
-    for (const auto& name : all)
-    {
-        if (reloaded.count(name)) continue;
-        const LoadedSkin copy = skins[name];
-        if (!reloaded.count(copy.data.base)) continue;
-        if (Install(copy.data, copy.time, messages)) reloaded.insert(name);
-    }
-
-    if (reloaded.count(g_screenTheme.name)) SetActiveScreenTheme(g_screenTheme.name);
+    RebuildDependents(reloaded, messages);
     return static_cast<int>(reloaded.size());
 }
 

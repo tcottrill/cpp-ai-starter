@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -41,6 +42,125 @@ static void ExpectError(const char* name, const Json& values, const std::string&
     const bool applied = UIThemeFields_Apply(theme, values, &errors);
     const bool named = !errors.empty() && errors[0].field == field && !errors[0].message.empty();
     Check(!applied && named && UIThemeFields_Dump(theme) == before, name);
+}
+
+// ---- One change per member of ScreenTheme ---------------------------------------
+//
+// The list below names every data member of ScreenTheme, UITheme (and the structs inside
+// it) and UIChromeSkin except ScreenTheme::name, and says how to change it. It is written
+// out from the structs on purpose, separately from the field table and from
+// ScreenTheme_FirstDifference: a new member must be added here as well, or the tests that
+// use the list do not see it. Each change is a distinct, small, in-range amount, so a theme
+// with all of them applied has an unusual value in every member (every corner radius, edge
+// size and colour channel different from its neighbours).
+struct Mutation
+{
+    std::string path;                          // what ScreenTheme_FirstDifference must report
+    std::function<void(ScreenTheme&)> apply;   // changes exactly that member
+};
+
+static float& Channel(Vec4& v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }
+static const char* const kChannelNames[4] = { ".x", ".y", ".z", ".w" };
+static float Delta(size_t k) { return 0.01f + 0.003f * (float)(k % 17); }
+
+static Vec4 UIColorSet::* const kSetMembers[18] = {
+    &UIColorSet::normalFill, &UIColorSet::hoveredFill, &UIColorSet::pressedFill, &UIColorSet::selectedFill, &UIColorSet::disabledFill, &UIColorSet::capturingFill,
+    &UIColorSet::normalBorder, &UIColorSet::hoveredBorder, &UIColorSet::pressedBorder, &UIColorSet::selectedBorder, &UIColorSet::disabledBorder, &UIColorSet::capturingBorder,
+    &UIColorSet::normalText, &UIColorSet::hoveredText, &UIColorSet::pressedText, &UIColorSet::selectedText, &UIColorSet::disabledText, &UIColorSet::capturingText };
+static const char* const kSetNames[18] = { "normalFill", "hoveredFill", "pressedFill", "selectedFill", "disabledFill", "capturingFill",
+    "normalBorder", "hoveredBorder", "pressedBorder", "selectedBorder", "disabledBorder", "capturingBorder",
+    "normalText", "hoveredText", "pressedText", "selectedText", "disabledText", "capturingText" };
+
+static UIChromeSkin ScreenTheme::* const kSlots[15] = { &ScreenTheme::buttonSkin, &ScreenTheme::panelSkin, &ScreenTheme::sliderTrackSkin,
+    &ScreenTheme::sliderThumbSkin, &ScreenTheme::checkboxFrameSkin, &ScreenTheme::checkboxCheckSkin, &ScreenTheme::radioFrameSkin,
+    &ScreenTheme::radioDotSkin, &ScreenTheme::tabHeadSkin, &ScreenTheme::tabPageSkin, &ScreenTheme::tooltipSkin, &ScreenTheme::textInputSkin,
+    &ScreenTheme::optionButtonSkin, &ScreenTheme::scrollbarTrackSkin, &ScreenTheme::scrollbarThumbSkin };
+static const char* const kSlotNames[15] = { "buttonSkin", "panelSkin", "sliderTrackSkin", "sliderThumbSkin", "checkboxFrameSkin", "checkboxCheckSkin",
+    "radioFrameSkin", "radioDotSkin", "tabHeadSkin", "tabPageSkin", "tooltipSkin", "textInputSkin", "optionButtonSkin", "scrollbarTrackSkin", "scrollbarThumbSkin" };
+
+static std::vector<Mutation> AllMutations()
+{
+    std::vector<Mutation> m;
+    auto change = [](Vec4& v, int c, size_t k) { float& x = Channel(v, c); x += x > .5f ? -Delta(k) : Delta(k); };
+#define MF(expr) do { const size_t k = m.size(); m.push_back({ #expr, [k](ScreenTheme& t) { t.expr += Delta(k); } }); } while (0)
+#define MB(expr) m.push_back({ #expr, [](ScreenTheme& t) { t.expr = !t.expr; } })
+#define MV(expr) for (int c = 0; c < 4; ++c) { const size_t k = m.size(); m.push_back({ std::string(#expr) + kChannelNames[c], [=](ScreenTheme& t) { change(t.expr, c, k); } }); }
+#define MSET(expr) for (int s = 0; s < 18; ++s) for (int c = 0; c < 4; ++c) { const size_t k = m.size(); \
+        m.push_back({ std::string(#expr ".") + kSetNames[s] + kChannelNames[c], [=](ScreenTheme& t) { change(t.expr.*kSetMembers[s], c, k); } }); }
+#define MEDGES(expr) MF(expr.left); MF(expr.top); MF(expr.right); MF(expr.bottom)
+#define MCORNERS(expr) MF(expr.topLeft); MF(expr.topRight); MF(expr.bottomRight); MF(expr.bottomLeft)
+
+    MF(colors.textScale);
+    MV(colors.textInput.selectionFill);
+
+    MSET(colors.panel.colors);
+    MF(colors.panel.borderThickness); MF(colors.panel.titleBarBorderThickness); MF(colors.panel.separatorThickness);
+    MEDGES(colors.panel.outerPadding); MEDGES(colors.panel.innerPadding); MCORNERS(colors.panel.cornerRadii);
+    MF(colors.panel.titleHeight); MF(colors.panel.footerHeight); MF(colors.panel.sectionHeaderExtraHeight);
+
+    MSET(colors.row.colors);
+    MF(colors.row.height); MF(colors.row.gap); MF(colors.row.labelFraction); MF(colors.row.columnGap);
+    MF(colors.row.borderThickness); MF(colors.row.highlightInset);
+
+    MSET(colors.button.colors);
+    MF(colors.button.width); MF(colors.button.height); MF(colors.button.gap); MF(colors.button.borderThickness);
+    MEDGES(colors.button.padding); MCORNERS(colors.button.cornerRadii);
+
+    MSET(colors.scrollbar.trackColors); MSET(colors.scrollbar.thumbColors);
+    MF(colors.scrollbar.width); MF(colors.scrollbar.minThumbHeight); MF(colors.scrollbar.maxThumbHeight);
+    MF(colors.scrollbar.fixedThumbWidth); MF(colors.scrollbar.fixedThumbHeight); MF(colors.scrollbar.fixedTrackHeight);
+    MF(colors.scrollbar.thumbCenterInset); MF(colors.scrollbar.borderThickness); MF(colors.scrollbar.thumbInset);
+    MB(colors.scrollbar.showWhenNotNeeded);
+
+    MSET(colors.tooltip.colors);
+    MF(colors.tooltip.borderThickness); MEDGES(colors.tooltip.padding); MF(colors.tooltip.maxWidth);
+
+    MV(colors.overlay.modalDimColor); MV(colors.overlay.floatingFill);
+
+    MF(colors.animation.capturePulseSpeed); MF(colors.animation.hoverFadeSpeed); MF(colors.animation.selectionFadeSpeed);
+
+    MF(colors.layout.panelGap); MF(colors.layout.itemGap); MF(colors.layout.contentGap); MF(colors.layout.indent);
+    MF(colors.layout.minPanelWidth); MF(colors.layout.minPanelHeight); MF(colors.layout.minButtonWidth); MF(colors.layout.minButtonHeight);
+
+    MV(colors.titleBarFill); MV(colors.titleText); MV(colors.bodyText); MV(colors.valueText); MV(colors.sectionHeaderText);
+    MV(colors.footerText); MV(colors.statusText); MV(colors.disabledText); MV(colors.separatorColor);
+
+    MF(sliderTrackHeight); MF(sliderThumbWidth); MF(sliderThumbHeight); MF(sliderThumbCenterInset);
+
+    for (int s = 0; s < 15; ++s)
+    {
+        const std::string slot = kSlotNames[s];
+        auto edit = [s](ScreenTheme& t) -> UIChromeSkin& { return t.*kSlots[s]; };
+        auto add = [&](const std::string& member, std::function<void(UIChromeSkin&, size_t)> how)
+        {
+            const size_t k = m.size();
+            m.push_back({ slot + "." + member, [=](ScreenTheme& t) { how(edit(t), k); } });
+        };
+        add("enabled", [](UIChromeSkin& u, size_t) { u.enabled = !u.enabled; });
+        add("atlasName", [](UIChromeSkin& u, size_t k) { u.atlasName += "atlas" + std::to_string(k); });
+        add("regionName", [](UIChromeSkin& u, size_t k) { u.regionName += "region" + std::to_string(k); });
+        add("hoverRegionName", [](UIChromeSkin& u, size_t k) { u.hoverRegionName += "hover" + std::to_string(k); });
+        add("pressedRegionName", [](UIChromeSkin& u, size_t k) { u.pressedRegionName += "pressed" + std::to_string(k); });
+        add("selectedRegionName", [](UIChromeSkin& u, size_t k) { u.selectedRegionName += "selected" + std::to_string(k); });
+        add("normalBrightness", [](UIChromeSkin& u, size_t k) { u.normalBrightness += Delta(k); });
+        add("hoverBrightness", [](UIChromeSkin& u, size_t k) { u.hoverBrightness += Delta(k); });
+        add("pressedBrightness", [](UIChromeSkin& u, size_t k) { u.pressedBrightness += Delta(k); });
+        add("selectedBrightness", [](UIChromeSkin& u, size_t k) { u.selectedBrightness += Delta(k); });
+        add("isNinePatch", [](UIChromeSkin& u, size_t) { u.isNinePatch = !u.isNinePatch; });
+        add("border[0]", [](UIChromeSkin& u, size_t k) { u.border[0] += 1 + (int)(k % 7); });
+        add("border[1]", [](UIChromeSkin& u, size_t k) { u.border[1] += 1 + (int)(k % 7); });
+        add("border[2]", [](UIChromeSkin& u, size_t k) { u.border[2] += 1 + (int)(k % 7); });
+        add("border[3]", [](UIChromeSkin& u, size_t k) { u.border[3] += 1 + (int)(k % 7); });
+        add("contentInset", [](UIChromeSkin& u, size_t k) { u.contentInset += 1 + (int)(k % 11); });
+        add("rotation", [](UIChromeSkin& u, size_t k) { u.rotation = (UIDrawRotation)((1 + (int)(k % 3)) & 3); });
+    }
+#undef MF
+#undef MB
+#undef MV
+#undef MSET
+#undef MEDGES
+#undef MCORNERS
+    return m;
 }
 
 int main()
@@ -201,6 +321,129 @@ int main()
               !UIThemeFields_Diff(t, MakeDefaultScreenTheme()).contains("button.skin.border"),
             "dump and diff leave out the shorthand");
         ExpectError("old border0 name is unknown", Json{ { "button.skin.border0", 3 } }, "button.skin.border0");
+    }
+
+    // ---- Member-level comparison and completeness of the table ------------------
+    const auto mutations = AllMutations();
+    Check(mutations.size() > 700, "the mutation list covers every member (about 800 of them)");
+
+    // Equal themes.
+    {
+        ScreenTheme a = MakeDefaultScreenTheme();
+        Check(ScreenTheme_FirstDifference(a, a).empty(), "a theme equals itself");
+        ScreenTheme b = a;
+        b.name = "another name";
+        Check(ScreenTheme_FirstDifference(a, b).empty(), "the name is not compared");
+        Check(ScreenTheme_FirstDifference(MakeWindowsDarkScreenTheme(), MakeWindowsDarkScreenTheme()).empty(), "two windows-dark themes are equal");
+        Check(!ScreenTheme_FirstDifference(MakeWindowsDarkScreenTheme(), MakeWindowsLightScreenTheme()).empty(), "windows-dark differs from windows-light");
+    }
+
+    // One member of each kind.
+    {
+        const ScreenTheme base = MakeDefaultScreenTheme();
+        auto first = [&](auto change, float tolerance = 0.f)
+        {
+            ScreenTheme t = base;
+            change(t);
+            return ScreenTheme_FirstDifference(t, base, tolerance);
+        };
+        Check(first([](ScreenTheme& t) { t.colors.row.height += 1.f; }) == "colors.row.height", "a float member is named by its path");
+        Check(first([](ScreenTheme& t) { t.colors.button.colors.hoveredFill.y += .1f; }) == "colors.button.colors.hoveredFill.y",
+            "a colour channel is named by its path");
+        Check(first([](ScreenTheme& t) { t.buttonSkin.contentInset += 1; }) == "buttonSkin.contentInset", "an int member");
+        Check(first([](ScreenTheme& t) { t.panelSkin.isNinePatch = !t.panelSkin.isNinePatch; }) == "panelSkin.isNinePatch", "a bool member");
+        Check(first([](ScreenTheme& t) { t.buttonSkin.regionName = "x"; }) == "buttonSkin.regionName", "a string member");
+        Check(first([](ScreenTheme& t) { t.scrollbarThumbSkin.border[2] = 9; }) == "scrollbarThumbSkin.border[2]", "a skin slot's border member");
+        Check(first([](ScreenTheme& t) { t.tooltipSkin.rotation = UIDrawRotation::CW90; }) == "tooltipSkin.rotation", "a skin slot's rotation");
+        Check(first([](ScreenTheme& t) { t.colors.row.colors.capturingBorder.w = .3f; }) == "colors.row.colors.capturingBorder.w", "a capturing colour");
+        Check(first([](ScreenTheme& t) { t.colors.button.cornerRadii.bottomLeft = 5.f; }) == "colors.button.cornerRadii.bottomLeft", "one corner radius");
+        Check(first([](ScreenTheme& t) { t.colors.panel.outerPadding.top = 5.f; }) == "colors.panel.outerPadding.top", "one edge size");
+        Check(first([](ScreenTheme& t) { t.sliderThumbCenterInset = 3.f; }) == "sliderThumbCenterInset", "a ScreenTheme member");
+        Check(first([](ScreenTheme& t) { t.colors.row.labelFraction += 1e-7f; }, 1e-6f).empty(), "a difference under the tolerance is equal");
+        Check(first([](ScreenTheme& t) { t.colors.row.labelFraction += 1e-5f; }, 1e-6f) == "colors.row.labelFraction", "a difference over the tolerance is not");
+        Check(first([](ScreenTheme& t) { t.colors.row.labelFraction += 1e-7f; }, 0.f) == "colors.row.labelFraction", "tolerance 0 means exact");
+        Check(first([](ScreenTheme& t) { t.colors.row.height = std::nanf(""); }, 1e-6f) == "colors.row.height", "NaN is never equal");
+    }
+
+    // Every member is compared: each mutation of one member is found, by its own path.
+    {
+        const ScreenTheme base = MakeDefaultScreenTheme();
+        int found = 0;
+        for (const auto& m : mutations)
+        {
+            ScreenTheme t = base;
+            m.apply(t);
+            const std::string path = ScreenTheme_FirstDifference(t, base, 0.f);
+            if (path == m.path) ++found;
+            else std::printf("  member %s: first difference reported as '%s'\n", m.path.c_str(), path.c_str());
+        }
+        Check(found == (int)mutations.size(), "ScreenTheme_FirstDifference finds a change of every member");
+    }
+
+    // Completeness: every member has a field. The theme that holds a changed value in every member,
+    // and the built-in themes, come back from Dump and Apply member for member.
+    {
+        ScreenTheme unusual = MakeDefaultScreenTheme();
+        unusual.name = "unusual";
+        for (const auto& m : mutations) m.apply(unusual);
+        Check(!ScreenTheme_FirstDifference(unusual, MakeDefaultScreenTheme()).empty(), "the unusual theme differs from the default");
+
+        const ScreenTheme themes[] = { MakeDefaultScreenTheme(), MakeWindowsLightScreenTheme(), MakeWindowsDarkScreenTheme(), unusual };
+        const char* names[] = { "default", "windows-light", "windows-dark", "unusual (every member changed)" };
+        for (int i = 0; i < 4; ++i)
+        {
+            ScreenTheme result = MakeDefaultScreenTheme();
+            std::vector<UIThemeFieldError> errors;
+            const bool applied = UIThemeFields_Apply(result, UIThemeFields_Dump(themes[i]), &errors);
+            for (const auto& e : errors) std::printf("  %s: %s: %s\n", names[i], e.field.c_str(), e.message.c_str());
+            const std::string difference = ScreenTheme_FirstDifference(result, themes[i], 1e-6f);
+            if (!difference.empty()) std::printf("  %s: member without a field: %s\n", names[i], difference.c_str());
+            Check(applied && difference.empty(), (std::string("Apply of the dump of ") + names[i] + " reproduces every member").c_str());
+        }
+        // Each changed member of the unusual theme reaches the dump on its own.
+        int separate = 0;
+        const Json dump = UIThemeFields_Dump(unusual);
+        for (const auto& m : mutations)
+        {
+            ScreenTheme one = MakeDefaultScreenTheme();
+            m.apply(one);
+            ScreenTheme result = MakeDefaultScreenTheme();
+            if (UIThemeFields_Apply(result, UIThemeFields_Dump(one)) && ScreenTheme_FirstDifference(result, one, 1e-6f).empty()) ++separate;
+            else std::printf("  member %s does not survive Dump and Apply alone\n", m.path.c_str());
+        }
+        Check(separate == (int)mutations.size(), "every member survives Dump and Apply when it is the only one changed");
+        Check(dump.contains("button.radius.topLeft") && dump.contains("button.radius.bottomLeft") && !dump.contains("button.radius") &&
+              !dump.contains("panel.radius"), "corner radii dump per corner, not as the shorthand");
+    }
+
+    // New fields: per-corner radii, shorthand, ranges, no clamp on read.
+    {
+        ScreenTheme t = MakeDefaultScreenTheme();
+        Check(UIThemeFields_Apply(t, Json::parse(R"({"button.radius.topLeft": 1, "button.radius.topRight": 2,
+            "button.radius.bottomRight": 3, "button.radius.bottomLeft": 4})")) && t.colors.button.cornerRadii.topLeft == 1.f &&
+            t.colors.button.cornerRadii.topRight == 2.f && t.colors.button.cornerRadii.bottomRight == 3.f &&
+            t.colors.button.cornerRadii.bottomLeft == 4.f, "per-corner radii write their own corner");
+        Check(UIThemeFields_Apply(t, Json{ { "button.radius", 9 } }) && t.colors.button.cornerRadii.bottomLeft == 9.f &&
+              t.colors.button.cornerRadii.topRight == 9.f, "button.radius still writes all four");
+        Check(UIThemeFields_Diff(t, MakeDefaultScreenTheme()).contains("button.radius.topLeft") &&
+              !UIThemeFields_Diff(t, MakeDefaultScreenTheme()).contains("button.radius"), "diff leaves out the radius shorthand");
+        Check(UIThemeFields_Apply(t, Json::parse(R"({"colors.nothing": 1})")) == false, "an unknown name is still refused");
+        Check(UIThemeFields_Apply(t, Json{ { "tooltip.skin.rotation", 3 } }) && t.tooltipSkin.rotation == UIDrawRotation::CW270, "skin rotation writes");
+        ExpectError("skin rotation out of range", Json{ { "tooltip.skin.rotation", 4 } }, "tooltip.skin.rotation");
+        Check(UIThemeFields_Apply(t, Json{ { "button.capturingFill", "#102030" }, { "row.capturingBorder", "#102030" }, { "scrollbar.thumb.capturingText", "#102030" },
+              { "tooltip.hoveredFill", "#102030" } }) && std::fabs(t.colors.button.colors.capturingFill.x - Srgb_ChannelToLinear(16.f / 255.f)) < 1e-5f &&
+              std::fabs(t.colors.row.colors.capturingBorder.y - Srgb_ChannelToLinear(32.f / 255.f)) < 1e-5f &&
+              std::fabs(t.colors.tooltip.colors.hoveredFill.z - Srgb_ChannelToLinear(48.f / 255.f)) < 1e-5f,
+            "capturing colours and the tooltip's other state colours have fields");
+
+        // Colour read does not clamp: a linear channel of 1.5 reads above 1 and cannot be written back.
+        ScreenTheme hot = MakeDefaultScreenTheme();
+        hot.colors.button.colors.normalFill = Vec4(1.5f, 0.5f, -0.25f, 0.5f);
+        const Json read = UIThemeField_Find("button.normalFill")->read(hot);
+        Check(read[0].get<float>() > 1.f && read[2].get<float>() < 0.f && std::fabs(read[3].get<float>() - .5f) < 1e-6f, "colour read is not clamped");
+        ScreenTheme sink = MakeDefaultScreenTheme();
+        Check(!UIThemeFields_Apply(sink, Json{ { "button.normalFill", read } }), "a colour channel outside 0..1 is refused on write");
+        Check(UIThemeFields_LinearToSrgb(1.5f) == 1.f && UIThemeFields_LinearToSrgb(-1.f) == 0.f, "LinearToSrgb still holds its result to 0..1 for editors");
     }
 
     std::printf("UI theme fields tests: %d failure(s)\n", failures);

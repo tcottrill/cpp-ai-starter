@@ -13,7 +13,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -35,10 +37,12 @@ static void Check(bool ok, const char* name)
 struct FakeBackend : UITextureBackend
 {
     int loadCalls = 0;
+    bool throwOnLoad = false;
     std::vector<std::string> paths;
     UITextureId next = 100;
     bool Load(const std::string& pngPath, bool, UITextureId& outId, int& outW, int& outH) override
     {
+        if (throwOnLoad) throw std::runtime_error("the backend failed");
         ++loadCalls;
         paths.push_back(pngPath);
         outId = next++;
@@ -355,6 +359,57 @@ int main()
         Check(!fs::exists(g_root / "saved" / "x.skin.json"), "a refused save writes nothing");
     }
 
+    // Save checks what it wrote: a theme the file cannot hold is refused, naming the member, and nothing is written.
+    {
+        const fs::path dir = g_root / "refuse";
+        fs::create_directories(dir);
+        int n = 0;
+        auto refused = [&](const char* label, const ScreenTheme& theme, const std::string& member)
+        {
+            const fs::path file = dir / ("refused" + std::to_string(n++) + ".skin.json");
+            std::string error;
+            const bool saved = UISkin_SaveFile(Str(file), theme, "default", {}, &error);
+            Check(!saved && HasText(error, member) && !fs::exists(file), label);
+        };
+        ScreenTheme t = MakeDefaultScreenTheme();
+        t.name = "t_refused";
+        ScreenTheme nan = t;
+        nan.colors.row.height = std::nanf("");
+        refused("a NaN number is refused, naming row.height", nan, "row.height");
+        ScreenTheme inf = t;
+        inf.colors.row.gap = INFINITY;
+        refused("an infinite number is refused, naming row.gap", inf, "row.gap");
+        ScreenTheme hot = t;
+        hot.colors.button.colors.normalFill = Vec4(1.5f, 0.2f, 0.2f, 1.f);
+        refused("a colour channel of 1.5 is refused, naming button.normalFill", hot, "button.normalFill");
+        ScreenTheme negative = t;
+        negative.colors.panel.colors.normalBorder = Vec4(0.2f, -0.5f, 0.2f, 1.f);
+        refused("a negative colour channel is refused, naming panel.normalBorder", negative, "panel.normalBorder");
+        ScreenTheme nanColour = t;
+        nanColour.colors.button.colors.capturingText = Vec4(0.2f, 0.2f, std::nanf(""), 1.f);
+        refused("a NaN colour channel is refused, naming button.capturingText", nanColour, "button.capturingText");
+        ScreenTheme tall = t;
+        tall.colors.textScale = 5.f;
+        refused("a number outside its field's range is refused, naming text.scale", tall, "text.scale");
+        ScreenTheme skinNumber = t;
+        skinNumber.tooltipSkin.border[1] = 100000;
+        refused("a skin slot number outside its range is refused, naming tooltip.skin.border.top", skinNumber, "tooltip.skin.border.top");
+
+        // An existing file at the path is left as it was.
+        const fs::path existing = dir / "existing.skin.json";
+        WriteFile(existing, "keep me");
+        std::string error;
+        Check(!UISkin_SaveFile(Str(existing), nan, "default", {}, &error) && HasText(error, "row.height"), "a refused save over an existing file reports the member");
+        std::ifstream in(existing, std::ios::binary);
+        const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        Check(content == "keep me", "a refused save leaves the existing file untouched");
+
+        // A value that is the same as the base's is not written, so a bad value there is not in the way.
+        ScreenTheme ok = t;
+        ok.colors.row.height = 31.f;
+        Check(UISkin_SaveFile(Str(dir / "ok.skin.json"), ok, "default", {}, &error) && error.empty(), "a theme the file can hold is still saved");
+    }
+
     // Round trip of every member of every theme the core registers.
     {
         double largest = 0.0;
@@ -363,7 +418,18 @@ int main()
         ScreenTheme arbitrary = MakeDefaultScreenTheme();
         UIThemeFields_Apply(arbitrary, Json::parse(R"({
             "text.scale": 1.2345679, "row.height": 33.333333, "tooltip.maxWidth": 301.37, "slider.thumbInset": 0.1,
-            "button.normalFill": [0.123456789, 0.987654321, 0.0000123, 0.3333333], "panel.normalBorder": [0.001, 0.5, 0.999, 0.123456]
+            "button.normalFill": [0.123456789, 0.987654321, 0.0000123, 0.3333333], "panel.normalBorder": [0.001, 0.5, 0.999, 0.123456],
+            "button.capturingFill": [0.31, 0.62, 0.93, 0.44], "row.capturingText": "#A1B2C3", "tooltip.hoveredFill": [0.9, 0.8, 0.7, 0.6],
+            "scrollbar.thumb.capturingBorder": [0.05, 0.15, 0.25, 0.35], "overlay.floatingFill": [0.2, 0.3, 0.4, 0.5],
+            "button.radius.topLeft": 3.5, "button.radius.bottomLeft": 1.25, "panel.radius.topRight": 7.75,
+            "panel.outerPadding.top": 21.5, "tooltip.padding.right": 3.25, "tooltip.border": 2.5,
+            "row.labelFraction": 0.37, "row.columnGap": 9.5, "row.highlightInset": 2.5, "scrollbar.minThumbHeight": 33.5,
+            "scrollbar.maxThumbHeight": 120.5, "scrollbar.fixedThumbWidth": 14.5, "scrollbar.showWhenNotNeeded": true,
+            "animation.hoverFadeSpeed": 7.7, "animation.capturePulseSpeed": 2.25, "layout.minPanelWidth": 150.5, "layout.minButtonHeight": 31.5,
+            "button.width": 133.5, "button.gap": 11.5, "panel.footerHeight": 61.5, "panel.titleBarBorder": 2.5,
+            "tooltip.skin.enabled": true, "tooltip.skin.atlas": "tips", "tooltip.skin.region": "tip", "tooltip.skin.rotation": 2,
+            "tooltip.skin.border.left": 9, "tooltip.skin.border.top": 4, "tooltip.skin.selectedRegion": "tip_on",
+            "scrollbar.thumbSkin.rotation": 1, "scrollbar.thumbSkin.hoverBrightness": 1.375
         })"));
         const std::pair<const char*, ScreenTheme> themes[] = { { "default", MakeScreenThemeByName("default") },
             { "windows-light", MakeScreenThemeByName("windows-light") }, { "windows-dark", MakeScreenThemeByName("windows-dark") },
@@ -390,6 +456,8 @@ int main()
             std::string error;
             if (!UISkin_SaveFile(Str(file), original, "default", {}, &error) || !UISkin_LoadFile(Str(file))) { loadedAll = false; continue; }
             const ScreenTheme loaded = MakeScreenThemeByName(original.name);
+            Check(ScreenTheme_FirstDifference(loaded, original, 1e-6f).empty(),
+                  (std::string("every member of '") + name + "' comes back from its file within 1e-6 (first difference: '" + ScreenTheme_FirstDifference(loaded, original, 1e-6f) + "')").c_str());
             for (const auto& field : UIThemeFields())
             {
                 const Json a = field.read(original), b = field.read(loaded);
@@ -471,6 +539,75 @@ int main()
         Check(UISkin_ReloadChanged(&messages) == 2 && messages.empty() && MakeScreenThemeByName("t_rl").colors.row.height == 46.f &&
               g_screenTheme.colors.row.height == 46.f, "fixing the file reloads it again");
         SetActiveScreenTheme("default");
+    }
+
+    // Loading a file that is already loaded behaves like a reload.
+    {
+        const fs::path dir = g_root / "reload_by_load";
+        const fs::path afile = dir / "a.skin.json", bfile = dir / "b.skin.json";
+        WriteFile(afile, SkinText("t_la", "", "", "{ \"row.height\": 41, \"row.gap\": 3 }"));
+        WriteFile(bfile, SkinText("t_lb", "t_la", "", "{ \"row.gap\": 4 }"));
+        UISkinMessages messages;
+        Check(UISkin_LoadFile(Str(afile), &messages) && UISkin_LoadFile(Str(bfile), &messages) && messages.empty(), "A and B (based on A) load");
+        SetActiveScreenTheme("t_lb");
+        Check(g_screenTheme.name == "t_lb" && g_screenTheme.colors.row.height == 41.f, "B is the active theme");
+
+        WriteFile(afile, SkinText("t_la", "", "", "{ \"row.height\": 52, \"row.gap\": 3 }"));
+        Check(UISkin_LoadFile(Str(afile), &messages) && messages.empty(), "A is loaded again after its file changed");
+        Check(MakeScreenThemeByName("t_la").colors.row.height == 52.f, "A shows the new value");
+        Check(MakeScreenThemeByName("t_lb").colors.row.height == 52.f && MakeScreenThemeByName("t_lb").colors.row.gap == 4.f,
+              "B, based on A, was rebuilt on the new A");
+        Check(g_screenTheme.name == "t_lb" && g_screenTheme.colors.row.height == 52.f && g_screenTheme.colors.row.gap == 4.f,
+              "the active theme (B) was re-activated");
+        Check(UISkin_ReloadChanged(&messages) == 0, "the load took the file's new time: nothing is reloaded again");
+
+        // A broken A keeps the last good version, for A, for B and for the active theme.
+        WriteFile(afile, "{ \"skin\": 1, \"name\": \"t_la\", \"style\": { \"row.height\": 100000 } }");
+        messages.clear();
+        Check(!UISkin_LoadFile(Str(afile), &messages) && Errors(messages) == 1 && messages[0].field == "row.height" &&
+              MakeScreenThemeByName("t_la").colors.row.height == 52.f && MakeScreenThemeByName("t_lb").colors.row.height == 52.f &&
+              g_screenTheme.colors.row.height == 52.f, "a broken A through LoadFile: an error, the values stay");
+
+        // The same through LoadFolder, with the dependent in another folder.
+        const fs::path folder = dir / "folder", other = dir / "other";
+        WriteFile(folder / "fa.skin.json", SkinText("t_fa", "", "", "{ \"row.height\": 45 }"));
+        WriteFile(other / "fb.skin.json", SkinText("t_fb", "t_fa", "", "{ \"row.gap\": 5 }"));
+        messages.clear();
+        Check(UISkin_LoadFolder(Str(folder), &messages) == 1 && UISkin_LoadFile(Str(other / "fb.skin.json"), &messages) && messages.empty(), "FA from a folder, FB (based on FA) from a file");
+        SetActiveScreenTheme("t_fb");
+        WriteFile(folder / "fa.skin.json", SkinText("t_fa", "", "", "{ \"row.height\": 47 }"));
+        Check(UISkin_LoadFolder(Str(folder), &messages) == 1 && MakeScreenThemeByName("t_fa").colors.row.height == 47.f &&
+              MakeScreenThemeByName("t_fb").colors.row.height == 47.f && g_screenTheme.colors.row.height == 47.f && g_screenTheme.colors.row.gap == 5.f,
+              "LoadFolder of a loaded skin rebuilds the skin based on it and re-activates it");
+        WriteFile(folder / "fa.skin.json", "{ nope");
+        messages.clear();
+        Check(UISkin_LoadFolder(Str(folder), &messages) == 0 && Errors(messages) == 1 && MakeScreenThemeByName("t_fb").colors.row.height == 47.f &&
+              g_screenTheme.colors.row.height == 47.f, "a broken file through LoadFolder keeps the last good version");
+        SetActiveScreenTheme("default");
+    }
+
+    // The atlas path prefix is put back on every way out.
+    {
+        const fs::path dir = g_root / "prefix";
+        WriteFile(dir / "art.png", "");
+        WriteFile(dir / "art.json", kAtlasJson);
+        WriteFile(dir / "broken.json", "this is not json");
+        WriteFile(dir / "badregions.skin.json", SkinText("t_badregions", "",
+            "[ { \"name\": \"t_pfx_bad\", \"image\": \"art.png\", \"regions\": \"broken.json\" } ]", "{}"));
+        WriteFile(dir / "throws.skin.json", SkinText("t_throws", "",
+            "[ { \"name\": \"t_pfx_throw\", \"image\": \"art.png\", \"regions\": \"art.json\" } ]", "{}"));
+        UIAtlas_SetPath("data/");
+        UISkinMessages messages;
+        Check(UISkin_LoadFile(Str(dir / "badregions.skin.json"), &messages) && Warnings(messages) == 1 && HasText(messages[0].text, "could not be registered") &&
+              !UIAtlas_IsRegistered("t_pfx_bad") && UIAtlas_GetPath() == "data/",
+              "an atlas that does not register: a warning, and the path prefix is restored");
+        be.throwOnLoad = true;
+        bool threw = false;
+        try { UISkin_LoadFile(Str(dir / "throws.skin.json")); }
+        catch (const std::exception&) { threw = true; }
+        be.throwOnLoad = false;
+        Check(threw && UIAtlas_GetPath() == "data/", "a backend that throws: the path prefix is restored");
+        UIAtlas_SetPath("");
     }
 
     // The field reference.

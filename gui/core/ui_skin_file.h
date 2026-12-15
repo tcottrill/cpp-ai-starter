@@ -38,8 +38,9 @@
 // Atlases. "image" and "regions" are relative to the folder of the skin file. They
 // are made absolute and passed to UIAtlas_Register with the atlas cache's global
 // path prefix (UIAtlas_SetPath) set to "" for the duration of the call and put
-// back afterwards: the prefix belongs to the host's own atlases and is never
-// applied to a skin's. An atlas name already registered by a skin with the same
+// back on every way out of it (a scope guard, so also when the texture backend
+// throws): the prefix belongs to the host's own atlases and is never applied to
+// a skin's. An atlas name already registered by a skin with the same
 // image, regions and filter is left alone (two skins may share one atlas); the
 // same name with different files is an error naming both skin files. A missing
 // image or regions file, or an atlas that does not register, is a warning: the
@@ -61,11 +62,21 @@
 // with the fewest digits that read back as the same float (at most 9 significant
 // digits), and colours as the [r, g, b, a] float array, not as hex: a hex string
 // holds 8 bits per channel and would not reproduce an arbitrary colour. (Hex is
-// for people writing a file by hand.) A saved skin loaded again gives a theme
-// whose every field reads back within 1e-6 (colours pass through sRGB text).
+// for people writing a file by hand.) Every data member of the theme has a field
+// (ui_theme_fields.h), so a saved skin loaded again gives a theme whose every
+// member is within 1e-6 of the original (colours pass through sRGB text). Before
+// anything is written the text is read back the way a load reads it, applied to
+// the base theme and compared member by member (ScreenTheme_FirstDifference); a
+// theme the file cannot express (a number that is not finite or outside its
+// field's range, a colour channel outside 0..1) is refused with an error that
+// names the field or member, and the destination file is not touched.
 //
 // Reload. UISkin_ReloadChanged is called by the host (there is no watcher
 // thread). It compares the modification time of every loaded skin file.
+// UISkin_LoadFile and UISkin_LoadFolder of a file that is already loaded act as a
+// reload of it: on success the skins based on it are rebuilt and, when the active
+// theme is that skin or one of them, it is re-activated; on an error the last good
+// version stays.
 //
 // ASCII-only comments.
 #include "screen_theme.h"
@@ -82,7 +93,9 @@ struct UISkinMessage
 using UISkinMessages = std::vector<UISkinMessage>;
 
 // Loads one skin file and registers it under its name. False on error (then
-// nothing is registered or changed). Warnings (missing art) do not fail it.
+// nothing is registered or changed). Warnings (missing art) do not fail it. A file
+// that is already loaded is reloaded (see Reload above): its dependents are rebuilt
+// and the active theme re-activated.
 bool UISkin_LoadFile(const std::string& path, UISkinMessages* messages = nullptr);
 
 // Loads every *.skin.json in a folder (not recursive), bases before the skins
@@ -95,7 +108,9 @@ int  UISkin_RegisterPendingAtlases(UISkinMessages* messages = nullptr);
 
 // Writes `theme` as a skin file: only the fields that differ from `baseName`'s
 // theme, plus the atlases given. Atomic write. A skin cannot be its own base, so
-// theme.name must differ from baseName.
+// theme.name must differ from baseName. Returns false, with `error` naming the
+// field or member, and writes nothing when the file would not reproduce the theme
+// (see Saving above).
 struct UISkinAtlasRef { std::string name, image, regions; bool nearest = false; };
 bool UISkin_SaveFile(const std::string& path, const ScreenTheme& theme, const std::string& baseName,
                      const std::vector<UISkinAtlasRef>& atlases, std::string* error = nullptr);
