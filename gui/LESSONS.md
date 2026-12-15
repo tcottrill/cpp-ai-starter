@@ -86,3 +86,9 @@ Rules a maintainer must not relearn. Each has the symptom, the rule, and where i
 
 - Window layout is written atomically (`AtomicFile`) after a 0.5 second idle debounce and at destruction; a corrupt or non-finite entry is ignored; `UIWindow_NoSavedLayout` windows are never written. Flush with `FlushLayout()` before exit if you can not rely on the destructor.
 - UI documents carry their own canvas size; that is document data and is not changed by `SetCanvasSize`.
+
+## 16. A mutation proof must not crash the suite
+
+**Symptom.** A proof that disables one behaviour reports `expected named assertion did not fail`, though the named check would fail. The mutated program died on an assertion in a later, unrelated test (a const `json` index on a missing key), and its buffered output, with the named FAIL line, was lost.
+
+**Rule.** Tests that read data a mutated build may not produce (a file the editor should have written, a key that may be absent) test with `contains()` / `find()` first and report with `Check`, never index blindly. Run `run_suites.py` with proofs after adding tests to a suite that has them.

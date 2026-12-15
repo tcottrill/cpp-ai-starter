@@ -283,6 +283,672 @@ static void StopGl(Gui& g, UIRendererGL& renderer, winfont::GLFontBackend& fontB
 
 The OpenGL frame needs the host's `gui_gl_loader.h`; the compile test supplies a stand-in. A window opened with the `window` module, a `vk_core` frame (`VK_BeginFrame`, `VK_BeginScreenPass`, ..., `VK_EndScreenPass`, `VK_EndFrame`) and the forwarding of window events to the functions in the previous section complete a program; the `vk_core` README has the frame loop.
 
+## Skins
+
+A skin is the look of a program's interface in one text file: colours, sizes, spacings and, if you want, pictures for buttons, panels, sliders and the rest. A program loads skin files by name, and the user can switch between them. There is no code to write per skin and no recompile: change the file, press a key, see the change.
+
+This section is written for someone who has never seen the code and wants to reskin a program that uses `gui`.
+
+### The smallest useful skin
+
+Make a file called `mine.skin.json`:
+
+```json
+{
+  "skin": 1,
+  "name": "mine",
+  "style": {
+    "button.normalFill": "#2060A0",
+    "row.height": 34
+  }
+}
+```
+
+That is a complete skin. It says: version 1 of the format, called `mine`, and two changes to the default look: blue buttons and taller rows. Everything it does not mention stays as the base skin has it (the base is `default` unless the file says `"base"`).
+
+Comments (`// ...` and `/* ... */`) are allowed in skin files.
+
+### What the program does to use it
+
+```cpp
+#include "ui_skin_file.h"
+#include "screen_theme.h"
+
+RegisterAllScreenThemes();                    // the three built-in themes
+UIAtlas_SetTextureBackend(textures);          // first, if any skin has pictures (see "Start-up order")
+UISkinMessages messages;
+int loaded = UISkin_LoadFolder("skins", &messages);   // every *.skin.json in the folder
+SetActiveScreenTheme("mine");                 // switch to it by name
+```
+
+`UISkin_LoadFile(path, &messages)` loads one file. A loaded skin is an ordinary theme: `SetActiveScreenTheme(name)` and `MakeScreenThemeByName(name)` find it like the built-in ones. `messages` is optional; every message is also written to the log. Each `UISkinMessage` has `error` (false for a warning), `file`, `field` (when there is one) and `text`.
+
+To try changes quickly, call `UISkin_ReloadChanged()` now and then (once a frame is fine, or when a key is pressed: the example uses F5). It looks at the modification time of every loaded skin file, re-reads the ones that changed, rebuilds the skins that are based on them and, if the active skin is among them, applies it again. It returns how many skins it reloaded. It does not run a watcher thread; the program decides when to ask.
+
+### The format
+
+```json
+{
+  "skin": 1,
+  "name": "kenney",
+  "base": "default",
+  "atlases": [
+    { "name": "kenney_ui", "image": "kenny_ui.png", "regions": "kenny_ui.json", "filter": "linear" }
+  ],
+  "style": {
+    "button.skin.enabled": true,
+    "button.skin.atlas": "kenney_ui",
+    "button.skin.region": "button_rectangle_depth_gradient",
+    "button.skin.nineSlice": true,
+    "button.normalText": "#FFFFFF",
+    "row.height": 34
+  }
+}
+```
+
+- `skin`: the format version. It must be `1`.
+- `name`: required. The name the skin registers under. A skin may not take the name of a built-in theme (`default`, `windows-light`, `windows-dark`) or of a skin already loaded from another file.
+- `base`: optional, default `"default"`. The skin it starts from; only what differs from it is written. It can be a built-in theme or another skin file (in `UISkin_LoadFolder`, bases load before the skins that name them, whatever the order of the files). A base that does not exist, a skin that names itself and a cycle of bases are errors.
+- `atlases`: optional. The picture files the skin uses, each with a `name` (the name the `style` entries use), an `image` (PNG), a `regions` file (see "Adding pictures") and a `filter`: `"linear"` (smooth, the default) or `"nearest"` (hard pixels, for pixel art). `image` and `regions` are paths relative to the folder of the skin file, so a skin is a folder you can copy somewhere else.
+- `style`: the changes, as named fields (the full list is at the end of this section). An unknown name, a wrong type or a number outside its range is an error.
+
+Any other key at the top level is an error too, which catches typing `"styles"` for `"style"`.
+
+### How colours are written
+
+A colour is `"#RRGGBB"` or `"#RRGGBBAA"` (hexadecimal, as in any picture program or web page, upper or lower case; `AA` is the opacity, `FF` is solid), or four numbers `[r, g, b, a]` between 0 and 1. The hexadecimal form and the first three numbers are sRGB, the colours you see in a colour picker, so `"#808080"` looks like a middle grey. The alpha is plain opacity. Write colours the way you would pick them; the module converts them for drawing (colours are linear inside the renderers, see "Conventions").
+
+A skin written by a program (`UISkin_SaveFile`, the style editor's "Save as skin") uses the four-number form, because 8 bits per channel cannot hold every colour a program can have. Write hexadecimal by hand.
+
+### Adding pictures
+
+A skin can draw buttons, panels, sliders, check boxes, tabs and other parts from pictures instead of plain colours. Each part is a skin slot; the slot names are the prefixes of the fields: `button.skin`, `panel.skin`, `slider.trackSkin`, `slider.thumbSkin`, `checkbox.frameSkin`, `checkbox.checkSkin`, `radio.frameSkin`, `radio.dotSkin`, `tabs.headSkin`, `tabs.pageSkin`, `dropdown.skin`, `scrollbar.trackSkin`, `scrollbar.thumbSkin`, `tooltip.skin` and `textField.skin`.
+
+1. Draw all the pictures of the skin into one PNG file, the atlas, with some space between them.
+2. Write a regions file next to it that gives each picture a name and a rectangle. The format is the one Aseprite exports (a program can write it too; `example\make_atlas.py` writes one):
+
+   ```json
+   {
+     "frames": [
+       { "filename": "button_normal",  "frame": { "x": 4,  "y": 4, "w": 64, "h": 32 }, "border": [10, 10, 10, 10] },
+       { "filename": "button_hover",   "frame": { "x": 76, "y": 4, "w": 64, "h": 32 }, "border": [10, 10, 10, 10] }
+     ],
+     "meta": { "size": { "w": 512, "h": 128 } }
+   }
+   ```
+
+   `filename` is the name of the region, `frame` its rectangle in pixels (`x`, `y` from the top left), `meta.size` the size of the whole PNG. The optional `border` is the nine-slice border described below, left, top, right, bottom, in pixels of the picture.
+3. List the atlas in the skin and point a slot at a region:
+
+   ```json
+   "atlases": [ { "name": "ui", "image": "ui.png", "regions": "ui.json" } ],
+   "style": {
+     "button.skin.enabled": true,
+     "button.skin.atlas": "ui",
+     "button.skin.region": "button_normal",
+     "button.skin.nineSlice": true
+   }
+   ```
+
+4. For different pictures when the pointer is over the widget, or when it is pressed or selected, add `button.skin.hoverRegion`, `button.skin.pressedRegion` and `button.skin.selectedRegion` (the same for every slot). A state without a region of its own uses the base region. The fields `button.skin.brightness`, `.hoverBrightness`, `.pressedBrightness` and `.selectedBrightness` multiply the picture's colour in each state (1 is unchanged); a skin with art for every state sets them all to 1.
+
+The names `ui.png` and `ui.json` above are examples; use any file names.
+
+### How a picture is stretched: borders, `cornerScale`, `contentInset`
+
+A button is wider or taller than its picture, so the picture must stretch. Stretching a rounded corner makes it ugly, so with `nineSlice` the picture is cut into nine cells by four lines, and each cell stretches only as far as it should:
+
+```
+        left border                      right border
+            |                                 |
+   +--------+---------------------------------+--------+
+   |   1    |               2                 |   3    |   top border
+   |        |                                 |        |
+   +--------+---------------------------------+--------+  <- top line
+   |        |                                 |        |
+   |   4    |               5                 |   6    |
+   |        |                                 |        |
+   +--------+---------------------------------+--------+  <- bottom line
+   |   7    |               8                 |   9    |   bottom border
+   +--------+---------------------------------+--------+
+```
+
+The corners (1, 3, 7, 9) are drawn as they are and never stretch. The top and bottom strips (2, 8) stretch sideways only, the left and right strips (4, 6) stretch up and down only, and the middle (5) stretches both ways. If the widget is smaller than the two borders together, the borders shrink to fit.
+
+- `<slot>.border.left`, `.top`, `.right` and `.bottom` are the four border sizes in pixels of the picture. `<slot>.border` sets all four at once. If all four are 0, the borders written in the regions file (`"border"`) are used.
+- `<slot>.cornerScale` sets the size the border cells are drawn at. `0` (the default) draws them at their pixel size in the picture, so a picture made for a 64 pixel tall button drawn into a 30 pixel tall one has corners that are too big. Above 0, they are drawn at the border times a scale: `1` means "the picture's own size, shrinking in proportion when the widget is smaller than the picture", `2` means twice that size, and the scale never goes above the number you give. The scale is worked out from the base region's size for every state, so hover and pressed pictures of another size draw the same corners. Use `1` when a skin has to look right on buttons of many heights. The largest value is 4.
+- `<slot>.contentInset` is used by text fields: the distance from the edge of the field to where the text may start, for art whose frame reaches past the border. `0` means the border as it is drawn plus 4 pixels.
+
+#### Setting the borders by dragging them
+
+Counting pixels by hand is slow. The style editor has a border editor for this. In the program, set `UIStyleEditor::Get().skinTools = true` and call `SetSkinFolder(folder)` once, and show the editor as usual (`UIStyleEditor::Get().open = true`, and `Emit(context)` once a frame while it is open; it edits the active theme, so pick the skin with `SetActiveScreenTheme` first). The editor window then has a skin name box, a "Save as skin" button and a "Skin art" button. "Skin art" (or `skinArtOpen = true`) opens a window that does this:
+
+- a drop-down chooses the slot (`button.skin`, `panel.skin`, ...), and another the region of its atlas;
+- the region is drawn enlarged by a whole number (as large as fits a 256 by 192 box) with four red guide lines at the borders;
+- drag a guide with the mouse to move that border; the editor moves it by whole pixels of the picture. The four number fields beside the picture set the same borders, and a field that has the focus moves by one pixel with the arrow keys, so the keyboard and a gamepad can do it too. A `cornerScale` field is beside them;
+- under the picture, the slot's art is drawn at three sizes, small, medium and wide, with the borders and `cornerScale` you have set, so you see the result as you drag.
+
+A slot with no art (no atlas set, or an atlas that is not registered) shows a message instead of a picture. The edits go to the theme being edited. "Save as skin" writes it to `<folder>/<name>.skin.json` and loads it; a skin that came from a file and is saved under its own name goes back to its own file. The same thing is `UIStyleEditor::SaveAsSkin(path, name, baseName, &error)`, which keeps the atlases of the skin that was edited (their paths are made relative to the new file), and `UISkin_SaveFile` below.
+
+### Making one skin from another
+
+`"base": "other-skin"` starts a skin from another, built-in or from a file, and the file lists only the differences. A dark variant of a picture skin is a file of a few colour lines with the picture skin as its base. The atlases of the base are registered by the base's own file; a skin that uses the same atlas as its base does not need to list it again, and if it does list it, with the same files, nothing happens twice.
+
+### Loading, activating, saving
+
+- `UISkin_LoadFolder(folder, &messages)` loads every `*.skin.json` in the folder (not the folders inside it) and returns how many registered.
+- `UISkin_LoadFile(path, &messages)` loads one file. Loading a file that is already loaded reloads it.
+- `SetActiveScreenTheme(name)` makes a skin the one the program draws with (`g_screenTheme`, and `g_uiTheme` for the colours).
+- `UISkin_ReloadChanged(&messages)` reloads the files that changed, as above.
+- `UISkin_SaveFile(path, theme, baseName, atlases, &error)` writes a theme as a skin file: only the fields that differ from `baseName`, plus the atlases you give (`UISkinAtlasRef`: name, image, regions, nearest). It reads the text back before it writes and refuses, naming the field, a theme the file cannot hold (a number that is not finite or outside its range); then nothing is written.
+- `UISkin_Info(name, info)` tells where a loaded skin came from: its file, its base and its atlases (absolute paths).
+
+### Start-up order
+
+Pictures need the program's texture backend (`UIAtlas_SetTextureBackend`). Install it before loading skins. If a skin with atlases loads while no backend is installed, it registers anyway and its atlases wait in a queue, with one warning; the queue is registered by the next `UISkin_LoadFile`, `UISkin_LoadFolder` or `UISkin_ReloadChanged` made with a backend installed, or by `UISkin_RegisterPendingAtlases()`. Art is never dropped silently: it is registered, queued, or named in a warning.
+
+### When something is wrong
+
+- A mistake in a file (invalid JSON, an unknown field, a wrong type, a number out of range, a bad colour, a missing `name`, another `skin` version, an unknown top-level key, a base that cannot be found, a name that is taken): one message that names the file and, where there is one, the field. The skin is not registered and nothing changes; other files still load. If the skin was already loaded, it keeps the values it had.
+- Missing art (the image or the regions file does not exist, an atlas that does not load, a region name that is not in the atlas): a warning that names the atlas or the region. The skin still registers and the slot draws its plain colours.
+- A mistake introduced while the program runs: `UISkin_ReloadChanged` keeps the last good version, reports the error once, and tries the file again when it changes.
+- A reloaded file cannot change the skin's name.
+
+### What a skin cannot change yet
+
+A skin sets the fields of the screen theme (`ScreenTheme`: its colours, sizes and spacings, and the skin slots). It cannot change:
+
+- fonts: the typeface and the pixel sizes belong to the program's `UIFontSet`; only the text scale (`text.scale`) and the text colours are in a skin;
+- which widget a skin slot applies to. Slots are theme-wide: `button.skin` applies to every button of the active theme. A program that wants one differently skinned button switches the slot on and off around that button, as the example does;
+- pictures for a widget's disabled state (a disabled widget uses the picture of its normal state with the disabled text colour), and any state beyond normal, hover, pressed and selected;
+- the layout of a program's own screens, and anything that is a widget's behaviour rather than its look.
+
+Pictures reach a skin only through an atlas (a PNG and its regions file). A skin cannot hold picture data itself.
+
+### The field reference
+
+Every value a skin can set has a name. This list is made by the program, so it is always the real one: build `example\hello_gui` and run `hello_gui --skin-fields > fields.txt`, or call `UISkin_FieldReference()`, which returns this text. Each line is the name, the type (`number`, `color`, `bool` or `string`), the range for a number, and the value in the `default` theme. A colour field takes one colour (`button.normalFill`); `button.radius` and `<slot>.border` are shorthands that set several values at once and are not written by `UISkin_SaveFile`.
+
+To make this list again after a field changes: build the example (`example\build.bat`) and run `example\build\hello_gui.exe --skin-fields`; paste the output between the lines of three backticks below.
+
+```
+text.scale  number  0.25..4  default 1
+text.color  color  default [0.9639762,0.97314817,0.9911565,1]
+text.value  color  default [0.9776915,0.9776915,0.9776915,1]
+text.title  color  default [0.99999994,0.99999994,0.99999994,1]
+text.disabled  color  default [0.99999994,0.99999994,0.99999994,0.45]
+window.titleFill  color  default [0.31330416,0.34919018,0.41002086,0.95]
+separator.color  color  default [0.99999994,0.99999994,0.99999994,0.1]
+modal.dim  color  default [0,0,0,0.45]
+panel.border  number  0..16  default 1
+panel.titleHeight  number  16..1e+02  default 42
+panel.titleBarBorder  number  0..64  default 1
+panel.separatorThickness  number  0..64  default 1
+panel.footerHeight  number  0..1e+03  default 54
+panel.sectionHeaderExtraHeight  number  0..1e+03  default 4
+button.border  number  0..16  default 1
+button.width  number  0..4e+03  default 1.2e+02
+button.height  number  0..4e+03  default 3e+01
+button.gap  number  0..1e+03  default 1e+01
+row.height  number  8..2e+02  default 28
+row.gap  number  0..1e+02  default 6
+row.labelFraction  number  0..4  default 0.58
+row.columnGap  number  0..1e+03  default 14
+row.border  number  0..64  default 0
+row.highlightInset  number  0..2e+02  default 1
+slider.trackHeight  number  0..1e+02  default 0
+slider.thumbWidth  number  0..1e+02  default 0
+slider.thumbHeight  number  0..1e+02  default 0
+slider.thumbInset  number  0..1e+02  default 0
+button.padding.left  number  0..2e+02  default 12
+button.padding.top  number  0..2e+02  default 6
+button.padding.right  number  0..2e+02  default 12
+button.padding.bottom  number  0..2e+02  default 6
+panel.padding.left  number  0..2e+02  default 12
+panel.padding.top  number  0..2e+02  default 12
+panel.padding.right  number  0..2e+02  default 12
+panel.padding.bottom  number  0..2e+02  default 12
+panel.outerPadding.left  number  0..2e+02  default 16
+panel.outerPadding.top  number  0..2e+02  default 16
+panel.outerPadding.right  number  0..2e+02  default 16
+panel.outerPadding.bottom  number  0..2e+02  default 16
+tooltip.padding.left  number  0..2e+02  default 8
+tooltip.padding.top  number  0..2e+02  default 8
+tooltip.padding.right  number  0..2e+02  default 8
+tooltip.padding.bottom  number  0..2e+02  default 8
+button.normalFill  color  default [0.43662703,0.47312063,0.5468542,0.96]
+button.hoveredFill  color  default [0.5271128,0.5838315,0.6799757,0.98]
+button.pressedFill  color  default [0.6012434,0.66518503,0.76111215,0.98]
+button.selectedFill  color  default [0.5370987,0.6180314,0.7353569,0.98]
+button.disabledFill  color  default [0.38109183,0.38109183,0.38109183,0.6]
+button.normalBorder  color  default [0.7220273,0.7857769,0.8756056,0.92]
+button.hoveredBorder  color  default [0.8094681,0.8860039,0.9911565,1]
+button.pressedBorder  color  default [0.8860039,0.93574095,0.99999994,1]
+button.selectedBorder  color  default [0.8094681,0.8860039,0.9911565,1]
+button.disabledBorder  color  default [0.6262097,0.6262097,0.6262097,0.55]
+button.normalText  color  default [0.9776915,0.98669523,0.99999994,1]
+button.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
+button.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
+button.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
+button.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+button.capturingFill  color  default [0.6799757,0.56572837,0.34919018,0.98]
+button.capturingBorder  color  default [0.99999994,0.8962438,0.64995646,1]
+button.capturingText  color  default [0.99999994,0.9911565,0.95468706,1]
+panel.normalFill  color  default [0.27169976,0.29337204,0.34919018,0.94]
+panel.hoveredFill  color  default [0,0,0,0]
+panel.pressedFill  color  default [0,0,0,0]
+panel.selectedFill  color  default [0,0,0,0]
+panel.disabledFill  color  default [0,0,0,0]
+panel.normalBorder  color  default [0.6799757,0.7353569,0.82097983,0.95]
+panel.hoveredBorder  color  default [0.880825,0.9452768,0.99999994,1]
+panel.pressedBorder  color  default [0.93092453,0.9776915,0.99999994,1]
+panel.selectedBorder  color  default [0,0,0,0]
+panel.disabledBorder  color  default [0,0,0,0]
+panel.normalText  color  default [0.9776915,0.982207,0.9955912,1]
+panel.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
+panel.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
+panel.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
+panel.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+panel.capturingFill  color  default [0,0,0,0]
+panel.capturingBorder  color  default [0,0,0,0]
+panel.capturingText  color  default [0.99999994,0.99999994,0.99999994,1]
+row.normalFill  color  default [0,0,0,0]
+row.hoveredFill  color  default [0.4845292,0.5468542,0.6342527,0.28]
+row.pressedFill  color  default [0.56572837,0.6180314,0.7083696,0.42]
+row.selectedFill  color  default [0.5063864,0.6012434,0.7353569,0.44]
+row.disabledFill  color  default [0,0,0,0]
+row.normalBorder  color  default [0,0,0,0]
+row.hoveredBorder  color  default [0.7353569,0.826657,0.9776915,0.25]
+row.pressedBorder  color  default [0.7977377,0.865042,0.99999994,0.35]
+row.selectedBorder  color  default [0.8094681,0.8962438,0.99999994,0.55]
+row.disabledBorder  color  default [0,0,0,0]
+row.normalText  color  default [0.9639762,0.97314817,0.9911565,1]
+row.hoveredText  color  default [0.982207,0.9911565,0.99999994,1]
+row.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
+row.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
+row.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+row.capturingFill  color  default [0.7014107,0.56572837,0.31330416,0.48]
+row.capturingBorder  color  default [0.99999994,0.8756056,0.6180314,0.78]
+row.capturingText  color  default [0.99999994,0.982207,0.9260748,1]
+scrollbar.track.normalFill  color  default [0.99999994,0.99999994,0.99999994,0.07]
+scrollbar.track.hoveredFill  color  default [0,0,0,0]
+scrollbar.track.pressedFill  color  default [0,0,0,0]
+scrollbar.track.selectedFill  color  default [0,0,0,0]
+scrollbar.track.disabledFill  color  default [0,0,0,0]
+scrollbar.track.normalBorder  color  default [0.99999994,0.99999994,0.99999994,0.16]
+scrollbar.track.hoveredBorder  color  default [0,0,0,0]
+scrollbar.track.pressedBorder  color  default [0,0,0,0]
+scrollbar.track.selectedBorder  color  default [0,0,0,0]
+scrollbar.track.disabledBorder  color  default [0,0,0,0]
+scrollbar.track.normalText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.track.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.track.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.track.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.track.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+scrollbar.track.capturingFill  color  default [0,0,0,0]
+scrollbar.track.capturingBorder  color  default [0,0,0,0]
+scrollbar.track.capturingText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.thumb.normalFill  color  default [0.7220273,0.7857769,0.8756056,0.55]
+scrollbar.thumb.hoveredFill  color  default [0.7977377,0.8756056,0.982207,0.82]
+scrollbar.thumb.pressedFill  color  default [0.865042,0.9260748,0.99999994,0.92]
+scrollbar.thumb.selectedFill  color  default [0,0,0,0]
+scrollbar.thumb.disabledFill  color  default [0,0,0,0]
+scrollbar.thumb.normalBorder  color  default [0.8962438,0.93574095,0.99999994,0.3]
+scrollbar.thumb.hoveredBorder  color  default [0.95468706,0.97314817,0.99999994,0.6]
+scrollbar.thumb.pressedBorder  color  default [0.99999994,0.99999994,0.99999994,0.72]
+scrollbar.thumb.selectedBorder  color  default [0,0,0,0]
+scrollbar.thumb.disabledBorder  color  default [0,0,0,0]
+scrollbar.thumb.normalText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.thumb.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.thumb.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.thumb.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.thumb.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+scrollbar.thumb.capturingFill  color  default [0,0,0,0]
+scrollbar.thumb.capturingBorder  color  default [0,0,0,0]
+scrollbar.thumb.capturingText  color  default [0.99999994,0.99999994,0.99999994,1]
+tooltip.normalFill  color  default [0.31330416,0.33183002,0.38109183,0.96]
+tooltip.hoveredFill  color  default [0,0,0,0]
+tooltip.pressedFill  color  default [0,0,0,0]
+tooltip.selectedFill  color  default [0,0,0,0]
+tooltip.disabledFill  color  default [0,0,0,0]
+tooltip.normalBorder  color  default [0.7977377,0.84338915,0.9162735,0.9]
+tooltip.hoveredBorder  color  default [0,0,0,0]
+tooltip.pressedBorder  color  default [0,0,0,0]
+tooltip.selectedBorder  color  default [0,0,0,0]
+tooltip.disabledBorder  color  default [0,0,0,0]
+tooltip.normalText  color  default [0.9911565,0.9911565,0.99999994,1]
+tooltip.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
+tooltip.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
+tooltip.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
+tooltip.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+tooltip.capturingFill  color  default [0,0,0,0]
+tooltip.capturingBorder  color  default [0,0,0,0]
+tooltip.capturingText  color  default [0.99999994,0.99999994,0.99999994,1]
+button.skin.enabled  bool  default false
+button.skin.nineSlice  bool  default false
+button.skin.atlas  string  default ""
+button.skin.region  string  default ""
+button.skin.hoverRegion  string  default ""
+button.skin.pressedRegion  string  default ""
+button.skin.selectedRegion  string  default ""
+button.skin.brightness  number  0..16  default 1
+button.skin.hoverBrightness  number  0..16  default 1.15
+button.skin.pressedBrightness  number  0..16  default 0.8
+button.skin.selectedBrightness  number  0..16  default 1
+button.skin.rotation  number  0..3  default 0
+button.skin.cornerScale  number  0..4  default 0
+button.skin.contentInset  number  0..128  default 0
+button.skin.border.left  number  0..256  default 0
+button.skin.border.top  number  0..256  default 0
+button.skin.border.right  number  0..256  default 0
+button.skin.border.bottom  number  0..256  default 0
+button.skin.border  number  0..256  default 0  (sets all four edges at once)
+panel.skin.enabled  bool  default false
+panel.skin.nineSlice  bool  default false
+panel.skin.atlas  string  default ""
+panel.skin.region  string  default ""
+panel.skin.hoverRegion  string  default ""
+panel.skin.pressedRegion  string  default ""
+panel.skin.selectedRegion  string  default ""
+panel.skin.brightness  number  0..16  default 1
+panel.skin.hoverBrightness  number  0..16  default 1.15
+panel.skin.pressedBrightness  number  0..16  default 0.8
+panel.skin.selectedBrightness  number  0..16  default 1
+panel.skin.rotation  number  0..3  default 0
+panel.skin.cornerScale  number  0..4  default 0
+panel.skin.contentInset  number  0..128  default 0
+panel.skin.border.left  number  0..256  default 0
+panel.skin.border.top  number  0..256  default 0
+panel.skin.border.right  number  0..256  default 0
+panel.skin.border.bottom  number  0..256  default 0
+panel.skin.border  number  0..256  default 0  (sets all four edges at once)
+slider.trackSkin.enabled  bool  default false
+slider.trackSkin.nineSlice  bool  default false
+slider.trackSkin.atlas  string  default ""
+slider.trackSkin.region  string  default ""
+slider.trackSkin.hoverRegion  string  default ""
+slider.trackSkin.pressedRegion  string  default ""
+slider.trackSkin.selectedRegion  string  default ""
+slider.trackSkin.brightness  number  0..16  default 1
+slider.trackSkin.hoverBrightness  number  0..16  default 1.15
+slider.trackSkin.pressedBrightness  number  0..16  default 0.8
+slider.trackSkin.selectedBrightness  number  0..16  default 1
+slider.trackSkin.rotation  number  0..3  default 0
+slider.trackSkin.cornerScale  number  0..4  default 0
+slider.trackSkin.contentInset  number  0..128  default 0
+slider.trackSkin.border.left  number  0..256  default 0
+slider.trackSkin.border.top  number  0..256  default 0
+slider.trackSkin.border.right  number  0..256  default 0
+slider.trackSkin.border.bottom  number  0..256  default 0
+slider.trackSkin.border  number  0..256  default 0  (sets all four edges at once)
+slider.thumbSkin.enabled  bool  default false
+slider.thumbSkin.nineSlice  bool  default false
+slider.thumbSkin.atlas  string  default ""
+slider.thumbSkin.region  string  default ""
+slider.thumbSkin.hoverRegion  string  default ""
+slider.thumbSkin.pressedRegion  string  default ""
+slider.thumbSkin.selectedRegion  string  default ""
+slider.thumbSkin.brightness  number  0..16  default 1
+slider.thumbSkin.hoverBrightness  number  0..16  default 1.15
+slider.thumbSkin.pressedBrightness  number  0..16  default 0.8
+slider.thumbSkin.selectedBrightness  number  0..16  default 1
+slider.thumbSkin.rotation  number  0..3  default 0
+slider.thumbSkin.cornerScale  number  0..4  default 0
+slider.thumbSkin.contentInset  number  0..128  default 0
+slider.thumbSkin.border.left  number  0..256  default 0
+slider.thumbSkin.border.top  number  0..256  default 0
+slider.thumbSkin.border.right  number  0..256  default 0
+slider.thumbSkin.border.bottom  number  0..256  default 0
+slider.thumbSkin.border  number  0..256  default 0  (sets all four edges at once)
+checkbox.frameSkin.enabled  bool  default false
+checkbox.frameSkin.nineSlice  bool  default false
+checkbox.frameSkin.atlas  string  default ""
+checkbox.frameSkin.region  string  default ""
+checkbox.frameSkin.hoverRegion  string  default ""
+checkbox.frameSkin.pressedRegion  string  default ""
+checkbox.frameSkin.selectedRegion  string  default ""
+checkbox.frameSkin.brightness  number  0..16  default 1
+checkbox.frameSkin.hoverBrightness  number  0..16  default 1.15
+checkbox.frameSkin.pressedBrightness  number  0..16  default 0.8
+checkbox.frameSkin.selectedBrightness  number  0..16  default 1
+checkbox.frameSkin.rotation  number  0..3  default 0
+checkbox.frameSkin.cornerScale  number  0..4  default 0
+checkbox.frameSkin.contentInset  number  0..128  default 0
+checkbox.frameSkin.border.left  number  0..256  default 0
+checkbox.frameSkin.border.top  number  0..256  default 0
+checkbox.frameSkin.border.right  number  0..256  default 0
+checkbox.frameSkin.border.bottom  number  0..256  default 0
+checkbox.frameSkin.border  number  0..256  default 0  (sets all four edges at once)
+checkbox.checkSkin.enabled  bool  default false
+checkbox.checkSkin.nineSlice  bool  default false
+checkbox.checkSkin.atlas  string  default ""
+checkbox.checkSkin.region  string  default ""
+checkbox.checkSkin.hoverRegion  string  default ""
+checkbox.checkSkin.pressedRegion  string  default ""
+checkbox.checkSkin.selectedRegion  string  default ""
+checkbox.checkSkin.brightness  number  0..16  default 1
+checkbox.checkSkin.hoverBrightness  number  0..16  default 1.15
+checkbox.checkSkin.pressedBrightness  number  0..16  default 0.8
+checkbox.checkSkin.selectedBrightness  number  0..16  default 1
+checkbox.checkSkin.rotation  number  0..3  default 0
+checkbox.checkSkin.cornerScale  number  0..4  default 0
+checkbox.checkSkin.contentInset  number  0..128  default 0
+checkbox.checkSkin.border.left  number  0..256  default 0
+checkbox.checkSkin.border.top  number  0..256  default 0
+checkbox.checkSkin.border.right  number  0..256  default 0
+checkbox.checkSkin.border.bottom  number  0..256  default 0
+checkbox.checkSkin.border  number  0..256  default 0  (sets all four edges at once)
+radio.frameSkin.enabled  bool  default false
+radio.frameSkin.nineSlice  bool  default false
+radio.frameSkin.atlas  string  default ""
+radio.frameSkin.region  string  default ""
+radio.frameSkin.hoverRegion  string  default ""
+radio.frameSkin.pressedRegion  string  default ""
+radio.frameSkin.selectedRegion  string  default ""
+radio.frameSkin.brightness  number  0..16  default 1
+radio.frameSkin.hoverBrightness  number  0..16  default 1.15
+radio.frameSkin.pressedBrightness  number  0..16  default 0.8
+radio.frameSkin.selectedBrightness  number  0..16  default 1
+radio.frameSkin.rotation  number  0..3  default 0
+radio.frameSkin.cornerScale  number  0..4  default 0
+radio.frameSkin.contentInset  number  0..128  default 0
+radio.frameSkin.border.left  number  0..256  default 0
+radio.frameSkin.border.top  number  0..256  default 0
+radio.frameSkin.border.right  number  0..256  default 0
+radio.frameSkin.border.bottom  number  0..256  default 0
+radio.frameSkin.border  number  0..256  default 0  (sets all four edges at once)
+radio.dotSkin.enabled  bool  default false
+radio.dotSkin.nineSlice  bool  default false
+radio.dotSkin.atlas  string  default ""
+radio.dotSkin.region  string  default ""
+radio.dotSkin.hoverRegion  string  default ""
+radio.dotSkin.pressedRegion  string  default ""
+radio.dotSkin.selectedRegion  string  default ""
+radio.dotSkin.brightness  number  0..16  default 1
+radio.dotSkin.hoverBrightness  number  0..16  default 1.15
+radio.dotSkin.pressedBrightness  number  0..16  default 0.8
+radio.dotSkin.selectedBrightness  number  0..16  default 1
+radio.dotSkin.rotation  number  0..3  default 0
+radio.dotSkin.cornerScale  number  0..4  default 0
+radio.dotSkin.contentInset  number  0..128  default 0
+radio.dotSkin.border.left  number  0..256  default 0
+radio.dotSkin.border.top  number  0..256  default 0
+radio.dotSkin.border.right  number  0..256  default 0
+radio.dotSkin.border.bottom  number  0..256  default 0
+radio.dotSkin.border  number  0..256  default 0  (sets all four edges at once)
+tabs.headSkin.enabled  bool  default false
+tabs.headSkin.nineSlice  bool  default false
+tabs.headSkin.atlas  string  default ""
+tabs.headSkin.region  string  default ""
+tabs.headSkin.hoverRegion  string  default ""
+tabs.headSkin.pressedRegion  string  default ""
+tabs.headSkin.selectedRegion  string  default ""
+tabs.headSkin.brightness  number  0..16  default 1
+tabs.headSkin.hoverBrightness  number  0..16  default 1.15
+tabs.headSkin.pressedBrightness  number  0..16  default 0.8
+tabs.headSkin.selectedBrightness  number  0..16  default 1
+tabs.headSkin.rotation  number  0..3  default 0
+tabs.headSkin.cornerScale  number  0..4  default 0
+tabs.headSkin.contentInset  number  0..128  default 0
+tabs.headSkin.border.left  number  0..256  default 0
+tabs.headSkin.border.top  number  0..256  default 0
+tabs.headSkin.border.right  number  0..256  default 0
+tabs.headSkin.border.bottom  number  0..256  default 0
+tabs.headSkin.border  number  0..256  default 0  (sets all four edges at once)
+tabs.pageSkin.enabled  bool  default false
+tabs.pageSkin.nineSlice  bool  default false
+tabs.pageSkin.atlas  string  default ""
+tabs.pageSkin.region  string  default ""
+tabs.pageSkin.hoverRegion  string  default ""
+tabs.pageSkin.pressedRegion  string  default ""
+tabs.pageSkin.selectedRegion  string  default ""
+tabs.pageSkin.brightness  number  0..16  default 1
+tabs.pageSkin.hoverBrightness  number  0..16  default 1.15
+tabs.pageSkin.pressedBrightness  number  0..16  default 0.8
+tabs.pageSkin.selectedBrightness  number  0..16  default 1
+tabs.pageSkin.rotation  number  0..3  default 0
+tabs.pageSkin.cornerScale  number  0..4  default 0
+tabs.pageSkin.contentInset  number  0..128  default 0
+tabs.pageSkin.border.left  number  0..256  default 0
+tabs.pageSkin.border.top  number  0..256  default 0
+tabs.pageSkin.border.right  number  0..256  default 0
+tabs.pageSkin.border.bottom  number  0..256  default 0
+tabs.pageSkin.border  number  0..256  default 0  (sets all four edges at once)
+dropdown.skin.enabled  bool  default false
+dropdown.skin.nineSlice  bool  default false
+dropdown.skin.atlas  string  default ""
+dropdown.skin.region  string  default ""
+dropdown.skin.hoverRegion  string  default ""
+dropdown.skin.pressedRegion  string  default ""
+dropdown.skin.selectedRegion  string  default ""
+dropdown.skin.brightness  number  0..16  default 1
+dropdown.skin.hoverBrightness  number  0..16  default 1.15
+dropdown.skin.pressedBrightness  number  0..16  default 0.8
+dropdown.skin.selectedBrightness  number  0..16  default 1
+dropdown.skin.rotation  number  0..3  default 0
+dropdown.skin.cornerScale  number  0..4  default 0
+dropdown.skin.contentInset  number  0..128  default 0
+dropdown.skin.border.left  number  0..256  default 0
+dropdown.skin.border.top  number  0..256  default 0
+dropdown.skin.border.right  number  0..256  default 0
+dropdown.skin.border.bottom  number  0..256  default 0
+dropdown.skin.border  number  0..256  default 0  (sets all four edges at once)
+scrollbar.trackSkin.enabled  bool  default false
+scrollbar.trackSkin.nineSlice  bool  default false
+scrollbar.trackSkin.atlas  string  default ""
+scrollbar.trackSkin.region  string  default ""
+scrollbar.trackSkin.hoverRegion  string  default ""
+scrollbar.trackSkin.pressedRegion  string  default ""
+scrollbar.trackSkin.selectedRegion  string  default ""
+scrollbar.trackSkin.brightness  number  0..16  default 1
+scrollbar.trackSkin.hoverBrightness  number  0..16  default 1.15
+scrollbar.trackSkin.pressedBrightness  number  0..16  default 0.8
+scrollbar.trackSkin.selectedBrightness  number  0..16  default 1
+scrollbar.trackSkin.rotation  number  0..3  default 0
+scrollbar.trackSkin.cornerScale  number  0..4  default 0
+scrollbar.trackSkin.contentInset  number  0..128  default 0
+scrollbar.trackSkin.border.left  number  0..256  default 0
+scrollbar.trackSkin.border.top  number  0..256  default 0
+scrollbar.trackSkin.border.right  number  0..256  default 0
+scrollbar.trackSkin.border.bottom  number  0..256  default 0
+scrollbar.trackSkin.border  number  0..256  default 0  (sets all four edges at once)
+scrollbar.thumbSkin.enabled  bool  default false
+scrollbar.thumbSkin.nineSlice  bool  default false
+scrollbar.thumbSkin.atlas  string  default ""
+scrollbar.thumbSkin.region  string  default ""
+scrollbar.thumbSkin.hoverRegion  string  default ""
+scrollbar.thumbSkin.pressedRegion  string  default ""
+scrollbar.thumbSkin.selectedRegion  string  default ""
+scrollbar.thumbSkin.brightness  number  0..16  default 1
+scrollbar.thumbSkin.hoverBrightness  number  0..16  default 1.15
+scrollbar.thumbSkin.pressedBrightness  number  0..16  default 0.8
+scrollbar.thumbSkin.selectedBrightness  number  0..16  default 1
+scrollbar.thumbSkin.rotation  number  0..3  default 0
+scrollbar.thumbSkin.cornerScale  number  0..4  default 0
+scrollbar.thumbSkin.contentInset  number  0..128  default 0
+scrollbar.thumbSkin.border.left  number  0..256  default 0
+scrollbar.thumbSkin.border.top  number  0..256  default 0
+scrollbar.thumbSkin.border.right  number  0..256  default 0
+scrollbar.thumbSkin.border.bottom  number  0..256  default 0
+scrollbar.thumbSkin.border  number  0..256  default 0  (sets all four edges at once)
+tooltip.skin.enabled  bool  default false
+tooltip.skin.nineSlice  bool  default false
+tooltip.skin.atlas  string  default ""
+tooltip.skin.region  string  default ""
+tooltip.skin.hoverRegion  string  default ""
+tooltip.skin.pressedRegion  string  default ""
+tooltip.skin.selectedRegion  string  default ""
+tooltip.skin.brightness  number  0..16  default 1
+tooltip.skin.hoverBrightness  number  0..16  default 1.15
+tooltip.skin.pressedBrightness  number  0..16  default 0.8
+tooltip.skin.selectedBrightness  number  0..16  default 1
+tooltip.skin.rotation  number  0..3  default 0
+tooltip.skin.cornerScale  number  0..4  default 0
+tooltip.skin.contentInset  number  0..128  default 0
+tooltip.skin.border.left  number  0..256  default 0
+tooltip.skin.border.top  number  0..256  default 0
+tooltip.skin.border.right  number  0..256  default 0
+tooltip.skin.border.bottom  number  0..256  default 0
+tooltip.skin.border  number  0..256  default 0  (sets all four edges at once)
+textField.skin.enabled  bool  default false
+textField.skin.nineSlice  bool  default false
+textField.skin.atlas  string  default ""
+textField.skin.region  string  default ""
+textField.skin.hoverRegion  string  default ""
+textField.skin.pressedRegion  string  default ""
+textField.skin.selectedRegion  string  default ""
+textField.skin.brightness  number  0..16  default 1
+textField.skin.hoverBrightness  number  0..16  default 1.15
+textField.skin.pressedBrightness  number  0..16  default 0.8
+textField.skin.selectedBrightness  number  0..16  default 1
+textField.skin.rotation  number  0..3  default 0
+textField.skin.cornerScale  number  0..4  default 0
+textField.skin.contentInset  number  0..128  default 0
+textField.skin.border.left  number  0..256  default 0
+textField.skin.border.top  number  0..256  default 0
+textField.skin.border.right  number  0..256  default 0
+textField.skin.border.bottom  number  0..256  default 0
+textField.skin.border  number  0..256  default 0  (sets all four edges at once)
+button.radius  number  0..1e+03  default 0  (sets all four edges at once)
+button.radius.topLeft  number  0..1e+03  default 0
+button.radius.topRight  number  0..1e+03  default 0
+button.radius.bottomRight  number  0..1e+03  default 0
+button.radius.bottomLeft  number  0..1e+03  default 0
+panel.radius  number  0..1e+03  default 0  (sets all four edges at once)
+panel.radius.topLeft  number  0..1e+03  default 0
+panel.radius.topRight  number  0..1e+03  default 0
+panel.radius.bottomRight  number  0..1e+03  default 0
+panel.radius.bottomLeft  number  0..1e+03  default 0
+tooltip.maxWidth  number  0..2e+03  default 2.6e+02
+tooltip.border  number  0..64  default 1
+overlay.floatingFill  color  default [0,0,0,0]
+animation.capturePulseSpeed  number  0..1e+03  default 4
+animation.hoverFadeSpeed  number  0..1e+03  default 1e+01
+animation.selectionFadeSpeed  number  0..1e+03  default 12
+layout.minPanelWidth  number  0..4e+03  default 1.2e+02
+layout.minPanelHeight  number  0..4e+03  default 8e+01
+layout.minButtonWidth  number  0..4e+03  default 9e+01
+layout.minButtonHeight  number  0..4e+03  default 26
+scrollbar.minThumbHeight  number  0..4e+03  default 22
+scrollbar.maxThumbHeight  number  0..4e+03  default 0
+scrollbar.fixedThumbWidth  number  0..4e+03  default 0
+scrollbar.fixedThumbHeight  number  0..4e+03  default 0
+scrollbar.fixedTrackHeight  number  0..4e+03  default 0
+scrollbar.thumbCenterInset  number  0..4e+03  default 0
+scrollbar.border  number  0..64  default 1
+scrollbar.thumbInset  number  0..2e+02  default 1
+scrollbar.showWhenNotNeeded  bool  default false
+layout.itemGap  number  0..2e+02  default 8
+layout.panelGap  number  0..2e+02  default 8
+layout.contentGap  number  0..2e+02  default 8
+layout.indent  number  0..2e+02  default 16
+scrollbar.width  number  0..1e+02  default 1e+01
+text.sectionHeader  color  default [0.865042,0.9162735,0.99999994,1]
+text.footer  color  default [0.93092453,0.9452768,0.97314817,1]
+text.status  color  default [0.865042,0.9639762,0.865042,1]
+textField.selectionFill  color  default [0.15686274,0.4588235,0.72156864,0.7]
+```
+
 ## Conventions
 
 - **The canvas is Y-down.** Position 0,0 is the top left, y grows toward the bottom; the projection you pass to `Render` is `ortho(0, w, h, 0, -1, 1)`. Game worlds are often Y-up: convert with `worldY = canvasH - canvasY` at the boundary. `SetYDownAll(true)` on the fonts.
