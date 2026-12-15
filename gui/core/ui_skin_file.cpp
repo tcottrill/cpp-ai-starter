@@ -690,6 +690,25 @@ bool UISkin_SaveFile(const std::string& path, const ScreenTheme& theme, const st
     for (const auto& a : atlases)
         if (a.name.empty() || a.image.empty() || a.regions.empty())
             return refuse("every atlas needs a name, an image and a regions file");
+    {
+        std::set<std::string> atlasNames;
+        for (const auto& a : atlases)
+            if (!atlasNames.insert(a.name).second)
+                return refuse("atlas name '" + a.name + "' is used twice");
+    }
+    {
+        // The loader's own checks, on a stand-in for the file that would be written: the
+        // name rule (CheckName) and the base chain (ResolveBase).
+        SkinData probe;
+        probe.display = path;
+        probe.key = KeyOf(path);
+        probe.name = theme.name;
+        probe.base = baseName;
+        UISkinMessages found;
+        ScreenTheme scratch;
+        if (!CheckName(probe, &found) || !ResolveBase(probe, scratch, &found))
+            return refuse("cannot save '" + theme.name + "': " + (found.empty() ? std::string("the loader would refuse it") : found.back().text));
+    }
 
     const ScreenTheme base = (baseName == "default" && !ScreenTheme_IsRegistered("default")) ? MakeDefaultScreenTheme()
                                                                                               : MakeScreenThemeByName(baseName);

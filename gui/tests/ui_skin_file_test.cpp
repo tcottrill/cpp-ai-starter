@@ -359,6 +359,39 @@ int main()
         Check(!fs::exists(g_root / "saved" / "x.skin.json"), "a refused save writes nothing");
     }
 
+    // Save refuses what the loader would refuse: duplicate atlas names, a built-in theme's name, a cycle of bases.
+    {
+        const fs::path dir = g_root / "loaderrules";
+        fs::create_directories(dir);
+        std::string error;
+
+        ScreenTheme dup = MakeDefaultScreenTheme();
+        dup.name = "t_dup_atlas";
+        const fs::path dupFile = dir / "dup.skin.json";
+        Check(!UISkin_SaveFile(Str(dupFile), dup, "default", { { "t_twice", "a.png", "a.json", false }, { "t_twice", "b.png", "b.json", false } }, &error) &&
+              HasText(error, "t_twice") && !fs::exists(dupFile), "two atlases with the same name are refused, naming it, and nothing is written");
+
+        ScreenTheme builtIn = MakeDefaultScreenTheme();
+        builtIn.name = "windows-dark";
+        const fs::path builtInFile = dir / "builtin.skin.json";
+        Check(!UISkin_SaveFile(Str(builtInFile), builtIn, "default", {}, &error) && HasText(error, "windows-dark") && HasText(error, "built-in") &&
+              !fs::exists(builtInFile), "a theme named like a built-in theme is refused and nothing is written");
+
+        WriteFile(dir / "cyc_a.skin.json", SkinText("t_cyc_a", "default", "", "{}"));
+        WriteFile(dir / "cyc_b.skin.json", SkinText("t_cyc_b", "t_cyc_a", "", "{}"));
+        Check(UISkin_LoadFile(Str(dir / "cyc_a.skin.json")) && UISkin_LoadFile(Str(dir / "cyc_b.skin.json")), "two chained skins load");
+        ScreenTheme cyc = MakeDefaultScreenTheme();
+        cyc.name = "t_cyc_a";
+        // Saved over its own file (the only way a loaded skin's name is accepted again), t_cyc_a with base t_cyc_b
+        // would make a cycle: t_cyc_b is based on t_cyc_a.
+        const fs::path cycFile = dir / "cyc_a.skin.json";
+        const std::string before = SkinText("t_cyc_a", "default", "", "{}");
+        Check(!UISkin_SaveFile(Str(cycFile), cyc, "t_cyc_b", {}, &error) && HasText(error, "cycle") && HasText(error, "t_cyc_a"),
+              "a base whose chain leads back to the theme is refused, naming the cycle");
+        std::ifstream cycIn(cycFile, std::ios::binary);
+        Check(std::string((std::istreambuf_iterator<char>(cycIn)), std::istreambuf_iterator<char>()) == before, "the refused cycle save leaves the file as it was");
+    }
+
     // Save checks what it wrote: a theme the file cannot hold is refused, naming the member, and nothing is written.
     {
         const fs::path dir = g_root / "refuse";
