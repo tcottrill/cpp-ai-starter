@@ -334,4 +334,4 @@ wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/gui && bash tests/bui
 
 ## Licence
 
-MIT (see the repository `LICENSE`), except two files that keep their authors' notices and are listed in `THIRD_PARTY.md`: `third_party\json.hpp` (nlohmann/json, MIT) and `third_party\stb_truetype.h` (Sean Barrett, MIT or public domain). Copy those notices with the module. `math/MathUtils.h` (needed by every gui file) is a third file with another author's notice (Erin Catto, 2006-2007, kept verbatim); it is listed in `THIRD_PARTY.md` and carries no MIT line of this repository.
+MIT (see the repository `LICENSE`), except two files that keep their authors' notices and are listed in `THIRD_PARTY.md`: `third_party\json.hpp` (nlohmann/json, MIT) and `third_party\stb_truetype.h` (Sean Barrett, MIT or public domain). Copy those notices with the module. The `math` module it needs is MIT.

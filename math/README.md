@@ -20,7 +20,9 @@ Three small header-only math files for 2D programs, standard library only: vecto
 
 ## Licence
 
-`rect2d.h` and `color_srgb.h` are MIT (`// SPDX-License-Identifier: MIT` on their first line). `MathUtils.h` is not: it keeps the copyright and permission notice of Erin Catto (2006-2007) at its top, which allows use, copying, modification and distribution provided that notice appears in all copies, and it carries no SPDX line. Copy that notice with the file. `THIRD_PARTY.md` has its row.
+All three headers are MIT (`// SPDX-License-Identifier: MIT` on their first line).
+
+`MathUtils.h` was rewritten on 2026-12-15 to replace an older header that still carried Erin Catto's 2006-2007 notice. The rewrite keeps every name, signature and expression order, so programs need no change and get the same results to the bit: a test program that calls every function over a spread of inputs printed byte-identical output against the old and new header (MSVC `/Od` and `/O2`, g++ `-O0` and `-O2`). One difference: the MSVC `#pragma warning` lines are now inside `#ifdef _MSC_VER`, so g++ `-Wall` no longer reports unknown pragmas.
 
 ## Tests
 

@@ -15,7 +15,6 @@ Everything in this repository is MIT (see `LICENSE`) except the files below. Eac
 | `glgen/registry/gl.xml`, `glgen/registry/wgl.xml` | Khronos OpenGL registry (commit in `glgen/registry/REGISTRY_VERSION.txt`) | The Khronos Group | Apache-2.0 |
 | `native_window/protocols/*.xml` | Wayland protocol descriptions, wayland-protocols 1.47 | The authors named in each file | MIT-style; the full text is in each file |
 | `vk_core/third_party/vk_mem_alloc.h` | Vulkan Memory Allocator (VMA), release 3.5.0 | Advanced Micro Devices, Inc. | MIT (text in `vk_core/third_party/VMA_LICENSE.txt`) |
-| `math/MathUtils.h` | Vector and matrix maths in namespace `aae::math`. Started from Erin Catto's math header (2006-2007); the file's own header says it was modified in 2018 and 2019 and radically changed in 11/2025 by the repository author to add GLM replacement functions | Erin Catto | The permissive notice at the top of the file: use, copy, modify, distribute and sell for any purpose without fee, provided the copyright notice appears in all copies. Provided as is, without warranty |
 | `vk_core/third_party/vulkan/*.h`, `vk_core/third_party/vk_video/*.h` | Khronos Vulkan-Headers, `VK_HEADER_VERSION` 309 | The Khronos Group | Apache-2.0 (the SPDX line in each header). `vk_core/third_party/vulkan/LICENSE.txt` is the Vulkan-Headers repository's notice: its files fall under Apache-2.0 or MIT |
 
 ## Files that are public domain

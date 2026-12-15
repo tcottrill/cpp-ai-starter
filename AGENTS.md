@@ -17,7 +17,6 @@ Everything is MIT (`LICENSE`) unless a file or `THIRD_PARTY.md` says otherwise. 
 - `rawinput.h`, `rawinput.cpp` and `sys_input.h` in `rawinput` still carry GPL-3.0-or-later in their headers. Check the file headers before using them in a project that is not GPL. They cannot be linked into a program that links Valve's Steamworks SDK (see `steam`).
 - `inifile` and `utf8conv` are public domain (The Unlicense).
 - `gui\third_party\json.hpp` (nlohmann, MIT) and `gui\third_party\stb_truetype.h` (Sean Barrett, MIT or public domain) keep their authors' notices; everything else in `gui` is MIT.
-- `math\MathUtils.h` keeps Erin Catto's 2006-2007 copyright and permission notice (use, copy, modify and distribute, provided the notice appears in all copies) and has no SPDX line; `rect2d.h` and `color_srgb.h` in the same module are MIT.
 - The bundled decoders, the SDL gamepad tables, the Khronos registry and the Wayland protocol files keep their authors' terms. `THIRD_PARTY.md` lists them.
 
 ## The vendoring rule
@@ -47,7 +46,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | `layered_settings` | Ini store with "first section in a chain wins" lookup, keeps unknown keys | any (plain C++17) | settings come in layers (game, then device) and unknown keys must survive a save |
 | `lr35902` | Sharp LR35902 (Game Boy / Game Boy Color CPU) core, M-cycle timed, callback memory, interrupts, HALT, STOP/speed switch | any (plain C++17) | any task needs a Game Boy CPU. Never write a new LR35902 core |
 | `m68000` | Motorola MC68000 core with cycle timing, per-instance, handler-table memory, trace and address-error exceptions | any (plain C++17) | any task needs a 68000 CPU. Never write a new 68000 core |
-| `math` | Header-only 2D math in namespace `aae::math`: `vec2`/`vec3`/`vec4`, `mat2`/`mat4`, `ortho`; `Rect2D`; sRGB-to-linear colour helpers (`SRGB`, `SRGBHex`) | any (plain C++17) | a program needs vectors, matrices, an orthographic projection, a 2D rectangle or sRGB colour authoring and does not already have them. `MathUtils.h` carries Erin Catto's notice |
+| `math` | Header-only 2D math in namespace `aae::math`: `vec2`/`vec3`/`vec4`, `mat2`/`mat4`, `ortho`; `Rect2D`; sRGB-to-linear colour helpers (`SRGB`, `SRGBHex`) | any (plain C++17) | a program needs vectors, matrices, an orthographic projection, a 2D rectangle or sRGB colour authoring and does not already have them |
 | `monitor_select` | Stable multi-monitor selection (`monsel`) | Windows | a Win32 program opens or restores a window on a chosen monitor |
 | `native_window` | Wayland window/input library with EGL binding (CMake) | Linux | a program needs its own Wayland window layer (normally reached through `window`) |
 | `png_loader` | PNG decoder and encoder | Windows, Linux | a program loads or writes `.png` |
@@ -305,13 +304,13 @@ In Git Bash set `MSYS_NO_PATHCONV=1` first or the path is rewritten. The script 
 
 ## math
 
-**What it is.** Three header-only files, standard library only: `MathUtils.h` (vectors, matrices, GLM-style helpers), `rect2d.h` (`Rect2D`) and `color_srgb.h` (sRGB to linear colour helpers). The types live in namespace `aae::math`; `Rect2D` is global and uses the global alias `Vec2` for `aae::math::vec2`. `rect2d.h` and `color_srgb.h` are MIT; `MathUtils.h` keeps Erin Catto's 2006-2007 notice and has its row in `THIRD_PARTY.md`. Source: `math\README.md`.
+**What it is.** Three header-only files, standard library only: `MathUtils.h` (vectors, matrices, GLM-style helpers), `rect2d.h` (`Rect2D`) and `color_srgb.h` (sRGB to linear colour helpers). The types live in namespace `aae::math`; `Rect2D` is global and uses the global alias `Vec2` for `aae::math::vec2`. All three are MIT. Source: `math\README.md`.
 
 **Use it for.** Vector and matrix maths, an orthographic projection (`ortho`), 2D rectangles and hit tests, and authoring colours in sRGB for a renderer that works in linear light.
 
 **Entry points.** `aae::math::vec2`, `vec3`, `vec4` (and integer and double variants), `mat2`, `mat4` (column-major), `ortho`, `value_ptr`, `normalize`, `radians`, `degrees`; `Rect2D` (`contains`, `intersects`, `extendTo`); `SRGB(r,g,b,a)`, `SRGBHex(0xRRGGBB, a)`, `SRGBPackedToLinear`.
 
-**How to integrate.** Copy the three headers into one folder on the include path. `rect2d.h` and `color_srgb.h` include `MathUtils.h`. Copy Erin Catto's notice with `MathUtils.h` (it is at the top of the file).
+**How to integrate.** Copy the three headers into one folder on the include path. `rect2d.h` and `color_srgb.h` include `MathUtils.h`.
 
 **Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC). Linux: `g++ -std=c++17 -Wall -Wextra -I. tests/math_tests.cpp -o /tmp/t && /tmp/t`.
 
