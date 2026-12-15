@@ -186,6 +186,9 @@ SUITES = {
     'text_wrap': dict(
         sources=[T('ui_text_wrap_test.cpp')] + core('ui_element.cpp') + [LOG] + core('ui_platform.cpp'),
         args=['FONT']),
+    'skin_file': dict(
+        sources=[T('ui_skin_file_test.cpp')] + core('ui_skin_file.cpp', 'ui_theme_fields.cpp', 'screen_theme.cpp',
+            'ui_atlas_cache.cpp', 'atomic_file.cpp') + [LOG], libs=[], proof='proof_skin_file'),
     'theme_fields': dict(
         sources=[T('ui_theme_fields_test.cpp')] + core('ui_theme_fields.cpp', 'screen_theme.cpp') + [LOG], libs=[]),
     'windows': dict(
@@ -854,7 +857,24 @@ def proof_font_backend(name, suite, workdir):
     return proved
 
 
-PROOFS = {'proof_context': proof_context, 'proof_font_backend': proof_font_backend, 'proof_core_widgets': proof_core_widgets,
+SKIN_FILE_MUTATIONS = {
+    'all-or-nothing': ('return errors == 0;', 'return true;', 'skin version 2'),
+    'base-cycle': ('if (cur == d.name)', 'if (false)', 'a reload that would make a cycle of bases is refused'),
+    'last-good': ('if (!read) continue;', 'if (false) continue;', 'a broken file reports its error and the last good values stay'),
+    'atlas-prefix': ('UIAtlas_SetPath(prefix);', '(void)prefix;', "the atlas cache's path prefix is restored"),
+    'atlas-shared': ('(live || owner->second.queued))\n        return AtlasResult::Left;', 'false)\n        return AtlasResult::Left;',
+                    'the same atlas named by a second skin is loaded once'),
+}
+
+
+def proof_skin_file(name, suite, workdir):
+    """Skin loading: a mistake still registers, a base cycle is accepted, a broken reload replaces good values."""
+    for mname, (before, after, expected) in SKIN_FILE_MUTATIONS.items():
+        prove('skin_file_' + mname, suite, workdir, 'gui/core/ui_skin_file.cpp', before, after, expected, require_unique=True)
+    return len(SKIN_FILE_MUTATIONS)
+
+
+PROOFS = {'proof_skin_file': proof_skin_file, 'proof_context': proof_context, 'proof_font_backend': proof_font_backend, 'proof_core_widgets': proof_core_widgets,
           'proof_inspector_style': proof_inspector_style, 'proof_platform': proof_platform,
           'proof_text_editing': proof_text_editing, 'proof_windows': proof_windows}
 

@@ -189,6 +189,11 @@ void UIAtlas_SetTextureBackend(UITextureBackend* backend)
     s_backend = backend;
 }
 
+bool UIAtlas_HasTextureBackend()
+{
+    return s_backend != nullptr;
+}
+
 // -----------------------------------------------------------------------------
 
 bool UIAtlas_Register(const std::string& atlasName,

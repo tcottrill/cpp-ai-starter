@@ -87,6 +87,9 @@ struct UITextureBackend
 // backend that is installed when UIAtlas_ShutdownAll runs.
 void UIAtlas_SetTextureBackend(UITextureBackend* backend);
 
+// True when a texture backend is installed (UIAtlas_Register needs one).
+bool UIAtlas_HasTextureBackend();
+
 // -----------------------------------------------------------------------------
 // UIAtlas_Register
 //

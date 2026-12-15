@@ -200,6 +200,15 @@ ScreenTheme MakeWindowsDarkScreenTheme();
 using ScreenThemeFactory = ScreenTheme (*)();
 
 void RegisterScreenTheme(const std::string& name, ScreenThemeFactory factory);
+
+// Registers a theme value (for example one built from a skin file) under
+// theme.name, replacing any earlier entry of that name, factory or value.
+// MakeScreenThemeByName(name) then returns a copy of it.
+void RegisterScreenThemeValue(const ScreenTheme& theme);
+
+// True when `name` is registered, as a factory or as a value.
+bool ScreenTheme_IsRegistered(const std::string& name);
+
 void RegisterAllScreenThemes();
 
 

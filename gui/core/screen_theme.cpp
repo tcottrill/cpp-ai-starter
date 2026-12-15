@@ -16,6 +16,7 @@
 #include "ui_style_editor.h"
 
 #include <unordered_map>
+#include <utility>
 
 #include "sys_log.h"
 
@@ -95,15 +96,24 @@ ScreenTheme MakeWindowsDarkScreenTheme() { return MakeWindowsScreenTheme(true); 
 
 namespace
 {
-    // Map of name -> factory. Populated by RegisterAllScreenThemes() at
+    // One registry entry: a factory, or a theme value (a skin file's theme).
+    // An entry holds one or the other; registering one kind replaces the other.
+    struct Entry
+    {
+        ScreenThemeFactory factory = nullptr;
+        bool               hasValue = false;
+        ScreenTheme        value;
+    };
+
+    // Map of name -> entry. Populated by RegisterAllScreenThemes() at
     // start-up. Until then, MakeScreenThemeByName falls back to default for
     // any non-empty name (with a log) -- and to default silently for empty.
-    std::unordered_map<std::string, ScreenThemeFactory>& Registry_()
+    std::unordered_map<std::string, Entry>& Registry_()
     {
         // Construct-on-first-use to avoid any static-init-order surprises
         // (g_screenTheme is also defined in this TU and constructs from
         // MakeDefaultScreenTheme directly, not via the registry).
-        static std::unordered_map<std::string, ScreenThemeFactory> r;
+        static std::unordered_map<std::string, Entry> r;
         return r;
     }
 }
@@ -117,7 +127,27 @@ void RegisterScreenTheme(const std::string& name, ScreenThemeFactory factory)
                   (int)name.empty(), (int)(factory == nullptr));
         return;
     }
-    Registry_()[name] = factory;
+    Entry entry;
+    entry.factory = factory;
+    Registry_()[name] = std::move(entry);
+}
+
+void RegisterScreenThemeValue(const ScreenTheme& theme)
+{
+    if (theme.name.empty())
+    {
+        LOG_ERROR("RegisterScreenThemeValue: refusing to register a theme with an empty name");
+        return;
+    }
+    Entry entry;
+    entry.hasValue = true;
+    entry.value = theme;
+    Registry_()[theme.name] = std::move(entry);
+}
+
+bool ScreenTheme_IsRegistered(const std::string& name)
+{
+    return Registry_().count(name) != 0;
 }
 
 void RegisterAllScreenThemes()
@@ -141,8 +171,10 @@ ScreenTheme MakeScreenThemeByName(const std::string& name)
 
     auto& reg = Registry_();
     auto it = reg.find(name);
-    if (it != reg.end() && it->second)
-        return it->second();
+    if (it != reg.end() && it->second.hasValue)
+        return it->second.value;
+    if (it != reg.end() && it->second.factory)
+        return it->second.factory();
 
     LOG_ERROR("MakeScreenThemeByName: unknown theme \"%s\"; using default. "
               "(Did RegisterAllScreenThemes() run yet?)",
