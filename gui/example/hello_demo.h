@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "MathUtils.h"
 #include "rect2d.h"
@@ -19,8 +20,8 @@ public:
     struct Options
     {
         std::string fontPath;     // a TrueType file
-        std::string atlasPng;     // empty or missing: the demo runs without the atlas
-        std::string atlasJson;
+        std::string skinFile;     // hello.skin.json (next to the atlas it names); empty or
+                                  // missing: the demo runs with plain buttons
         bool        openModal = false;
     };
 
@@ -40,6 +41,15 @@ public:
     // Reads the input sample, runs one frame of widgets. canvasW and canvasH
     // are the canvas size in UI pixels (the client size here).
     void Build(int canvasW, int canvasH, float dt);
+
+    // Re-reads every skin file that changed on disk (the F5 key does this) and logs how
+    // many skins were reloaded. Returns that number.
+    int ReloadSkins();
+    // The self-test's check of the above: PrepareSkinCheck writes a scratch skin
+    // (colour red), loads it, and edits the file to green; after ReloadSkins has run,
+    // SkinCheckPassed says whether the theme shows green. Both clean up after themselves.
+    bool PrepareSkinCheck();
+    bool SkinCheckPassed();
 
     UIContext&           Context() { return ui_; }
     UIFontSet&           Fonts() { return fonts_; }
@@ -73,6 +83,7 @@ private:
 
     std::string backendName_;
     bool atlasLoaded_ = false;
+    int  lastReloadCount_ = 0;
     bool initialized_ = false;
     bool quit_ = false;
     bool openModalFirst_ = false;

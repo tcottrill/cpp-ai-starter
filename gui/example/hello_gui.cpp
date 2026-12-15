@@ -4,7 +4,7 @@
 // of a game: a window from the window module, a Vulkan or OpenGL surface, the
 // gui renderers and fonts, and the widgets of hello_demo.cpp.
 //
-//   hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input]
+//   hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input] [--skin-fields]
 //             [--validation] [--modal] [-x11|-wayland (Linux)]
 //
 //   --backend     vk (default) or gl
@@ -19,6 +19,7 @@
 //                 platform cannot run says SKIP with the reason and exits 77)
 //   --validation  Vulkan: the Khronos validation layer (with synchronization checks)
 //   --modal       open the modal popup at start
+//   --skin-fields print the field reference of the skin file format and exit (no window)
 //
 // This file is the host: window events in, frames out. The widgets are in
 // hello_demo.cpp; the two graphics backends are in hello_vk.cpp and hello_gl.cpp;
@@ -54,6 +55,7 @@
 #include "ui_key_mods.h"
 #include "ui_navigation_events.h"
 #include "ui_navigation_win32.h"
+#include "ui_skin_file.h"
 #include "ui_text_input_events.h"
 #include "vk_core.h"
 #include "window_keys.h"
@@ -114,6 +116,7 @@ namespace
         std::string script;
         bool validation = false;
         bool modal = false;
+        bool skinFields = false;   // print the skin field reference and exit
     };
 
     class App final : public IWindowEvents
@@ -184,6 +187,14 @@ namespace
                         GetSystemWindow().RequestQuit(0);
                     return true;
                 }
+            }
+
+            // F5 reloads the skin files that changed on disk (edit hello.skin.json while the
+            // program runs, press F5, see the change).
+            if (key == WKEY_F5 && !repeat)
+            {
+                demo_.ReloadSkins();
+                return true;
             }
 
             UINavigationKey nav;
@@ -576,6 +587,15 @@ namespace
         {
             auto rects = [this]() { return demo_.WidgetRects(); };
             inputSteps_.push_back([]() {});   // a settling frame; the widgets draw first
+            // Skin files reload: a scratch skin is loaded, one colour in its file is changed,
+            // F5 (the key that reloads skins) is pressed, and the theme must show the change.
+            inputSteps_.push_back([this]() {
+                skinCheckReady_ = demo_.PrepareSkinCheck();
+                OnKeyDown(WKEY_F5, false);
+                OnKeyUp(WKEY_F5);
+            });
+            Check([this]() { return skinCheckReady_ && demo_.SkinCheckPassed(); },
+                  "a skin file changed on disk reloads when F5 is pressed and the theme shows the new colour");
             // A button click: the skinned button counts clicks.
             inputSteps_.push_back([this, rects]() { Aim(rects().skinned); });
             inputSteps_.push_back([this]() { Press(); });
@@ -671,6 +691,7 @@ namespace
         int frames_ = 0, presentedFrames_ = 0, skippedFrames_ = 0;
 
         int  checks_ = 0, skippedChecks_ = 0;
+        bool skinCheckReady_ = false;   // input script: the scratch skin was written and loaded
         bool expectQuit_ = false;    // input script: the last step asked to quit; the loop must end
         int  quitWait_ = 0;
         bool captureQuit_ = false;   // input script: count quit keys instead of quitting
@@ -704,6 +725,7 @@ namespace
             else if (StartsWith(a, "--script="))    o.script = a + 9;
             else if (std::strcmp(a, "--validation") == 0) o.validation = true;
             else if (std::strcmp(a, "--modal") == 0)      o.modal = true;
+            else if (std::strcmp(a, "--skin-fields") == 0) o.skinFields = true;
             else if (hello_platform::IsPlatformArg(a))    {}   // the platform's own words (-x11, -wayland), read by PrepareWindow
             else
             {
@@ -738,8 +760,9 @@ namespace
         std::string png = candidates.back();
         for (const std::string& c : candidates)
             if (std::filesystem::exists(std::filesystem::u8path(c))) { png = c; break; }
-        d.atlasPng = png;
-        d.atlasJson = png.substr(0, png.size() - 4) + ".json";
+        // The skin file sits next to the atlas it names (the same lookup finds both).
+        const std::filesystem::path skin = std::filesystem::u8path(png).parent_path() / "hello.skin.json";
+        d.skinFile = skin.generic_u8string();
     }
 
     bool SaveShot(const std::string& path, const HelloImage& img)
@@ -756,6 +779,12 @@ namespace
         Options options;
         if (!ParseArgs(argc, argv, options))
             return 2;
+        if (options.skinFields)
+        {
+            // The field reference of the skin file format (gui/README.md, "Skins"), no window.
+            std::fputs(UISkin_FieldReference().c_str(), stdout);
+            return 0;
+        }
         g_in.assumeFocused = options.script == "input";
 
         LogOpen(hello_platform::LogPath().c_str());

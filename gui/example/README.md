@@ -8,7 +8,7 @@ What it shows, in one window:
 - a label, a checkbox, a slider and a text field
 - a button that opens a modal popup (also the File menu item)
 - an `Image` from a small atlas
-- a second button skinned from the same atlas through a theme the program registers with `RegisterScreenTheme` (nine-patch art with a hover and a pressed state)
+- a second button skinned from the same atlas through a skin file, `hello.skin.json`, that the program loads with `UISkin_LoadFile` (nine-patch art with a hover and a pressed state); press F5 while it runs to reload the skin after editing the file
 
 The canvas is the window's client size every frame and the framebuffer scale is 1.
 
@@ -55,7 +55,7 @@ This builds the program inside `org.freedesktop.Sdk//26.08` and writes `dist/Hel
 ## Arguments
 
 ```
-hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input]
+hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input] [--skin-fields]
           [--validation] [--modal] [-x11|-wayland]
 ```
 
@@ -67,9 +67,10 @@ hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minim
 | `--script=...` | A scripted check (below). Exits by itself; exit code 1 when a check fails, 77 when the platform cannot run the script (a SKIP). Not combinable with `--shot` |
 | `--validation` | Vulkan: the Khronos validation layer with synchronization validation, switched on the way the `vk_core` tests do (`VkInitInfo::validation` and the environment variable `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true`). Any validation error or warning makes the exit code 1. When the layer is not installed the program does not run without it: it logs one error line ("Vulkan validation was requested (--validation) but the validation layer is not installed") and exits with code 3. The Flatpak runtime has no validation layer |
 | `--modal` | Open the modal popup at start (useful with `--shot`) |
+| `--skin-fields` | Print the field reference of the skin file format (`UISkin_FieldReference()`) and exit; no window. The list in `../README.md`, section "Skins", is this output |
 | `-x11`, `-wayland` | Linux only: the window module's backend choice (last one wins). Without either it chooses: Wayland when there is a Wayland session and it is not gamescope, else X11. The log says which one ran (`window system: ...`) |
 
-The atlas `hello_atlas.png` / `hello_atlas.json` is looked up next to the executable, then (Linux) in `../share/hello_gui` (where the Flatpak and `cmake --install` put it), then one folder up (the source folder; the build folder is inside it on Windows). A missing atlas is not fatal: the atlas cache logs one error line naming the file, the skinned button is drawn in plain colours, and the image area shows a note.
+The atlas `hello_atlas.png` / `hello_atlas.json` and the skin file `hello.skin.json` (which names the atlas, relative to itself) are looked up together: the atlas first, next to the executable, then (Linux) in `../share/hello_gui` (where the Flatpak and `cmake --install` put it), then one folder up (the source folder; the build folder is inside it on Windows). A missing atlas or skin file is not fatal: the log says which file could not be read (and, for a skin whose art is missing, which slot fell back to plain colours), the skinned button is drawn in plain colours, and the image area shows a note.
 
 A plain run (no `--shot`, no `--script`) has no frame limit: it stays open until the window is closed. Only the scripted and `--shot` runs have a budget (3000 frames) after which they fail.
 
@@ -87,7 +88,7 @@ None of them waits for a person.
 |---|---|
 | `resize` | Opens the modal popup, then at the size the window was created with (960 x 540), 1280 x 720, 800 x 600 and 360 x 240 (too narrow for the popup's preferred width, so the popup must shrink): the client size is what was asked for, the canvas the `UIContext` reports (`CanvasSize()`) equals the client size, the popup was drawn, and its panel rectangle lies inside the client area. On Linux the new size arrives later, as the window manager or compositor answers (up to 3 s are waited for it, then the settling frames run at the new size) |
 | `minimize` | Draws, minimizes the window, runs 40 frames with a 0 x 0 client area (the backend is asked for a frame each time and must decline without dividing by zero, crashing or logging a validation error), restores, and requires that a frame is presented after the restore. **Linux:** on X11 the request is `XIconifyWindow` on the display and window the module exposes; the script waits up to 2 s for the window to report minimized and, when it does not (WSLg's window manager never does), prints `script minimize: SKIP` with the reason and exits 77. On Wayland a client cannot minimize itself through the window module: SKIP at once |
-| `input` | Feeds pointer and key events through the same handlers the window calls (`OnPointerMove`, `OnPointerButton`, `OnTextInput`, `OnKeyDown`): a click on the skinned button, a click on the checkbox, typing and Backspace in the text field, opening the popup with a click and closing it with Escape; a focus-loss check (a modifier key held when the window loses the focus must not be held when the focus returns; on Windows this proves nothing, because modifier state is read from the OS there, so it only shows nothing is stuck; on Linux it checks the program's own held-key table is cleared); and, as the last step on every platform, a quit request (Escape with nothing open, or File > Quit where Escape does not quit) that must end the main loop within 30 steps; on Windows it also sends `WM_SETCURSOR` to the window and checks the cursor is the arrow over the checkbox and the text beam over the text field. **Linux:** those two cursor checks are SKIPPED, logged one by one (`input check SKIPPED`), and the summary says `PASS with 2 check(s) SKIPPED`; instead it checks that Escape that closed the popup did not quit, that Escape with nothing open and Ctrl+Q each count as a quit request, and then that Escape quits the window |
+| `input` | Feeds pointer and key events through the same handlers the window calls (`OnPointerMove`, `OnPointerButton`, `OnTextInput`, `OnKeyDown`): a skin reload (a scratch skin file is loaded, one colour in it is changed on disk, F5 is pressed, and the theme must show the new colour), a click on the skinned button, a click on the checkbox, typing and Backspace in the text field, opening the popup with a click and closing it with Escape; a focus-loss check (a modifier key held when the window loses the focus must not be held when the focus returns; on Windows this proves nothing, because modifier state is read from the OS there, so it only shows nothing is stuck; on Linux it checks the program's own held-key table is cleared); and, as the last step on every platform, a quit request (Escape with nothing open, or File > Quit where Escape does not quit) that must end the main loop within 30 steps; on Windows it also sends `WM_SETCURSOR` to the window and checks the cursor is the arrow over the checkbox and the text beam over the text field. **Linux:** those two cursor checks are SKIPPED, logged one by one (`input check SKIPPED`), and the summary says `PASS with 2 check(s) SKIPPED`; instead it checks that Escape that closed the popup did not quit, that Escape with nothing open and Ctrl+Q each count as a quit request, and then that Escape quits the window |
 
 ## What a host has to do, and where it is done here
 
@@ -98,8 +99,8 @@ None of them waits for a person.
 | Input sample (`UIInput_SetSampler`) from the window module's events and state | `hello_gui.cpp` (`SampleInput`, the `On...` handlers) |
 | Text and key events: `UITextInputEvents`, `UINavigationEvents`, held keys | `hello_gui.cpp` (`OnTextInput`, `OnKeyDown`, `OnKeyUp`, `RunFrame`) |
 | Modifier keys for the sample | Windows: `UIPlatformWin32_KeyMods` through `hello_win32.cpp`. Linux: a held-key table fed from `OnKeyDown`/`OnKeyUp` (`hello_linux.cpp`), because the window module has no `GetKeyState` |
-| Texture backend before the atlas is registered | `hello_demo.cpp` (`Init`) |
-| Themes: `RegisterAllScreenThemes`, `RegisterScreenTheme`, `SetActiveScreenTheme` | `hello_demo.cpp` |
+| Texture backend before the skin file (and so its atlas) is loaded | `hello_demo.cpp` (`Init`) |
+| Themes: `RegisterAllScreenThemes`, `SetActiveScreenTheme`; a skin file: `UISkin_LoadFile`, `UISkin_ReloadChanged` (the F5 key) | `hello_demo.cpp`, `hello_gui.cpp` (`OnKeyDown`) |
 | Win32 platform and `WM_SETCURSOR` | `hello_win32.cpp` (through the window module's message hook, no window procedure of this program's own) |
 | Linux platform (`UIPlatformLinux_Install`: in-memory clipboard, no cursor shapes) | `hello_linux.cpp` |
 | OpenGL context: WGL pixel format and 4.5 core debug context (Windows); `LinuxWindow_RequestGl` before the window and `LinuxGl_CreateContext` after it (Linux, 4.5 core profile, the same as on Windows; this Linux change has not been compiled or run, see "Known limits") | `hello_win32.cpp`, `hello_linux.cpp` |
@@ -216,7 +217,7 @@ From `~/HelloGui/`: every `hello_gui-*.log` (one per run), the `selftest-logs` f
 - The Vulkan validation layer is not in the Flatpak runtime: `--validation` there exits with code 3 and one line.
 - The OpenGL read-back for `--shot` stalls the pipeline (the driver says so in a performance note, logged at info level).
 - One UI per process (a limit of the module), so the program has one `UIContext`.
-- Skins are theme-wide: `g_screenTheme.buttonSkin` applies to every `UIContext::Button`. That is why the example switches `g_screenTheme.buttonSkin.enabled` on only around the one skinned button (calling `SetActiveScreenTheme` every frame would log and reset the style editor each time).
+- Skins are theme-wide, and a skin file cannot scope a slot to one widget: `g_screenTheme.buttonSkin` applies to every `UIContext::Button`, so `hello.skin.json` enables it and the program keeps the toggle described next. That is why the example switches `g_screenTheme.buttonSkin.enabled` on only around the one skinned button (calling `SetActiveScreenTheme` every frame would log and reset the style editor each time).
 - The Windows scripted checks resize and minimize through the window handle the module gives (`win_get_window()`, `hello_win32.cpp`): `SetWindowPos` and `ShowWindow`, as the `vk_core` smoke test does; on Linux through `LinuxWindow_RequestClientSize` and, on X11 only, Xlib's `XIconifyWindow` (`hello_linux_x11.cpp`). `hello_win32.cpp` includes the window module's Win32-only headers (`win32\win32_private.h`), `hello_linux.cpp` its Linux header (`linux/linux_private.h`); nothing else does.
 - The two backends' pictures are close, not identical. On Windows a Vulkan and an OpenGL `--shot` of the same frame differ in 311 of 518400 pixels: the word `vk` or `gl` in the label (199 pixels, by design), and 112 pixels at the rounded corners of the skinned button by at most 15 levels out of 255 (the Vulkan texture loader builds a mip chain, the OpenGL one does not). On Linux (llvmpipe) the same two pictures differ in 410 pixels.
 - Linking: the window module's Wayland backend (`native_window`) compiles its own copy of stb_truetype with its functions at external linkage, and the gui module's font code defines the same `stbtt_*` names, so a program that links both fails with `multiple definition of stbtt_...`. `CMakeLists.txt` sets `STBTT_STATIC` (stb's own switch for internal linkage) on the `native_window_core` target from outside, which touches neither module.

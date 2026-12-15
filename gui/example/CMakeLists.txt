@@ -95,11 +95,12 @@ add_executable(hello_gui
 target_compile_options(hello_gui PRIVATE -Wall -Wextra -Wno-unknown-pragmas -Wno-missing-field-initializers -Werror)
 target_link_libraries(hello_gui PRIVATE hello_modules)
 
-# The atlas travels with the program: next to the executable in the build folder
+# The atlas and the skin file travel with the program: next to the executable in the build folder
 # (so a run from the build folder finds it), and under share/ when installed.
 add_custom_command(TARGET hello_gui POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           "${CMAKE_CURRENT_LIST_DIR}/hello_atlas.png" "${CMAKE_CURRENT_LIST_DIR}/hello_atlas.json"
+          "${CMAKE_CURRENT_LIST_DIR}/hello.skin.json"
           "$<TARGET_FILE_DIR:hello_gui>")
 install(TARGETS hello_gui RUNTIME DESTINATION bin)
-install(FILES hello_atlas.png hello_atlas.json DESTINATION share/hello_gui)
+install(FILES hello_atlas.png hello_atlas.json hello.skin.json DESTINATION share/hello_gui)

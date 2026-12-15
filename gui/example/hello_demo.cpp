@@ -4,35 +4,47 @@
 
 #include <algorithm>
 
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+
 #include "screen_theme.h"
 #include "sys_log.h"
 #include "ui_draw.h"
+#include "ui_skin_file.h"
+#include "ui_theme_fields.h"
 
 namespace
 {
     constexpr const char* kAtlasName = "hello";
-    constexpr const char* kSkinThemeName = "hello-skin";
+    constexpr const char* kSkinThemeName = "hello-skin";   // the "name" in hello.skin.json
+    constexpr const char* kScratchSkinName = "hello-scratch";
 
-    // The theme this program registers: the shipped dark theme plus a button
-    // skin that names regions of the example atlas. Skins are theme-wide (every
-    // UIContext::Button reads g_screenTheme.buttonSkin), so Build() switches the
-    // skin on only around the one button that should use it.
-    ScreenTheme MakeHelloSkinTheme()
+    // The skin the program uses is the file hello.skin.json: the shipped dark theme plus
+    // a button skin that names regions of the example atlas. Skins are theme-wide (every
+    // UIContext::Button reads g_screenTheme.buttonSkin), so Build() switches the skin on
+    // only around the one button that should use it.
+
+    std::filesystem::path ScratchDir()
     {
-        ScreenTheme theme = MakeWindowsDarkScreenTheme();
-        theme.name = kSkinThemeName;
-
-        UIChromeSkin& skin = theme.buttonSkin;
-        skin.enabled = true;
-        skin.atlasName = kAtlasName;
-        skin.regionName = "button_normal";
-        skin.hoverRegionName = "button_hover";
-        skin.pressedRegionName = "button_pressed";
-        skin.isNinePatch = true;      // the corner sizes come from the atlas JSON
-        skin.normalBrightness = 1.0f;
-        skin.hoverBrightness = 1.0f;  // the hover and pressed states have their own art
-        skin.pressedBrightness = 1.0f;
-        return theme;
+        std::error_code ec;
+        return std::filesystem::temp_directory_path(ec) / "hello_gui_skin_check";
+    }
+    std::string ScratchSkinText(const char* colour)
+    {
+        return std::string("{ \"skin\": 1, \"name\": \"") + kScratchSkinName + "\", \"base\": \"windows-dark\", "
+               "\"style\": { \"button.normalText\": \"" + colour + "\" } }\n";
+    }
+    // The theme's normal button text colour as sRGB floats, or an empty vector.
+    std::vector<float> ScratchTextColour()
+    {
+        if (!ScreenTheme_IsRegistered(kScratchSkinName))
+            return {};
+        const UIThemeField* field = UIThemeField_Find("button.normalText");
+        if (!field)
+            return {};
+        const nlohmann::json value = field->read(MakeScreenThemeByName(kScratchSkinName));
+        return { value[0].get<float>(), value[1].get<float>(), value[2].get<float>() };
     }
 }
 
@@ -46,16 +58,16 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
     backendName_ = backendName ? backendName : "";
     openModalFirst_ = options.openModal;
 
-    // Themes first: the built-in three, then this program's own.
+    // Themes first: the built-in three. This program's own skin is a file.
     RegisterAllScreenThemes();
-    RegisterScreenTheme(kSkinThemeName, &MakeHelloSkinTheme);
 
-    // The texture backend must be installed before the first atlas is registered.
-    // The atlas is optional: when it cannot be loaded the module logs why (one
-    // error line) and the skinned button and the image are left out.
+    // The texture backend should be installed before the skin file is loaded (a skin
+    // loaded earlier queues its atlases until one is). The skin and its atlas are
+    // optional: when the file or the art cannot be loaded the module logs why and the
+    // skinned button and the image are left out.
     UIAtlas_SetTextureBackend(textures);
-    atlasLoaded_ = textures != nullptr && !options.atlasPng.empty() &&
-                   UIAtlas_Register(kAtlasName, options.atlasPng, options.atlasJson, UIATLAS_FILTER_LINEAR);
+    const bool skinLoaded = textures != nullptr && !options.skinFile.empty() && UISkin_LoadFile(options.skinFile);
+    atlasLoaded_ = skinLoaded && UIAtlas_IsRegistered(kAtlasName);
 
     SetActiveScreenTheme(atlasLoaded_ ? kSkinThemeName : "windows-dark");
 
@@ -88,6 +100,48 @@ void HelloDemo::Shutdown()
     initialized_ = false;
     UIAtlas_ShutdownAll();   // before the device or the GL context goes away
     fonts_.Destroy();        // the fonts' atlases live in the font backend
+}
+
+int HelloDemo::ReloadSkins()
+{
+    lastReloadCount_ = UISkin_ReloadChanged();
+    LOG_INFO("skins reloaded: %d changed", lastReloadCount_);
+    return lastReloadCount_;
+}
+
+bool HelloDemo::PrepareSkinCheck()
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path dir = ScratchDir();
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    const fs::path file = dir / "scratch.skin.json";
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << ScratchSkinText("#FF0000");
+    }
+    lastReloadCount_ = 0;
+    if (!UISkin_LoadFile(file.generic_string()))
+        return false;
+    const std::vector<float> red = ScratchTextColour();
+    if (red.size() != 3 || red[0] < 0.99f || red[1] > 0.01f)
+        return false;
+    // Change one colour in the scratch copy, with a modification time that is surely new.
+    {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out << ScratchSkinText("#00FF00");
+    }
+    fs::last_write_time(file, fs::last_write_time(file, ec) + std::chrono::seconds(30), ec);
+    return true;
+}
+
+bool HelloDemo::SkinCheckPassed()
+{
+    const std::vector<float> green = ScratchTextColour();
+    std::error_code ec;
+    std::filesystem::remove_all(ScratchDir(), ec);
+    return lastReloadCount_ >= 1 && green.size() == 3 && green[0] < 0.01f && green[1] > 0.99f;
 }
 
 bool HelloDemo::ModalRect(Rect2D& out)

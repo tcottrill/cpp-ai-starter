@@ -1,0 +1,23 @@
+{
+  // The skin hello_gui activates: the shipped dark theme plus a button skin that
+  // names regions of the example atlas. The atlas files sit next to this file.
+  // Skins are theme-wide (every button reads button.skin.*), so the program
+  // switches button.skin.enabled on only around the one button that uses it.
+  "skin": 1,
+  "name": "hello-skin",
+  "base": "windows-dark",
+  "atlases": [
+    { "name": "hello", "image": "hello_atlas.png", "regions": "hello_atlas.json", "filter": "linear" }
+  ],
+  "style": {
+    "button.skin.enabled": true,
+    "button.skin.atlas": "hello",
+    "button.skin.region": "button_normal",
+    "button.skin.hoverRegion": "button_hover",
+    "button.skin.pressedRegion": "button_pressed",
+    "button.skin.nineSlice": true,
+    "button.skin.brightness": 1,
+    "button.skin.hoverBrightness": 1,
+    "button.skin.pressedBrightness": 1
+  }
+}
