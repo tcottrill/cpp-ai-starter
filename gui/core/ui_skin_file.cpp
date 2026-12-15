@@ -822,6 +822,27 @@ int UISkin_ReloadChanged(UISkinMessages* messages)
     return static_cast<int>(reloaded.size());
 }
 
+bool UISkin_Info(const std::string& name, UISkinInfo& out)
+{
+    const auto it = Skins().find(name);
+    if (it == Skins().end()) return false;
+    const SkinData& d = it->second.data;
+    out = UISkinInfo();
+    out.name = d.name;
+    out.file = d.display;
+    out.base = d.base;
+    for (const auto& a : d.atlases)
+    {
+        UISkinAtlasRef ref;
+        ref.name = a.name;
+        ref.image = a.image;
+        ref.regions = a.regions;
+        ref.nearest = a.nearest;
+        out.atlases.push_back(ref);
+    }
+    return true;
+}
+
 std::string UISkin_FieldReference()
 {
     const ScreenTheme defaults = MakeDefaultScreenTheme();

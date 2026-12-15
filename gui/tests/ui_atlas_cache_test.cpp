@@ -99,6 +99,13 @@ int main()
     Check(rv.uv.y < rv.uv.w, "unflipped V gives uv.y < uv.w");
     Check(rv.texture == 101, "second atlas has its own id");
 
+    // Region names: sorted, empty for an unknown atlas.
+    {
+        const std::vector<std::string> names = UIAtlas_RegionNames("v");
+        Check(names.size() == 2 && names[0] == "a" && names[1] == "b", "RegionNames lists every region, sorted");
+        Check(UIAtlas_RegionNames("nope").empty(), "RegionNames of an unknown atlas is empty");
+    }
+
     // Shutdown destroys once per atlas.
     be.destroyed.clear();
     UIAtlas_ShutdownAll();

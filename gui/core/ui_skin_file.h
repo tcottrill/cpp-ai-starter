@@ -123,6 +123,12 @@ bool UISkin_SaveFile(const std::string& path, const ScreenTheme& theme, const st
 // skin's name. Returns the number of skins reloaded.
 int  UISkin_ReloadChanged(UISkinMessages* messages = nullptr);
 
+// What is known about a skin that was loaded from a file: the file (as given to the
+// loader), its base, and its atlases with image and regions as ABSOLUTE paths. False
+// for a built-in theme or an unknown name. For tools that save an edited skin.
+struct UISkinInfo { std::string name, file, base; std::vector<UISkinAtlasRef> atlases; };
+bool UISkin_Info(const std::string& name, UISkinInfo& out);
+
 // Every field name with its type, range and default-theme value, as text
 // (one line each), for a person writing a skin by hand.
 std::string UISkin_FieldReference();

@@ -109,6 +109,18 @@ public:
         Vec4 tint = Vec4(1, 1, 1, 1));
     bool ImageButton(const char* id, UITextureId texture, Vec2 size,
         Vec4 uv = Vec4(0, 0, 1, 1), Vec4 tint = Vec4(1, 1, 1, 1));
+    // A rectangle the caller draws into (through DrawList) and that reports the
+    // pointer: for editors that drag things around inside it. `mouse` is the pointer
+    // position in canvas pixels. pressed is true on the frame the button went down
+    // inside the rectangle, held while that press continues (also outside the
+    // rectangle), released on the frame it ends.
+    struct PointerArea
+    {
+        Rect2D rect;
+        Vec2 mouse;
+        bool hovered = false, pressed = false, held = false, released = false;
+    };
+    PointerArea PointerSurface(const char* id, Vec2 size);
 
     // Stateful window ownership is resolved at Begin from last frame's visible
     // windows, before any controls submit. A new/reappearing window draws

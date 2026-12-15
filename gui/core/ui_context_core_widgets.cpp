@@ -565,6 +565,25 @@ void UIContext::Image(UITextureId texture, Vec2 size, Vec4 uv, Vec4 tint)
         c.draw.AddSpriteRect(rect, texture, uv, tint);
 }
 
+UIContext::PointerArea UIContext::PointerSurface(const char* id, Vec2 size)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, id);
+    auto& c = *impl_;
+    PointerArea area;
+    area.rect = c.Allocate(size.x, size.y);
+    const UIId key = GetId(id);
+    const bool wasActive = c.active == key;
+    c.Interact(key, area.rect);
+    const bool mouseInput = c.input != nullptr;
+    if (mouseInput)
+        area.mouse = Vec2((float)c.input->mouse.pos.x, (float)c.input->mouse.pos.y);
+    area.hovered = c.hot == key;
+    area.pressed = mouseInput && c.active == key && !wasActive;
+    area.held = mouseInput && c.active == key && c.input->mouse.leftDown;
+    area.released = mouseInput && wasActive && c.input->mouse.leftReleased;
+    return area;
+}
+
 bool UIContext::ImageButton(const char* id, UITextureId texture, Vec2 size, Vec4 uv, Vec4 tint)
 {
     UIContextImpl::InspectionScope inspection(*impl_, id);

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#define UI_TEST_REAL_SKIN_SOURCES
 #define main windows_test_main
 #include "ui_context_windows_test.cpp"
 #undef main
@@ -7,6 +8,11 @@
 #include "game_input_bindings.h"
 #include "json.hpp"
 #include "ui_draw_gpu_stats.h"
+#include "ui_skin_file.h"
+#include "ui_atlas_cache.h"
+#include "ui_theme_fields.h"
+#include "ui_widgets.h"
+#include <filesystem>
 bool IsKeyDown(int code) { return code >= 0 && code < 256 && key[code] != 0; }
 
 void InspectorOrdering()
@@ -279,6 +285,254 @@ void StyleAndSettings()
     g_uiTheme = MakeDefaultUITheme();
 }
 
+// ---- Skins: Save as skin and the border editor ------------------------------
+
+namespace skin_tools_test {
+struct FakeBackend : UITextureBackend
+{
+    bool Load(const std::string&, bool, UITextureId& id, int& w, int& h) override { id = 321; w = 64; h = 32; return true; }
+    void Destroy(UITextureId) override {}
+    bool FlippedV() const override { return false; }
+};
+// 32 x 16 art "r" with an authored border, 8 x 8 art "s".
+const char* kAtlasJson =
+    "{\"frames\":[{\"filename\":\"r\",\"frame\":{\"x\":0,\"y\":0,\"w\":32,\"h\":16},\"border\":[3,2,5,4]},"
+    "{\"filename\":\"s\",\"frame\":{\"x\":32,\"y\":0,\"w\":8,\"h\":8}}],\"meta\":{\"size\":{\"w\":64,\"h\":32}}}";
+void Write(const std::filesystem::path& p, const std::string& text)
+{
+    std::filesystem::create_directories(p.parent_path());
+    std::ofstream f(p, std::ios::binary);
+    f << text;
+}
+bool HasText(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
+
+// One frame of the panel with the given pointer state.
+void PanelFrame(Fixture& f, UIStyleEditor& editor, ScreenTheme& theme, int x, int y, bool press, bool down, bool release)
+{
+    f.Frame(x, y, press, down, release);
+    editor.DrawSkinArtPanel(f.ui, theme);
+    f.ui.End();
+}
+}
+
+void SkinTools()
+{
+    using namespace skin_tools_test;
+    namespace fs = std::filesystem;
+    const fs::path root = fs::absolute("skin_tools_scratch");
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+    FakeBackend backend;
+    UIAtlas_SetTextureBackend(&backend);
+    RegisterAllScreenThemes();
+
+    // ---- Save as skin: save, load, dumps equal.
+    {
+        UIStyleEditor editor;
+        editor.SetPath("skin-tools-overrides.json");
+        std::filesystem::remove("skin-tools-overrides.json");
+        ScreenTheme defaults = MakeDefaultScreenTheme();
+        editor.Activate(defaults, g_screenTheme, g_uiTheme);
+        editor.SetField("row.height", 50.f);
+        editor.SetField("button.fill.r", .5f);
+        editor.ApplyPending(g_screenTheme, g_uiTheme);
+        const fs::path file = root / "made" / "t_made.skin.json";
+        std::string error;
+        Check(editor.SaveAsSkin(file.generic_string(), "t_made", "default", &error) && error.empty() && fs::exists(file), "Save as skin writes a file");
+        Check(UISkin_LoadFile(file.generic_string()), "the saved skin loads");
+        ScreenTheme expected = g_screenTheme;
+        expected.name = "t_made";
+        Check(UIThemeFields_Dump(MakeScreenThemeByName("t_made")) == UIThemeFields_Dump(expected) &&
+              ScreenTheme_FirstDifference(MakeScreenThemeByName("t_made"), expected, 1e-6f).empty(),
+              "the loaded skin and the edited theme have equal dumps");
+
+        Check(!editor.SaveAsSkin((root / "made" / "x.skin.json").generic_string(), "windows-dark", "default", &error) && HasText(error, "built-in"),
+              "a built-in name is refused");
+        Check(!editor.SaveAsSkin((root / "made" / "y.skin.json").generic_string(), "", "default", &error) && !error.empty(), "an empty name is refused");
+        Check(!editor.SaveAsSkin((root / "made" / "z.skin.json").generic_string(), "t_made", "default", &error) && HasText(error, "already loaded"),
+              "a name loaded from another file is refused");
+        Check(!fs::exists(root / "made" / "x.skin.json") && !fs::exists(root / "made" / "y.skin.json") && !fs::exists(root / "made" / "z.skin.json"),
+              "a refused save writes nothing");
+    }
+
+    // ---- Save as skin keeps the atlases of the skin being edited (and saves a loaded skin back to its own file).
+    {
+        Write(root / "src" / "a.png", "");
+        Write(root / "src" / "a.json", kAtlasJson);
+        Write(root / "src" / "t_src.skin.json",
+              "{ \"skin\": 1, \"name\": \"t_src\", \"atlases\": [ { \"name\": \"t_art\", \"image\": \"a.png\", \"regions\": \"a.json\" } ],"
+              " \"style\": { \"button.skin.enabled\": true, \"button.skin.atlas\": \"t_art\", \"button.skin.region\": \"r\", \"button.skin.nineSlice\": true } }");
+        UISkinMessages messages;
+        Check(UISkin_LoadFile((root / "src" / "t_src.skin.json").generic_string(), &messages) && UIAtlas_IsRegistered("t_art"), "the skin to edit loads with its atlas");
+
+        UIStyleEditor editor;
+        editor.SetPath("skin-tools-overrides.json");
+        editor.Activate(MakeScreenThemeByName("t_src"), g_screenTheme, g_uiTheme);
+        editor.SetField("row.height", 44.f);
+        editor.ApplyPending(g_screenTheme, g_uiTheme);
+        std::string error;
+        const fs::path copy = root / "copy" / "deeper" / "t_copy.skin.json";
+        Check(editor.SaveAsSkin(copy.generic_string(), "t_copy", "default", &error), "a copy goes to another folder");
+        std::ifstream in(copy);
+        const nlohmann::json written = nlohmann::json::parse(in, nullptr, false);
+        Check(written.is_object() && written.contains("atlases") && written["atlases"].size() == 1 && written["atlases"][0]["name"] == "t_art" &&
+              written["atlases"][0]["image"] == "../../src/a.png" && written["atlases"][0]["regions"] == "../../src/a.json",
+              "its atlas paths are relative to the new file");
+        UISkinMessages copyMessages;
+        Check(UISkin_LoadFile(copy.generic_string(), &copyMessages) && copyMessages.empty() &&
+              MakeScreenThemeByName("t_copy").buttonSkin.atlasName == "t_art" && MakeScreenThemeByName("t_copy").colors.row.height == 44.f,
+              "the copy loads, shares the atlas without a message, and carries the edit");
+
+        // Back to its own file, under its own name.
+        Check(editor.SaveAsSkin((root / "src" / "t_src.skin.json").generic_string(), "t_src", "default", &error) && error.empty(),
+              "a loaded skin is saved back to its own file under its own name");
+        const fs::path stamp = root / "src" / "t_src.skin.json";
+        fs::last_write_time(stamp, fs::last_write_time(stamp) + std::chrono::seconds(30));
+        UISkinMessages reload;
+        Check(UISkin_ReloadChanged(&reload) >= 1 && MakeScreenThemeByName("t_src").colors.row.height == 44.f, "and the file reloads with the edit");
+        Check(!editor.SaveAsSkin((root / "src" / "other.skin.json").generic_string(), "t_src", "default", &error), "the same name in another file is refused");
+
+        // The editor window's skin tools: off by default, so the window is unchanged.
+        UIStyleEditor tools;
+        tools.SetPath("skin-tools-overrides.json");
+        tools.SetSkinFolder((root / "ui_made").generic_string());
+        tools.Activate(MakeScreenThemeByName("t_src"), g_screenTheme, g_uiTheme);
+        tools.open = true;
+        Fixture plain;
+        plain.Frame(); tools.Emit(plain.ui, UIWindow_NoSavedLayout); plain.ui.End();
+        const size_t plainCommands = plain.ui.DrawList().Size();
+        tools.skinTools = true;
+        Fixture more;
+        more.Frame(); tools.Emit(more.ui, UIWindow_NoSavedLayout); more.ui.End();
+        Check(more.ui.DrawList().Size() > plainCommands, "skinTools adds controls to the editor window");
+        Fixture again;
+        tools.skinTools = false;
+        again.Frame(); tools.Emit(again.ui, UIWindow_NoSavedLayout); again.ui.End();
+        Check(again.ui.DrawList().Size() == plainCommands, "with skinTools off the editor window is as it was");
+        Check(!tools.skinArtOpen, "the skin art panel is closed by default");
+    }
+
+    // ---- The border editor.
+    {
+        g_screenTheme = MakeDefaultScreenTheme();   // earlier checks left a skinned theme active
+        g_uiTheme = MakeDefaultUITheme();
+        UIStyleEditor editor;
+        editor.SetPath("skin-tools-overrides.json");
+        ScreenTheme theme = MakeDefaultScreenTheme();
+        theme.name = "t_edit";
+        theme.buttonSkin.enabled = true;
+        theme.buttonSkin.atlasName = "t_art";
+        theme.buttonSkin.regionName = "r";
+        theme.buttonSkin.isNinePatch = true;
+        theme.buttonSkin.border[0] = 4; theme.buttonSkin.border[1] = 4; theme.buttonSkin.border[2] = 4; theme.buttonSkin.border[3] = 4;
+        Check(editor.SetSkinSlot("button.skin") && !editor.SetSkinSlot("no.such.slot") && UIStyleEditor::SkinSlotNames().size() == 15, "the slot dropdown lists the 15 skin slots");
+
+        // Closed: nothing is drawn.
+        {
+            Fixture f;
+            f.Frame(); editor.DrawSkinArtPanel(f.ui, theme); f.ui.End();
+            Check(f.ui.DrawList().Size() == 0 && !editor.LastSkinArtView().hasImage, "a closed panel draws nothing");
+        }
+        editor.skinArtOpen = true;
+        Fixture f;
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        UIStyleEditor::SkinArtView view = editor.LastSkinArtView();
+        Check(view.hasImage && view.regionWidth == 32 && view.regionHeight == 16 && view.zoom == 8 && view.image.width == 256.f && view.image.height == 128.f,
+              "the region is drawn at the largest integer zoom that fits (32 x 16 at 8)");
+        int sprites = 0;
+        for (const auto& command : f.ui.DrawList().Commands())
+            if (command.type == UIDrawCommandType::SpriteRect) ++sprites;
+        Check(sprites == 1 + 27, "the image and the nine-slice preview at three sizes are drawn (1 + 3 x 9 sprites)");
+
+        // Drag the left guide by 2 source pixels (16 screen pixels).
+        const int zoom = view.zoom;
+        const float guideX = view.image.x + 4.f * zoom, y = view.image.y + 64.f;   // clear of the top and bottom guides
+        PanelFrame(f, editor, theme, (int)guideX, (int)y, true, true, false);
+        PanelFrame(f, editor, theme, (int)guideX + 2 * zoom, (int)y, false, true, false);
+        Check(theme.buttonSkin.border[0] == 6, "dragging the left guide by 2 source pixels moves border.left from 4 to 6");
+        PanelFrame(f, editor, theme, (int)guideX + 2 * zoom, (int)y, false, false, true);
+        Check(theme.buttonSkin.border[1] == 4 && theme.buttonSkin.border[2] == 4 && theme.buttonSkin.border[3] == 4, "the other borders are untouched");
+        // A press 3 pixels beside the guide still grabs it without a jump; moving by N zoomed pixels moves by N / zoom.
+        view = editor.LastSkinArtView();
+        const float guide6 = view.image.x + 6.f * zoom;
+        PanelFrame(f, editor, theme, (int)guide6 + 3, (int)y, true, true, false);
+        PanelFrame(f, editor, theme, (int)guide6 + 3 - 3 * zoom, (int)y, false, true, false);
+        PanelFrame(f, editor, theme, (int)guide6 + 3 - 3 * zoom, (int)y, false, false, true);
+        Check(theme.buttonSkin.border[0] == 3, "a press near the guide keeps its offset: moving left by 3 zoomed steps gives 3");
+        // Clamp to 0 and to the region's width.
+        PanelFrame(f, editor, theme, (int)(view.image.x + 3.f * zoom), (int)y, true, true, false);
+        PanelFrame(f, editor, theme, -900, (int)y, false, true, false);
+        PanelFrame(f, editor, theme, -900, (int)y, false, false, true);
+        Check(theme.buttonSkin.border[0] == 0, "dragging far to the left clamps border.left to 0");
+        PanelFrame(f, editor, theme, (int)view.image.x, (int)y, true, true, false);   // the left guide is at 0 now
+        PanelFrame(f, editor, theme, 5000, (int)y, false, true, false);
+        PanelFrame(f, editor, theme, 5000, (int)y, false, false, true);
+        Check(theme.buttonSkin.border[0] == 32, "dragging far to the right clamps border.left to the region's width (32)");
+        // Top and right guides use their own axes: right is measured from the right edge.
+        theme.buttonSkin.border[0] = 4; theme.buttonSkin.border[2] = 4;
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        view = editor.LastSkinArtView();
+        const float rightX = view.image.x + (32.f - 4.f) * zoom, topY = view.image.y + 4.f * zoom;
+        PanelFrame(f, editor, theme, (int)rightX, (int)(view.image.y + 60.f), true, true, false);
+        PanelFrame(f, editor, theme, (int)rightX - 2 * zoom, (int)(view.image.y + 60.f), false, true, false);
+        PanelFrame(f, editor, theme, (int)rightX - 2 * zoom, (int)(view.image.y + 60.f), false, false, true);
+        Check(theme.buttonSkin.border[2] == 6, "dragging the right guide left by 2 source pixels grows border.right by 2");
+        PanelFrame(f, editor, theme, (int)(view.image.x + 100.f), (int)topY, true, true, false);
+        PanelFrame(f, editor, theme, (int)(view.image.x + 100.f), (int)topY + 1 * zoom, false, true, false);
+        PanelFrame(f, editor, theme, (int)(view.image.x + 100.f), (int)topY + 1 * zoom, false, false, true);
+        Check(theme.buttonSkin.border[1] == 5, "dragging the top guide down by 1 source pixel gives border.top 5");
+
+        // The number fields: a focused field is nudged one source pixel by an arrow key.
+        theme.buttonSkin.border[0] = 4;
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        view = editor.LastSkinArtView();
+        f.ui.SetFocus(view.borderField[0]);
+        f.input = UIInputState{};
+        f.input.mouse.pos = { -50, -50 };
+        f.input.pressedNavigationKeys = { UINavigationKey::Right };
+        f.ui.Begin(.016f); editor.DrawSkinArtPanel(f.ui, theme); f.ui.End();
+        Check(theme.buttonSkin.border[0] == 5, "a focused number field is nudged one source pixel by an arrow key");
+
+        // Edits show in the preview: corner scaling changes the drawn cell sizes.
+        theme.buttonSkin.cornerScale = 0.f;
+        theme.buttonSkin.border[0] = 8; theme.buttonSkin.border[1] = 8; theme.buttonSkin.border[2] = 8; theme.buttonSkin.border[3] = 8;
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        float widest = 0.f;
+        for (const auto& command : f.ui.DrawList().Commands())
+            if (command.type == UIDrawCommandType::SpriteRect && command.spriteRect.rect.y > view.image.y + view.image.height)
+                widest = std::max(widest, command.spriteRect.rect.width);
+        theme.buttonSkin.cornerScale = 0.25f;
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        float narrowCorner = 1e9f;
+        for (const auto& command : f.ui.DrawList().Commands())
+            if (command.type == UIDrawCommandType::SpriteRect && command.spriteRect.rect.y > view.image.y + view.image.height &&
+                command.spriteRect.rect.width < narrowCorner)
+                narrowCorner = command.spriteRect.rect.width;
+        Check(widest > 0.f && narrowCorner < 8.f, "the preview follows cornerScale (corners drawn smaller than the 8 px border)");
+
+        // The region picker lists the atlas's regions and the choice goes to the theme.
+        Check(UIAtlas_RegionNames("t_art").size() == 2, "the picker has the atlas's two regions");
+
+        // A slot with no art shows a message and does not crash.
+        Check(editor.SetSkinSlot("tooltip.skin"), "another slot can be chosen");
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        bool message = false;
+        for (const auto& command : f.ui.DrawList().Commands())
+            if (command.type == UIDrawCommandType::Text && command.text.text.find("no art") != std::string::npos) message = true;
+        Check(message && !editor.LastSkinArtView().hasImage, "a slot without art shows a message instead of an image");
+        theme.tooltipSkin.atlasName = "t_art";
+        theme.tooltipSkin.regionName = "missing_region";
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        Check(!editor.LastSkinArtView().hasImage && HasText(editor.LastSkinArtView().message, "missing_region"), "a region that is not in the atlas is named in the message");
+        theme.tooltipSkin.atlasName = "t_no_atlas";
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        Check(!editor.LastSkinArtView().hasImage && HasText(editor.LastSkinArtView().message, "t_no_atlas"), "an atlas that is not registered is named in the message");
+    }
+    UIAtlas_ShutdownAll();
+    UIAtlas_SetTextureBackend(nullptr);
+}
+
 int main(int argc, char** argv)
 {
     winfont::SetDefaultBackend(new TestFontBackend());
@@ -334,6 +588,7 @@ int main(int argc, char** argv)
     InspectorOrdering();
     CompositeOwnership();
     StyleAndSettings();
+    SkinTools();
     std::printf("Inspector/style tests: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

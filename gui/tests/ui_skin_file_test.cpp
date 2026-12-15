@@ -338,6 +338,22 @@ int main()
               "the saved file holds only the fields that differ from its base");
         Check(UISkin_LoadFile(Str(file)) && UIThemeFields_Dump(MakeScreenThemeByName("t_saved")) == UIThemeFields_Dump(theme),
               "a saved skin loads back to the same field dump");
+        {
+            // Editing a loaded skin and saving it back to its own file works (the name is the skin's own,
+            // the file is the one it was loaded from), and the file then reloads.
+            ScreenTheme edited = MakeScreenThemeByName("t_saved");
+            edited.colors.row.height = 44.f;
+            std::string again;
+            Check(UISkin_SaveFile(Str(file), edited, "windows-dark", {}, &again) && again.empty(),
+                  "a loaded skin is saved back to its own file");
+            Touch(file);
+            UISkinMessages reloadMessages;
+            Check(UISkin_ReloadChanged(&reloadMessages) == 1 && reloadMessages.empty() &&
+                  MakeScreenThemeByName("t_saved").colors.row.height == 44.f, "the file saved over itself reloads with the edit");
+            Check(!UISkin_SaveFile(Str(g_root / "saved" / "other.skin.json"), edited, "windows-dark", {}, &again) && HasText(again, "already loaded"),
+                  "the same name saved to another file is refused");
+            Check(!fs::exists(g_root / "saved" / "other.skin.json"), "and writes nothing");
+        }
 
         ScreenTheme second = MakeDefaultScreenTheme();
         second.name = "t_saved2";
@@ -352,6 +368,15 @@ int main()
         UISkinMessages messages;
         Check(UISkin_LoadFile(Str(file2), &messages) && messages.empty() && UIAtlas_IsRegistered("t_saved_atlas") &&
               UIThemeFields_Dump(MakeScreenThemeByName("t_saved2")) == UIThemeFields_Dump(second), "its atlas and fields come back");
+        {
+            UISkinInfo info;
+            Check(UISkin_Info("t_saved2", info) && info.name == "t_saved2" && info.base == "default" && info.atlases.size() == 1 &&
+                  info.atlases[0].name == "t_saved_atlas" && info.atlases[0].nearest && fs::path(info.atlases[0].image).is_absolute() &&
+                  fs::path(info.atlases[0].image).filename() == "s.png" && fs::path(info.atlases[0].regions).filename() == "s.json" &&
+                  fs::equivalent(fs::path(info.file), file2),
+                  "UISkin_Info gives the file, the base and the atlases (absolute paths) of a loaded skin");
+            Check(!UISkin_Info("windows-dark", info) && !UISkin_Info("t_no_such_skin", info), "UISkin_Info is false for a built-in theme and an unknown name");
+        }
 
         Check(!UISkin_SaveFile(Str(g_root / "saved" / "x.skin.json"), second, "t_no_such_base", {}, &error) && !error.empty(), "an unknown base is refused");
         second.name = "default";

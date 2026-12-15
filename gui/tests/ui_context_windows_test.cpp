@@ -5,14 +5,19 @@
 #include "ui_text_input.h"
 #include "ui_tooltip.h"
 #include "ui_style_editor.h"
+#include "ui_skin_file.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 
+#ifndef UI_TEST_REAL_SKIN_SOURCES
 ScreenTheme g_screenTheme;
+#endif
 UIDrawList g_uiDrawList;
 UIInputState g_uiInput;
+#ifndef UI_TEST_REAL_SKIN_SOURCES
 UITheme g_uiTheme = MakeDefaultUITheme();
+#endif
 UIFontSet g_uiFonts;
 unsigned char key[256]{};
 int mouse_b = 0;
@@ -20,7 +25,16 @@ int num_joysticks = 0;
 JOYSTICK_INFO joy[MAX_JOYSTICKS]{};
 int poll_joystick() { return 0; }
 long GetMouseWheel() { return 0; }
+#ifndef UI_TEST_REAL_SKIN_SOURCES
+// The style editor draws skin art and saves skins; this suite has no atlases or skin files.
 bool UIAtlas_FindRegion(const std::string&, const std::string&, UIAtlasRegion&) { return false; }
+bool UIAtlas_IsRegistered(const std::string&) { return false; }
+std::vector<std::string> UIAtlas_RegionNames(const std::string&) { return {}; }
+bool UISkin_Info(const std::string&, UISkinInfo&) { return false; }
+bool UISkin_LoadFile(const std::string&, UISkinMessages*) { return false; }
+bool UISkin_SaveFile(const std::string&, const ScreenTheme&, const std::string&, const std::vector<UISkinAtlasRef>&, std::string* error)
+{ if (error) *error = "no skin files in this test"; return false; }
+#endif
 class TestFontBackend : public winfont::IFontBackend
 {
 public:

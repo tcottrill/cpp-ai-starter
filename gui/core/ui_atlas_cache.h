@@ -21,6 +21,7 @@
 #define UI_ATLAS_CACHE_H
 
 #include <string>
+#include <vector>
 
 #include "MathUtils.h"
 #include "ui_draw.h"      // UITextureId
@@ -137,6 +138,14 @@ const std::string& UIAtlas_GetPath();
 bool UIAtlas_FindRegion(const std::string& atlasName,
                         const std::string& regionName,
                         UIAtlasRegion&     out);
+
+// -----------------------------------------------------------------------------
+// UIAtlas_RegionNames
+//
+// The names of every region of a registered atlas, sorted. Empty when the atlas
+// is not registered. For tools that offer a pick list of regions.
+// -----------------------------------------------------------------------------
+std::vector<std::string> UIAtlas_RegionNames(const std::string& atlasName);
 
 // -----------------------------------------------------------------------------
 // UIAtlas_IsRegistered

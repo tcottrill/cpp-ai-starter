@@ -169,7 +169,8 @@ SUITES = {
         sources=[T('ui_inspector_style_test.cpp')] + core('ui_context.cpp', 'ui_context_widgets.cpp',
             'ui_context_core_widgets.cpp', 'ui_context_windows.cpp', 'ui_inspector.cpp', 'ui_style_editor.cpp', 'ui_theme_fields.cpp',
             'ui_draw_order.cpp', 'ui_tooltip.cpp', 'ui_text_input_events.cpp', 'ui_element.cpp',
-            'ui_platform.cpp') + MAPPER + ['input/input_settings_menu.cpp', INI, LOG] + core('atomic_file.cpp'),
+            'ui_platform.cpp') + MAPPER + ['input/input_settings_menu.cpp', INI, LOG] + core('atomic_file.cpp',
+            'ui_skin_file.cpp', 'ui_atlas_cache.cpp', 'screen_theme.cpp'),
         args=['FONT'], proof='proof_inspector_style'),
     'nine_slice': dict(
         sources=[T('ui_nine_slice_test.cpp')] + core('ui_atlas_cache.cpp') + [LOG], libs=[]),

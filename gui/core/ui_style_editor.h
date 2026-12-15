@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "screen_theme.h"
+#include "rect2d.h"
+#include <string>
 #include <vector>
 class UIContext;
 
@@ -16,8 +18,56 @@ public:
     bool SetField(const std::string& name, float value);
     bool Save();
     void Revert();
+
+    // ---- Skins ------------------------------------------------------------
+    // Writes the theme being edited as a skin file (ui_skin_file.h) named `name`, based
+    // on `baseName`, with the atlases of the skin the editor was started from (their
+    // paths made relative to the new file). False, with `error` set, when the file
+    // cannot hold the theme or the name is refused; nothing is written then. A skin
+    // that was loaded from a file can be saved back to that file under its own name.
+    bool SaveAsSkin(const std::string& path, const std::string& name, const std::string& baseName,
+                    std::string* error = nullptr);
+    // The folder "Save as skin" in the editor window writes into.
+    void SetSkinFolder(const std::string& folder) { skinFolder_ = folder; }
+
+    // Off by default. When true the editor window gets one more block of controls:
+    // a skin name, "Save as skin" and a button for the skin art panel. When false the
+    // window is exactly what it was before skins existed.
+    bool skinTools = false;
+
+    // The border editor: a window for one skin slot (a button, a panel, ...) that
+    // draws the slot's atlas region enlarged with four draggable guide lines at the
+    // borders, number fields for them, a region picker and a live nine-slice preview
+    // at three sizes. Closed by default; Emit draws it when skinArtOpen is true.
+    // Edits go to `theme` (Emit passes the theme being edited), so SaveAsSkin writes
+    // them. Does nothing when skinArtOpen is false.
+    bool skinArtOpen = false;
+    void DrawSkinArtPanel(UIContext& context, ScreenTheme& theme);
+    // Chooses the slot by its field-table prefix ("button.skin", "panel.skin", ...).
+    bool SetSkinSlot(const std::string& slot);
+    static std::vector<std::string> SkinSlotNames();
+
+    // Where the last DrawSkinArtPanel put things, for tests and tools.
+    struct SkinArtView
+    {
+        bool hasImage = false;           // the slot's region was drawn
+        Rect2D image;                    // the enlarged region on screen
+        int zoom = 1;                    // screen pixels per source pixel
+        int regionWidth = 0, regionHeight = 0;
+        unsigned long long borderField[4] = { 0, 0, 0, 0 };   // widget ids of the number fields, L T R B
+        unsigned long long cornerScaleField = 0;
+        std::string message;             // why there is no image, when there is none
+    };
+    const SkinArtView& LastSkinArtView() const { return view_; }
+
 private:
     ScreenTheme defaults_, edited_;
     bool pending_ = false;
     std::string path_ = "ui_theme_overrides.json";
+    std::string skinFolder_ = ".";
+    std::string skinName_, skinStatus_;
+    int skinSlot_ = 0;
+    int dragEdge_ = -1;          // 0..3 = L T R B guide being dragged, -1 none
+    float dragOffset_ = 0.f;     // pointer minus guide, along the guide's axis
+    SkinArtView view_;
 };

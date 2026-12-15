@@ -34,6 +34,7 @@
 
 #include "ui_atlas_cache.h"
 
+#include <algorithm>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -392,6 +393,21 @@ bool UIAtlas_FindRegion(const std::string& atlasName,
 
     out = regionIt->second;
     return true;
+}
+
+// -----------------------------------------------------------------------------
+
+std::vector<std::string> UIAtlas_RegionNames(const std::string& atlasName)
+{
+    std::vector<std::string> names;
+    auto atlasIt = s_atlases.find(atlasName);
+    if (atlasIt == s_atlases.end())
+        return names;
+    names.reserve(atlasIt->second.regions.size());
+    for (const auto& entry : atlasIt->second.regions)
+        names.push_back(entry.first);
+    std::sort(names.begin(), names.end());
+    return names;
 }
 
 // -----------------------------------------------------------------------------
