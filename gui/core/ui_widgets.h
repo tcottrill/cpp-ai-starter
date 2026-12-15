@@ -91,6 +91,66 @@ inline void UIEmit_StatefulRect(
 
 
 // -----------------------------------------------------------------------------
+// Corner scaling helpers (UIChromeSkin::cornerScale). One place decides the
+// size the border cells are drawn at, so the drawing and the text inset of a
+// skinned text field cannot disagree.
+//
+// The scale is computed from the size of the skin's BASE region (regionName),
+// never from a per-state region: hover/pressed/selected art may have another
+// source size, and the corners must not change size between states.
+// -----------------------------------------------------------------------------
+inline bool UIChrome_FindBaseRegion(const UIChromeSkin& skin, UIAtlasRegion& region)
+{
+	return UIAtlas_FindRegion(skin.atlasName, skin.regionName, region) && region.texture != 0;
+}
+
+inline float UIChrome_CornerDrawScale(const UIChromeSkin& skin, int baseRegionW, int baseRegionH, const Rect2D& rect)
+{
+	if (!(skin.cornerScale > 0.0f) || baseRegionW <= 0 || baseRegionH <= 0)
+		return 1.0f;
+	float s = skin.cornerScale;
+	const float sh = rect.height / (float)baseRegionH;
+	const float sw = rect.width / (float)baseRegionW;
+	if (sh < s) s = sh;
+	if (sw < s) s = sw;
+	return s;
+}
+
+// The largest border edge of a nine-patch skin as it is drawn into `rect`, in
+// screen pixels: skin.border times the corner scale. 0 when the skin is not an
+// enabled nine-patch or has no theme border. Unchanged (the plain border) when
+// cornerScale is 0 or the base region does not resolve.
+inline float UIChrome_DrawnBorderMax(const UIChromeSkin& skin, const Rect2D& rect)
+{
+	if (!skin.enabled || !skin.isNinePatch)
+		return 0.0f;
+	const int border = (std::max)((std::max)(skin.border[0], skin.border[1]),
+		(std::max)(skin.border[2], skin.border[3]));
+	if (border <= 0)
+		return 0.0f;
+	float scale = 1.0f;
+	if (skin.cornerScale > 0.0f)
+	{
+		UIAtlasRegion base;
+		if (UIAtlas_FindRegion(skin.atlasName, skin.regionName, base) && base.texture != 0)
+			scale = UIChrome_CornerDrawScale(skin, base.pxWidth, base.pxHeight, rect);
+	}
+	return (float)border * scale;
+}
+
+// Distance a text field's text keeps from the rect edge so it clears the drawn
+// frame: the skin's contentInset, else the drawn border plus a small gap.
+inline float UIChrome_TextFrameInset(const UIChromeSkin& skin, const Rect2D& rect)
+{
+	if (!skin.enabled || !skin.isNinePatch)
+		return 0.0f;
+	if (skin.contentInset > 0)
+		return (float)skin.contentInset;
+	const float border = UIChrome_DrawnBorderMax(skin, rect);
+	return border > 0.0f ? border + 4.0f : 0.0f;
+}
+
+// -----------------------------------------------------------------------------
 // UIChrome_TryDrawSkinned
 //
 // Generic "if this skin is enabled and resolvable, emit it into the draw list"
@@ -176,12 +236,20 @@ inline bool UIChrome_TryDrawSkinned(
 		{
 			// Opt-in corner scaling: the border cells are drawn at
 			// border * s screen pixels, s = min(cornerScale, targetH / sourceH,
-			// targetW / sourceW). The source UVs are unchanged.
-			float s = skin.cornerScale;
-			const float sh = rect.height / (float)region.pxHeight;
-			const float sw = rect.width / (float)region.pxWidth;
-			if (sh < s) s = sh;
-			if (sw < s) s = sw;
+			// targetW / sourceW), the source size being that of the BASE
+			// region so every state draws the same corners. The source UVs
+			// are unchanged.
+			int baseW = region.pxWidth, baseH = region.pxHeight;
+			if (regionPick != &skin.regionName)
+			{
+				UIAtlasRegion base;
+				if (UIChrome_FindBaseRegion(skin, base) && base.pxWidth > 0 && base.pxHeight > 0)
+				{
+					baseW = base.pxWidth;
+					baseH = base.pxHeight;
+				}
+			}
+			const float s = UIChrome_CornerDrawScale(skin, baseW, baseH, rect);
 			list.AddNinePatch(rect,
 				region.texture,
 				region.uv,

@@ -108,26 +108,21 @@ struct UITextInputStyle
 // for multiline areas, because single-line fields are about one line tall and
 // a larger top inset would clip their text. Unskinned: the style padding.
 // -----------------------------------------------------------------------------
-static inline float UITextInput_SkinFrameInset()
+static inline float UITextInput_SkinFrameInset(const Rect2D& rect)
 {
-	const UIChromeSkin& skin = g_screenTheme.textInputSkin;
-	if (!skin.enabled || !skin.isNinePatch)
-		return 0.0f;
-	if (skin.contentInset > 0)
-		return (float)skin.contentInset;
-	const int border = (std::max)((std::max)(skin.border[0], skin.border[1]),
-		(std::max)(skin.border[2], skin.border[3]));
-	return border > 0 ? (float)border + 4.0f : 0.0f;
+	// The border as the nine-slice draws it (corner scaling included), in the
+	// one helper the drawing uses too.
+	return UIChrome_TextFrameInset(g_screenTheme.textInputSkin, rect);
 }
 
-static inline float UITextInput_InsetX(const UITextInputStyle& style)
+static inline float UITextInput_InsetX(const UITextInputStyle& style, const Rect2D& rect)
 {
-	return (std::max)(style.padding, UITextInput_SkinFrameInset());
+	return (std::max)(style.padding, UITextInput_SkinFrameInset(rect));
 }
 
-static inline float UITextInput_InsetY(const UITextInputStyle& style)
+static inline float UITextInput_InsetY(const UITextInputStyle& style, const Rect2D& rect)
 {
-	return style.multiline ? UITextInput_InsetX(style) : style.padding;
+	return style.multiline ? UITextInput_InsetX(style, rect) : style.padding;
 }
 
 // -----------------------------------------------------------------------------
@@ -659,9 +654,9 @@ static inline UIScrollbarLayout UITextInput_BuildScrollbarLayout(
 {
 	UIScrollbarLayout layout;
 
-	const float textY0 = rect.y + UITextInput_InsetY(style);
-	const float textW = rect.width - UITextInput_InsetX(style) * 2.0f - style.scrollbarWidth - 4.0f;
-	const float textH = rect.height - UITextInput_InsetY(style) * 2.0f;
+	const float textY0 = rect.y + UITextInput_InsetY(style, rect);
+	const float textW = rect.width - UITextInput_InsetX(style, rect) * 2.0f - style.scrollbarWidth - 4.0f;
+	const float textH = rect.height - UITextInput_InsetY(style, rect) * 2.0f;
 
 	if (textW <= 0.0f || textH <= 0.0f)
 	{
@@ -763,8 +758,8 @@ static inline void UITextInputHandleInput(
 		state.selecting = false;
 
 	// Metrics we'll need for the rest of the handler.
-	const float textX = rect.x + UITextInput_InsetX(style);
-	const float textW = rect.width - UITextInput_InsetX(style) * 2.0f - style.scrollbarWidth - 4.0f;
+	const float textX = rect.x + UITextInput_InsetX(style, rect);
+	const float textW = rect.width - UITextInput_InsetX(style, rect) * 2.0f - style.scrollbarWidth - 4.0f;
 	if (textW <= 0.0f) return;
 
 	std::vector<UITextInput_WrappedLine> lines;
@@ -784,10 +779,10 @@ static inline void UITextInputHandleInput(
 	// The text body is the region from which we want wheel-over to scroll,
 	// separate from the track itself.
 	const Rect2D bodyRect(
-		rect.x + UITextInput_InsetX(style),
-		rect.y + UITextInput_InsetY(style),
-		rect.width - UITextInput_InsetX(style) * 2.0f - style.scrollbarWidth - 4.0f,
-		rect.height - UITextInput_InsetY(style) * 2.0f);
+		rect.x + UITextInput_InsetX(style, rect),
+		rect.y + UITextInput_InsetY(style, rect),
+		rect.width - UITextInput_InsetX(style, rect) * 2.0f - style.scrollbarWidth - 4.0f,
+		rect.height - UITextInput_InsetY(style, rect) * 2.0f);
 
 	UIScrollbar_HandleInput(
 		state.scrollbar, ui, sbLayout, style.scrollbarStyle, theme,
@@ -806,7 +801,7 @@ static inline void UITextInputHandleInput(
 		float lineHeight = Font_MeasureTextHeightScaled(font, "Ag", style.labelScale);
 		if (lineHeight <= 0.0f) lineHeight = 16.0f;
 
-		const float contentTopY = rect.y + UITextInput_InsetY(style) - state.scrollbar.scrollY;
+		const float contentTopY = rect.y + UITextInput_InsetY(style, rect) - state.scrollbar.scrollY;
 		const float relY = (float)ui.mouse.pos.y - contentTopY;
 		int clickedLine = (lineHeight > 0.0f) ? (int)(relY / lineHeight) : 0;
 		if (clickedLine < 0) clickedLine = 0;
@@ -1148,9 +1143,9 @@ static inline void UIEmitTextInput(
 	if (sbLayout.viewHeight <= 0.0f)
 		return;
 
-	const float textX = rect.x + UITextInput_InsetX(style);
-	const float textY0 = rect.y + UITextInput_InsetY(style);
-	const float textW = rect.width - UITextInput_InsetX(style) * 2.0f - style.scrollbarWidth - 4.0f;
+	const float textX = rect.x + UITextInput_InsetX(style, rect);
+	const float textY0 = rect.y + UITextInput_InsetY(style, rect);
+	const float textW = rect.width - UITextInput_InsetX(style, rect) * 2.0f - style.scrollbarWidth - 4.0f;
 	const float textH = sbLayout.viewHeight;
 
 	// Lines are needed here for actual text / caret drawing. The handler ran
@@ -1267,8 +1262,8 @@ static inline void UITextInputAutoScrollToCaret(
 	const Rect2D& rect,
 	const UITextInputStyle& style = UITextInputStyle{})
 {
-	const float textW = rect.width - UITextInput_InsetX(style) * 2.0f - style.scrollbarWidth - 4.0f;
-	const float textH = rect.height - UITextInput_InsetY(style) * 2.0f;
+	const float textW = rect.width - UITextInput_InsetX(style, rect) * 2.0f - style.scrollbarWidth - 4.0f;
+	const float textH = rect.height - UITextInput_InsetY(style, rect) * 2.0f;
 	if (textW <= 0.0f || textH <= 0.0f) return;
 
 	std::vector<UITextInput_WrappedLine> lines;

@@ -116,7 +116,8 @@ int main()
     {
         std::ofstream j(dir / "a.json");
         j << "{\"frames\":[{\"filename\":\"art\",\"frame\":{\"x\":0,\"y\":0,\"w\":64,\"h\":64}},"
-             "{\"filename\":\"authored\",\"frame\":{\"x\":64,\"y\":0,\"w\":64,\"h\":64},\"border\":[8,6,10,4]}],"
+             "{\"filename\":\"authored\",\"frame\":{\"x\":64,\"y\":0,\"w\":64,\"h\":64},\"border\":[8,6,10,4]},"
+             "{\"filename\":\"small\",\"frame\":{\"x\":0,\"y\":0,\"w\":32,\"h\":32}}],"
              "\"meta\":{\"size\":{\"w\":128,\"h\":64}}}";
     }
     FakeBackend backend;
@@ -193,6 +194,48 @@ int main()
         Check(list.Size() == 9 && Near(Cell(list, 0).rect.width, 5.625f) && Near(Cell(list, 0).rect.height, 5.625f) &&
               Near(Cell(list, 2).rect.x + Cell(list, 2).rect.width, 30.f),
               "cornerScale 4 into 30x400: capped by the width ratio, corners 5.625 px, the cells fill the rect");
+    }
+    {
+        // Corner scale comes from the BASE region's size for every state: hover art of another
+        // source size (32 x 32 here, base 64 x 64) must not change the corner size.
+        const int none[4] = { 12, 12, 12, 12 };
+        UIChromeSkin skin = MakeSkin("art", none, 1.f);
+        skin.hoverRegionName = "small";
+        const Rect2D rect(0, 0, 300, 16);
+        UIDrawList normal, hover;
+        UIChrome_TryDrawSkinned(normal, rect, skin, UIVisualState::Normal, UIDrawLayer::ContentBack, 3);
+        UIChrome_TryDrawSkinned(hover, rect, skin, UIVisualState::Hovered, UIDrawLayer::ContentBack, 3);
+        Check(normal.Size() == 9 && hover.Size() == 9 && Near(Cell(normal, 0).rect.width, 3.f) && Near(Cell(hover, 0).rect.width, 3.f) &&
+              Near(Cell(hover, 0).rect.height, 3.f) && Near(Cell(hover, 8).rect.width, 3.f),
+              "corner size comes from the base region: hover art of another size draws the same corners (3 px)");
+        UIDrawList pressed;
+        skin.pressedRegionName = "small";
+        UIChrome_TryDrawSkinned(pressed, rect, skin, UIVisualState::Pressed, UIDrawLayer::ContentBack, 3);
+        Check(pressed.Size() == 9 && Near(Cell(pressed, 0).rect.width, 3.f), "pressed art of another size draws the same corners");
+        // cornerScale 0 with a per-state region is the old output: corners at the authored 12 px.
+        UIChromeSkin plain = MakeSkin("art", none, 0.f);
+        plain.hoverRegionName = "small";
+        UIDrawList plainHover;
+        UIChrome_TryDrawSkinned(plainHover, Rect2D(0, 0, 300, 128), plain, UIVisualState::Hovered, UIDrawLayer::ContentBack, 3);
+        Check(plainHover.Size() == 9 && Near(Cell(plainHover, 0).rect.width, 12.f), "cornerScale 0 with a hover region: corners stay 12 px");
+    }
+    {
+        // The text inset of a skinned text field uses the border as drawn.
+        const int twelve2[4] = { 12, 12, 12, 12 };
+        const Rect2D wide(10, 20, 300, 32);
+        Check(Near(UIChrome_TextFrameInset(MakeSkin("art", twelve2, 0.f), wide), 16.f), "text inset, cornerScale 0: border 12 + 4");
+        const UIDrawList drawn = Draw(MakeSkin("art", twelve2, 1.f), wide);
+        const float inset = UIChrome_TextFrameInset(MakeSkin("art", twelve2, 1.f), wide);
+        Check(Near(inset, Cell(drawn, 0).rect.width + 4.f) && Near(inset, 10.f), "text inset, cornerScale 1 into 300x32: the drawn corner (6) + 4");
+        Check(Near(UIChrome_TextFrameInset(MakeSkin("art", twelve2, 1.f), Rect2D(0, 0, 300, 128)), 16.f), "text inset, cornerScale 1 into a tall field: 12 + 4");
+        UIChromeSkin withInset = MakeSkin("art", twelve2, 1.f);
+        withInset.contentInset = 9;
+        Check(Near(UIChrome_TextFrameInset(withInset, wide), 9.f), "text inset: contentInset still wins");
+        UIChromeSkin off = MakeSkin("art", twelve2, 1.f);
+        off.enabled = false;
+        Check(UIChrome_TextFrameInset(off, wide) == 0.f, "text inset: a disabled skin has none");
+        UIChromeSkin missing = MakeSkin("nope", twelve2, 1.f);
+        Check(Near(UIChrome_TextFrameInset(missing, wide), 16.f), "text inset: art that does not resolve keeps the plain border");
     }
 
     std::printf("UI nine slice tests: %d failure(s)\n", failures);
