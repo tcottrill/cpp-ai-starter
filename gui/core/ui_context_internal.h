@@ -8,6 +8,44 @@
 #include "ui_navigation_repeat.h"
 #include "ui_tooltip.h"
 #include "ui_inspector.h"
+#include "ui_widgets.h"   // UIChrome_TryDrawSkinned (window art)
+
+// Window art: ScreenTheme::windowSkin, windowTitleSkin and popupSkin (see screen_theme.h).
+// A slot that is off, or whose art cannot be found, draws nothing here and the caller
+// draws what it always drew.
+inline bool UIWindowArt_Usable(const UIChromeSkin& skin)
+{
+    UIAtlasRegion region;
+    return skin.enabled && UIChrome_FindBaseRegion(skin, region);
+}
+// windowSkin.contentInset, added to the inner padding of a window (and of a modal) on all four sides.
+inline float UIWindowArt_Inset()
+{
+    const UIChromeSkin& skin = g_screenTheme.windowSkin;
+    return skin.contentInset > 0 && UIWindowArt_Usable(skin) ? (float)skin.contentInset : 0.f;
+}
+inline UIEdgeSizes UIWindowArt_Padding(const UITheme& theme)
+{
+    UIEdgeSizes padding = theme.panel.innerPadding;
+    const float inset = UIWindowArt_Inset();
+    padding.left += inset; padding.top += inset; padding.right += inset; padding.bottom += inset;
+    return padding;
+}
+// Draw the art of one part; each returns true when it drew (the caller then skips the colours).
+inline bool UIWindowArt_DrawBody(UIDrawList& draw, const Rect2D& rect, bool focused)
+{
+    return UIChrome_TryDrawSkinned(draw, rect, g_screenTheme.windowSkin,
+        focused ? UIVisualState::Selected : UIVisualState::Normal, UIDrawLayer::PanelBack);
+}
+inline bool UIWindowArt_DrawTitle(UIDrawList& draw, const Rect2D& strip, bool focused)
+{
+    return UIChrome_TryDrawSkinned(draw, strip, g_screenTheme.windowTitleSkin,
+        focused ? UIVisualState::Selected : UIVisualState::Normal, UIDrawLayer::PanelChrome);
+}
+inline bool UIWindowArt_DrawPopup(UIDrawList& draw, const Rect2D& rect)
+{
+    return UIChrome_TryDrawSkinned(draw, rect, g_screenTheme.popupSkin, UIVisualState::Normal, UIDrawLayer::PanelBack);
+}
 
 struct UIContextImpl
 {

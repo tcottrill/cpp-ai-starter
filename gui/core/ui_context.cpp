@@ -268,13 +268,18 @@ bool UIContext::BeginWindow(const char* id,const Rect2D& initialRect,unsigned fl
     p.draw.PushStack(UIDrawLayer::Content);
     const size_t inspectStart = p.draw.Size();
     const auto& t=*p.theme;
-    p.draw.AddRect(rect,t.panel.colors.normalFill,UIDrawLayer::PanelBack);
-    p.draw.AddBorder(rect,t.panel.colors.normalBorder,t.panel.borderThickness,UIDrawLayer::PanelChrome);
+    if(!UIWindowArt_DrawBody(p.draw,rect,false))
+    {
+        p.draw.AddRect(rect,t.panel.colors.normalFill,UIDrawLayer::PanelBack);
+        p.draw.AddBorder(rect,t.panel.colors.normalBorder,t.panel.borderThickness,UIDrawLayer::PanelChrome);
+    }
+    UIWindowArt_DrawTitle(p.draw,Rect2D(rect.x,rect.y,rect.width,t.panel.titleHeight),false);
     p.Text(Rect2D(rect.x+12,rect.y+8,rect.width-24,t.panel.titleHeight),VisibleLabel(id));
     UIContextImpl::Layout l;
-    l.bounds=Rect2D(rect.x+t.panel.innerPadding.left,rect.y+t.panel.titleHeight+t.panel.innerPadding.top,
-        std::max(0.f,rect.width-t.panel.innerPadding.left-t.panel.innerPadding.right),
-        std::max(0.f,rect.height-t.panel.titleHeight-t.panel.innerPadding.top-t.panel.innerPadding.bottom));
+    const UIEdgeSizes pad=UIWindowArt_Padding(t);
+    l.bounds=Rect2D(rect.x+pad.left,rect.y+t.panel.titleHeight+pad.top,
+        std::max(0.f,rect.width-pad.left-pad.right),
+        std::max(0.f,rect.height-t.panel.titleHeight-pad.top-pad.bottom));
     l.x=l.bounds.x; l.y=l.rowBottom=l.contentTop=l.bounds.y;
     l.previousScope=p.scope; l.id=GetId("scope"); p.scope=l.id;
     l.inspectionWindow = p.ids.back();
@@ -426,7 +431,7 @@ void UIContext::OpenPopup(UIId id)
 // (submenus beside it), flipped and clamped onto the canvas.
 void UIContextImpl::Place(Popup& popup) const
 {
-    const float pad=12.f, margin=16.f, canvasW=canvasSize.x, canvasH=canvasSize.y;
+    const float pad=12.f+(popup.modal ? UIWindowArt_Inset() : 0.f), margin=16.f, canvasW=canvasSize.x, canvasH=canvasSize.y;
     const float title=popup.modal ? theme->panel.titleHeight : 0.f;
     float w=popup.measured ? popup.content.x+2*pad : 300.f;
     float h=popup.measured ? popup.content.y+2*pad+title : 260.f;
@@ -457,7 +462,8 @@ bool UIContextImpl::BeginPopup(UIId id,bool modal,const char* title)
     Place(*popup);
     draw.PushStack(UIDrawLayer::Overlay);
     owner.PushId((const void*)(uintptr_t)id);
-    Layout l; l.bounds=Rect2D(popup->rect.x+12,popup->rect.y+12,popup->rect.width-24,popup->rect.height-24);
+    const float pad=12.f+(modal ? UIWindowArt_Inset() : 0.f);
+    Layout l; l.bounds=Rect2D(popup->rect.x+pad,popup->rect.y+pad,popup->rect.width-2*pad,popup->rect.height-2*pad);
     // A popup escapes the clips around its anchor (scrolling children, an
     // enclosing popup's panel). Suspend the clipped layouts from the innermost
     // enclosing popup inward -- it already suspended older ones -- innermost
@@ -471,8 +477,13 @@ bool UIContextImpl::BeginPopup(UIId id,bool modal,const char* title)
     // The first frame only measures the contents; EndPopup drops its drawing.
     l.drawStart=draw.Size(); l.hidden=!popup->measured;
     if(modal) draw.AddRect(Rect2D(0,0,canvasSize.x,canvasSize.y),theme->overlay.modalDimColor,UIDrawLayer::Background);
-    draw.AddRect(popup->rect,UITheme_FloatingFill(*theme),UIDrawLayer::PanelBack);
-    draw.AddBorder(popup->rect,theme->panel.colors.normalBorder,theme->panel.borderThickness,UIDrawLayer::PanelChrome);
+    // A modal is a window (windowSkin, windowTitleSkin, always the focused look); a menu, combo list or other popup uses popupSkin.
+    if(!(modal ? UIWindowArt_DrawBody(draw,popup->rect,true) : UIWindowArt_DrawPopup(draw,popup->rect)))
+    {
+        draw.AddRect(popup->rect,UITheme_FloatingFill(*theme),UIDrawLayer::PanelBack);
+        draw.AddBorder(popup->rect,theme->panel.colors.normalBorder,theme->panel.borderThickness,UIDrawLayer::PanelChrome);
+    }
+    if(modal) UIWindowArt_DrawTitle(draw,Rect2D(popup->rect.x,popup->rect.y,popup->rect.width,l.bounds.y-popup->rect.y+theme->panel.titleHeight),true);
     if(modal) { Text(Rect2D(l.bounds.x,l.bounds.y,l.bounds.width,theme->panel.titleHeight),title ? title : ""); l.bounds.y+=theme->panel.titleHeight; l.bounds.height-=theme->panel.titleHeight; }
     // Contents never paint outside the panel (only possible past the canvas cap).
     InspectChrome(title ? title : "Popup", id, popup->rect, l.drawStart, currentWindow, id);

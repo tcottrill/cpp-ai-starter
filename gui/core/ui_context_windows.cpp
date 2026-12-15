@@ -39,7 +39,7 @@ Rect2D VisibleRect(const UIContextImpl::Window& window, const UITheme& theme)
 Vec2 Minimum(const UIContextImpl::Window& window, const UITheme& theme, Vec2 canvas)
 {
     const float canvasWidth=canvas.x,canvasHeight=canvas.y;
-    const auto& padding = theme.panel.innerPadding;
+    const auto padding = UIWindowArt_Padding(theme);
     return Vec2(std::clamp(std::max(window.minimum.x, std::max(64.f, window.titleWidth) + padding.left + padding.right), 1.f, canvasWidth),
         std::clamp(std::max(window.minimum.y, TitleHeight(window, theme) + padding.top + padding.bottom + 1.f), 1.f, canvasHeight));
 }
@@ -406,18 +406,23 @@ bool UIContextImpl::BeginStatefulWindow(const char* label, const Rect2D& rect, u
     if(id==modalWindow)draw.AddRect(Rect2D(0,0,canvasSize.x,canvasSize.y),theme->overlay.modalDimColor,UIDrawLayer::Background);
     const auto visible = VisibleRect(window, *theme);
     const size_t inspectStart = draw.Size();
-    draw.AddRect(visible, UITheme_FloatingFill(*theme), UIDrawLayer::PanelBack);
-    draw.AddBorder(visible, theme->panel.colors.normalBorder, theme->panel.borderThickness, UIDrawLayer::PanelChrome);
+    const bool focusedLook = id == focusedWindow;
+    if (!UIWindowArt_DrawBody(draw, visible, focusedLook))
+    {
+        draw.AddRect(visible, UITheme_FloatingFill(*theme), UIDrawLayer::PanelBack);
+        draw.AddBorder(visible, theme->panel.colors.normalBorder, theme->panel.borderThickness, UIDrawLayer::PanelChrome);
+    }
     const float title = TitleHeight(window, *theme);
     if (title > 0.f)
     {
+        UIWindowArt_DrawTitle(draw, Rect2D(visible.x, visible.y, visible.width, title), focusedLook);
         if (flags & UIWindow_Collapsible)
             Text(Rect2D(visible.x + 8, visible.y + 4, title - 8, title), window.collapsed ? ">" : "v");
         const float inset = flags & UIWindow_Collapsible ? title : 12.f;
         Text(Rect2D(visible.x + inset, visible.y + 8, std::max(0.f,visible.width - inset - 12 - (flags&UIWindow_CloseButton?32.f:0.f)), title), UIContext::VisibleLabel(label));
     }
     Layout layout;
-    const auto& padding = theme->panel.innerPadding;
+    const auto padding = UIWindowArt_Padding(*theme);
     layout.bounds = Rect2D(window.rect.x + padding.left, window.rect.y + title + padding.top,
         std::max(0.f, window.rect.width - padding.left - padding.right),
         std::max(0.f, window.rect.height - title - padding.top - padding.bottom));
@@ -452,7 +457,7 @@ void UIContextImpl::EndStatefulWindow()
         const auto body = layouts.back();
         if (window->flags & UIWindow_AutoSize)
         {
-            const auto& padding = theme->panel.innerPadding;
+            const auto padding = UIWindowArt_Padding(*theme);
             const float gutter = theme->scrollbar.width + 4.f;
             const auto before = window->rect;
             window->rect.width = std::max(0.f, body.naturalRight - body.bounds.x) + padding.left + padding.right + gutter;

@@ -194,6 +194,13 @@ SUITES = {
             'ui_atlas_cache.cpp', 'atomic_file.cpp') + [LOG], libs=[], proof='proof_skin_file'),
     'theme_fields': dict(
         sources=[T('ui_theme_fields_test.cpp')] + core('ui_theme_fields.cpp', 'screen_theme.cpp') + [LOG], libs=[]),
+    'window_art': dict(
+        sources=[T('ui_window_art_test.cpp')] + core('ui_context.cpp', 'ui_context_widgets.cpp',
+            'ui_context_core_widgets.cpp', 'ui_context_windows.cpp', 'ui_inspector.cpp', 'ui_style_editor.cpp', 'ui_theme_fields.cpp',
+            'ui_draw_order.cpp', 'ui_tooltip.cpp', 'ui_text_input_events.cpp', 'ui_element.cpp',
+            'ui_platform.cpp') + MAPPER + ['input/input_settings_menu.cpp', INI, LOG] + core('atomic_file.cpp',
+            'ui_skin_file.cpp', 'ui_atlas_cache.cpp', 'screen_theme.cpp'),
+        args=['FONT']),
     'windows': dict(
         sources=[T('ui_context_windows_test.cpp')] + core('ui_context.cpp', 'ui_inspector.cpp',
             'ui_context_widgets.cpp', 'ui_draw_order.cpp', 'ui_tooltip.cpp', 'ui_text_input_events.cpp',

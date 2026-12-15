@@ -117,7 +117,8 @@ const SkinSlot kSkinSlots[] = {
     { "tabs.headSkin", &ScreenTheme::tabHeadSkin }, { "tabs.pageSkin", &ScreenTheme::tabPageSkin },
     { "dropdown.skin", &ScreenTheme::optionButtonSkin }, { "scrollbar.trackSkin", &ScreenTheme::scrollbarTrackSkin },
     { "scrollbar.thumbSkin", &ScreenTheme::scrollbarThumbSkin }, { "tooltip.skin", &ScreenTheme::tooltipSkin },
-    { "textField.skin", &ScreenTheme::textInputSkin },
+    { "textField.skin", &ScreenTheme::textInputSkin }, { "window.skin", &ScreenTheme::windowSkin },
+    { "window.titleSkin", &ScreenTheme::windowTitleSkin }, { "popup.skin", &ScreenTheme::popupSkin },
 };
 const int kSkinSlotCount = (int)(sizeof(kSkinSlots) / sizeof(kSkinSlots[0]));
 constexpr int kMaxBorder = 256;           // the field table's range for a border edge

@@ -180,6 +180,7 @@ const std::vector<UIThemeField>& UIThemeFields()
         skin("tabs.headSkin", &ScreenTheme::tabHeadSkin); skin("tabs.pageSkin", &ScreenTheme::tabPageSkin);
         skin("dropdown.skin", &ScreenTheme::optionButtonSkin); skin("scrollbar.trackSkin", &ScreenTheme::scrollbarTrackSkin); skin("scrollbar.thumbSkin", &ScreenTheme::scrollbarThumbSkin);
         skin("tooltip.skin", &ScreenTheme::tooltipSkin); skin("textField.skin", &ScreenTheme::textInputSkin);
+        skin("window.skin", &ScreenTheme::windowSkin); skin("window.titleSkin", &ScreenTheme::windowTitleSkin); skin("popup.skin", &ScreenTheme::popupSkin);
 
         // "<widget>.radius" is a shorthand: one number for all four corners (it reads the
         // top-left one and is left out of Dump and Diff); the four corners have their own fields.
@@ -430,6 +431,7 @@ std::string ScreenTheme_FirstDifference(const ScreenTheme& a, const ScreenTheme&
     c.Skin("tooltipSkin", a.tooltipSkin, b.tooltipSkin); c.Skin("textInputSkin", a.textInputSkin, b.textInputSkin);
     c.Skin("optionButtonSkin", a.optionButtonSkin, b.optionButtonSkin);
     c.Skin("scrollbarTrackSkin", a.scrollbarTrackSkin, b.scrollbarTrackSkin); c.Skin("scrollbarThumbSkin", a.scrollbarThumbSkin, b.scrollbarThumbSkin);
+    c.Skin("windowSkin", a.windowSkin, b.windowSkin); c.Skin("windowTitleSkin", a.windowTitleSkin, b.windowTitleSkin); c.Skin("popupSkin", a.popupSkin, b.popupSkin);
     c.Float("sliderTrackHeight", a.sliderTrackHeight, b.sliderTrackHeight); c.Float("sliderThumbWidth", a.sliderThumbWidth, b.sliderThumbWidth);
     c.Float("sliderThumbHeight", a.sliderThumbHeight, b.sliderThumbHeight);
     c.Float("sliderThumbCenterInset", a.sliderThumbCenterInset, b.sliderThumbCenterInset);

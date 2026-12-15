@@ -71,12 +71,14 @@ static const char* const kSetNames[18] = { "normalFill", "hoveredFill", "pressed
     "normalBorder", "hoveredBorder", "pressedBorder", "selectedBorder", "disabledBorder", "capturingBorder",
     "normalText", "hoveredText", "pressedText", "selectedText", "disabledText", "capturingText" };
 
-static UIChromeSkin ScreenTheme::* const kSlots[15] = { &ScreenTheme::buttonSkin, &ScreenTheme::panelSkin, &ScreenTheme::sliderTrackSkin,
+static UIChromeSkin ScreenTheme::* const kSlots[18] = { &ScreenTheme::buttonSkin, &ScreenTheme::panelSkin, &ScreenTheme::sliderTrackSkin,
     &ScreenTheme::sliderThumbSkin, &ScreenTheme::checkboxFrameSkin, &ScreenTheme::checkboxCheckSkin, &ScreenTheme::radioFrameSkin,
     &ScreenTheme::radioDotSkin, &ScreenTheme::tabHeadSkin, &ScreenTheme::tabPageSkin, &ScreenTheme::tooltipSkin, &ScreenTheme::textInputSkin,
-    &ScreenTheme::optionButtonSkin, &ScreenTheme::scrollbarTrackSkin, &ScreenTheme::scrollbarThumbSkin };
-static const char* const kSlotNames[15] = { "buttonSkin", "panelSkin", "sliderTrackSkin", "sliderThumbSkin", "checkboxFrameSkin", "checkboxCheckSkin",
-    "radioFrameSkin", "radioDotSkin", "tabHeadSkin", "tabPageSkin", "tooltipSkin", "textInputSkin", "optionButtonSkin", "scrollbarTrackSkin", "scrollbarThumbSkin" };
+    &ScreenTheme::optionButtonSkin, &ScreenTheme::scrollbarTrackSkin, &ScreenTheme::scrollbarThumbSkin,
+    &ScreenTheme::windowSkin, &ScreenTheme::windowTitleSkin, &ScreenTheme::popupSkin };
+static const char* const kSlotNames[18] = { "buttonSkin", "panelSkin", "sliderTrackSkin", "sliderThumbSkin", "checkboxFrameSkin", "checkboxCheckSkin",
+    "radioFrameSkin", "radioDotSkin", "tabHeadSkin", "tabPageSkin", "tooltipSkin", "textInputSkin", "optionButtonSkin", "scrollbarTrackSkin", "scrollbarThumbSkin",
+    "windowSkin", "windowTitleSkin", "popupSkin" };
 
 static std::vector<Mutation> AllMutations()
 {
@@ -127,7 +129,7 @@ static std::vector<Mutation> AllMutations()
 
     MF(sliderTrackHeight); MF(sliderThumbWidth); MF(sliderThumbHeight); MF(sliderThumbCenterInset);
 
-    for (int s = 0; s < 15; ++s)
+    for (int s = 0; s < 18; ++s)
     {
         const std::string slot = kSlotNames[s];
         auto edit = [s](ScreenTheme& t) -> UIChromeSkin& { return t.*kSlots[s]; };
@@ -298,14 +300,14 @@ int main()
     {
         const char* slots[] = { "button.skin", "panel.skin", "slider.trackSkin", "slider.thumbSkin", "checkbox.frameSkin",
             "checkbox.checkSkin", "radio.frameSkin", "radio.dotSkin", "tabs.headSkin", "tabs.pageSkin", "dropdown.skin",
-            "scrollbar.trackSkin", "scrollbar.thumbSkin", "tooltip.skin", "textField.skin" };
+            "scrollbar.trackSkin", "scrollbar.thumbSkin", "tooltip.skin", "textField.skin", "window.skin", "window.titleSkin", "popup.skin" };
         const char* parts[] = { ".enabled", ".nineSlice", ".atlas", ".region", ".hoverRegion", ".pressedRegion", ".selectedRegion",
             ".brightness", ".hoverBrightness", ".pressedBrightness", ".selectedBrightness", ".contentInset",
             ".border.left", ".border.top", ".border.right", ".border.bottom", ".border", ".cornerScale", ".tile" };
         bool all = true;
         for (const char* slot : slots)
             for (const char* part : parts) all = all && UIThemeField_Find(std::string(slot) + part);
-        Check(all, "all 15 skin slots have all 19 sub-fields");
+        Check(all, "all 18 skin slots have all 19 sub-fields");
     }
 
     // Tile: a bool, default false, in every skin slot.

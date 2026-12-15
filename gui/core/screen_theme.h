@@ -167,6 +167,27 @@ struct ScreenTheme
     UIChromeSkin scrollbarTrackSkin;
     UIChromeSkin scrollbarThumbSkin;
 
+    // Window art for the immediate-mode API (UIContext). All three are off in every
+    // skin that does not set them, and an enabled slot whose art cannot be found draws
+    // exactly what is drawn without it. An enabled slot draws its art INSTEAD of the
+    // colour fill and border of that part; text, separators, resize grips, scrollbars
+    // and content are unchanged. panelSkin is NOT used for these windows: it is for
+    // retained panels (confirm dialogs, boxes, documents).
+    //   windowSkin       -- the whole window frame and body of BeginWindow (both the
+    //                       stateful and the flags-zero form) and of a modal popup.
+    //                       The focused window (and a modal) uses selectedRegionName
+    //                       when it is set, else the base region. contentInset, when
+    //                       greater than 0, is added to the window's inner padding on
+    //                       all four sides.
+    //   windowTitleSkin  -- the title bar strip, drawn over the top panel.titleHeight
+    //                       of a window that has a title bar (of a modal, over its
+    //                       title row), on top of the body.
+    //   popupSkin        -- popups that are not modal: menus, combo lists, context
+    //                       popups. Tooltips are not included (tooltipSkin).
+    UIChromeSkin windowSkin;
+    UIChromeSkin windowTitleSkin;
+    UIChromeSkin popupSkin;
+
     // -------------------------------------------------------------------------
     // Per-theme widget geometry overrides. Zero = use the widget's built-in
     // default (UISliderStyle, etc.). Useful when authored skin art expects

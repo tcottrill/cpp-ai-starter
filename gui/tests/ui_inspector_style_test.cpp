@@ -539,7 +539,7 @@ void SkinTools()
         theme.buttonSkin.regionName = "r";
         theme.buttonSkin.isNinePatch = true;
         theme.buttonSkin.border[0] = 4; theme.buttonSkin.border[1] = 4; theme.buttonSkin.border[2] = 4; theme.buttonSkin.border[3] = 4;
-        Check(editor.SetSkinSlot("button.skin") && !editor.SetSkinSlot("no.such.slot") && UIStyleEditor::SkinSlotNames().size() == 15, "the slot dropdown lists the 15 skin slots");
+        Check(editor.SetSkinSlot("button.skin") && !editor.SetSkinSlot("no.such.slot") && UIStyleEditor::SkinSlotNames().size() == 18, "the slot dropdown lists the 18 skin slots");
 
         // Closed: nothing is drawn.
         {
