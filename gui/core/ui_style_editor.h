@@ -25,6 +25,9 @@ public:
     // paths made relative to the new file). False, with `error` set, when the file
     // cannot hold the theme or the name is refused; nothing is written then. A skin
     // that was loaded from a file can be saved back to that file under its own name.
+    // Into its own file (by file identity) a name that differs from the loaded name only
+    // by letter case is saved under the loaded name; any other name is refused, with a
+    // message to save to a new file (a loaded skin is not renamed in place).
     //
     // A file that is already there is never replaced silently: when `path` exists and
     // is not the file the skin being edited was loaded from, SaveAsSkin returns false,
@@ -78,7 +81,8 @@ private:
     std::string skinFolder_ = ".";
     std::string skinName_, skinStatus_;
     // After "Save as skin" was refused because the file exists: the file the "Overwrite"
-    // button would replace. Empty when no overwrite is on offer.
+    // button would replace. Empty when no overwrite is on offer. Cleared when another skin
+    // is activated or the name box points at another file.
     std::string overwritePath_;
     struct SkinTarget { std::string name, path, base; bool nameOk = false; };
     SkinTarget CurrentSkinTarget() const;

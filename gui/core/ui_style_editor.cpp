@@ -145,6 +145,8 @@ void UIStyleEditor::Activate(const ScreenTheme& defaults, ScreenTheme& screen, U
     // Capture freshly constructed code defaults before looking at disk.
     defaults_ = defaults;
     edited_ = defaults;
+    // An offer to overwrite belongs to the skin that was being edited when the file was refused.
+    overwritePath_.clear();
     const auto document = ReadDocument(path_);
     const auto theme = document.find(defaults.name);
     if (theme != document.end() && theme->is_object())
@@ -243,8 +245,11 @@ void UIStyleEditor::Emit(UIContext& context, unsigned windowFlags)
             if (context.Button("Skin art"))
                 skinArtOpen = !skinArtOpen;
             // After a refusal because the file exists: a second, deliberate press replaces it.
-            // The offer is for that one file; changing the name field withdraws it.
-            if (!overwritePath_.empty() && CurrentSkinTarget().path == overwritePath_)
+            // The offer is for that one file: a name or skin that points somewhere else withdraws it
+            // for good (it does not come back when the name is typed back).
+            if (!overwritePath_.empty() && CurrentSkinTarget().path != overwritePath_)
+                overwritePath_.clear();
+            if (!overwritePath_.empty())
             {
                 context.SameLine();
                 if (context.Button("Overwrite"))
@@ -290,6 +295,19 @@ UIStyleEditor::SkinTarget UIStyleEditor::CurrentSkinTarget() const
     target.path = skinFolder_ + (skinFolder_.empty() || skinFolder_.back() == '/' ? "" : "/") + target.name + ".skin.json";
     if (fromSkin && target.name == defaults_.name)
         target.path = source.file;
+    else if (fromSkin && !source.file.empty() && target.nameOk)
+    {
+        // A name that differs from the loaded one only by letter case names the same file on a
+        // case-insensitive volume: save into the skin's own file under the skin's own name.
+        auto lower = [](std::string text) { for (char& ch : text) ch = (char)std::tolower((unsigned char)ch); return text; };
+        std::error_code exists, same;
+        if (lower(target.name) == lower(defaults_.name) && std::filesystem::exists(std::filesystem::path(target.path), exists) && !exists &&
+            std::filesystem::equivalent(std::filesystem::path(target.path), std::filesystem::path(source.file), same) && !same)
+        {
+            target.path = source.file;
+            target.name = defaults_.name;
+        }
+    }
     target.base = fromSkin ? source.base : defaults_.name;
     return target;
 }
@@ -347,12 +365,38 @@ bool UIStyleEditor::SaveAsSkin(const std::string& path, const std::string& name,
                      "nothing was written.";
         return false;
     }
+    UISkinInfo source;
+    const bool fromSkin = UISkin_Info(defaults_.name, source);
+    // A loaded skin saved back into its own file (by file identity, so a different spelling or letter
+    // case of the path still counts) keeps its name: renaming a skin in place is not supported (the next
+    // reload would fail with "a reloaded file cannot change the skin's name"). A name that differs from
+    // the loaded one only by letter case is saved under the loaded name; any other name is refused.
+    std::string saveName = name, writePath = path;
+    std::error_code exists, same;
+    if (fromSkin && !source.file.empty() && fs::exists(fs::path(path), exists) && !exists &&
+        fs::equivalent(fs::path(path), fs::path(source.file), same) && !same)
+    {
+        // The skin registry knows the file by one spelling of its path; write through that one.
+        writePath = source.file;
+        if (name != defaults_.name)
+        {
+            auto lower = [](std::string text) { for (char& ch : text) ch = (char)std::tolower((unsigned char)ch); return text; };
+            if (lower(name) != lower(defaults_.name))
+            {
+                if (error)
+                    *error = "The file " + path + " is the file the skin \"" + defaults_.name + "\" was loaded from; a loaded skin "
+                             "cannot be renamed in place (the name \"" + name + "\" differs from it by more than letter case). "
+                             "Save it to a new file instead.";
+                return false;
+            }
+            saveName = defaults_.name;
+        }
+    }
     ScreenTheme theme = edited_;
-    theme.name = name;
+    theme.name = saveName;
     // The atlases of the skin being edited, relative to the folder of the new file.
     std::vector<UISkinAtlasRef> atlases;
-    UISkinInfo source;
-    if (UISkin_Info(defaults_.name, source))
+    if (fromSkin)
     {
         std::error_code ec;
         const fs::path folder = fs::absolute(fs::path(path), ec).parent_path().lexically_normal();
@@ -366,7 +410,7 @@ bool UIStyleEditor::SaveAsSkin(const std::string& path, const std::string& name,
             atlases.push_back(ref);
         }
     }
-    return UISkin_SaveFile(path, theme, baseName, atlases, error);
+    return UISkin_SaveFile(writePath, theme, baseName, atlases, error);
 }
 
 std::vector<std::string> UIStyleEditor::SkinSlotNames()

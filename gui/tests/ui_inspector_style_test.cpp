@@ -342,6 +342,35 @@ bool PressEditorButton(Fixture& f, UIStyleEditor& editor, const char* label)
     EditorFrame(f, editor, -50, -50, false, false, false);   // the frame after the press shows its result
     return true;
 }
+// Clicks into the editor window's "skin name" box and types / presses edit keys there (synthetic input).
+bool TypeInNameBox(Fixture& f, UIStyleEditor& editor, const std::vector<uint32_t>& codepoints, const std::vector<uint32_t>& editKeys)
+{
+    EditorFrame(f, editor, -50, -50, false, false, false);
+    EditorFrame(f, editor, -50, -50, false, false, false);
+    Rect2D where;
+    if (!FindDrawnText(f.ui, "skin name", &where))
+        return false;
+    const int x = (int)(where.x + where.width + 60.f), y = (int)(where.y + where.height * .5f);   // the label is on the left, the box to its right
+    EditorFrame(f, editor, x, y, false, false, false);
+    EditorFrame(f, editor, x, y, true, true, false);
+    EditorFrame(f, editor, x, y, false, false, true);
+    f.input = UIInputState{};
+    f.input.mouse.pos = { x, y };
+    f.input.typedCodepoints = codepoints;
+    f.input.pressedEditKeys = editKeys;
+    f.ui.Begin(.016f);
+    editor.Emit(f.ui, UIWindow_NoSavedLayout);
+    f.ui.End();
+    // The box shows what was typed (a frame later): the characters must be on screen.
+    if (!codepoints.empty())
+    {
+        std::string typed;
+        for (uint32_t cp : codepoints) typed += (char)cp;
+        EditorFrame(f, editor, x, y, false, false, false);
+        return FindDrawnText(f.ui, typed.c_str(), nullptr, true);
+    }
+    return true;
+}
 struct ZeroBackend : UITextureBackend
 {
     bool Load(const std::string&, bool, UITextureId& id, int& w, int& h) override { id = 0; w = 16; h = 16; return true; }
@@ -454,6 +483,58 @@ void SkinTools()
         Check(UISkin_ReloadChanged(&reload) >= 1 && MakeScreenThemeByName("t_src").colors.row.height == 44.f, "and the file reloads with the edit");
         Check(!editor.SaveAsSkin((root / "src" / "other.skin.json").generic_string(), "t_src", "default", &error), "the same name in another file is refused");
 
+        // Saving a loaded skin into its own file never renames it: a name that differs only by letter case is
+        // saved under the loaded name (the next reload would otherwise fail with the name-change message);
+        // any other name is refused with the advice to save to a new file.
+        {
+            const fs::path own = root / "src" / "t_src.skin.json";
+            auto nameInFile = [&](const fs::path& file)
+            {
+                std::ifstream in(file);
+                const nlohmann::json doc = nlohmann::json::parse(in, nullptr, false);
+                return doc.is_object() && doc.contains("name") ? doc["name"].get<std::string>() : std::string("?");
+            };
+            error.clear();
+            Check(editor.SaveAsSkin(own.generic_string(), "T_SRC", "default", &error) && error.empty() && nameInFile(own) == "t_src",
+                  "own file, name differing by letter case only: saved under the loaded name (t_src)");
+            fs::last_write_time(own, fs::last_write_time(own) + std::chrono::seconds(90));
+            UISkinMessages after;
+            bool nameMessage = false;
+            const int reloaded = UISkin_ReloadChanged(&after);
+            for (const auto& m : after) nameMessage = nameMessage || m.text.find("cannot change the skin's name") != std::string::npos;
+            Check(reloaded >= 1 && !nameMessage && ScreenTheme_IsRegistered("t_src"), "and that file reloads without the name-change message");
+            const std::string kept = ReadAll(own);
+            error.clear();
+            Check(!editor.SaveAsSkin(own.generic_string(), "t_renamed", "default", &error) && HasText(error, "new file") && HasText(error, "t_src") && ReadAll(own) == kept,
+                  "own file, a name that differs by more than case: refused with the advice to save to a new file, the file untouched");
+            Check(!editor.SaveAsSkin(own.generic_string(), "t_src_2", "default", &error) && ReadAll(own) == kept, "a name with an added suffix is refused too");
+            // Another file is not affected by the rule: any name goes there (and a new file is a new skin).
+            error.clear();
+            const fs::path elsewhere = root / "src" / "t_renamed_copy.skin.json";
+            Check(editor.SaveAsSkin(elsewhere.generic_string(), "t_renamed_copy", "default", &error) && error.empty() && nameInFile(elsewhere) == "t_renamed_copy",
+                  "another file takes the name asked for");
+            // The same file spelled with other letter case (the same file by identity on Windows).
+            std::error_code eq;
+            const fs::path upper = root / "src" / "T_SRC.skin.json";
+            if (fs::exists(upper, eq) && fs::equivalent(upper, own, eq) && !eq)
+            {
+                error.clear();
+                Check(editor.SaveAsSkin(upper.generic_string(), "T_SRC", "default", &error) && nameInFile(own) == "t_src",
+                      "the own file found through another spelling of its path: still saved under the loaded name");
+                // The editor window: the name box says "T_SRC", the button writes the own file as t_src.
+                UIStyleEditor caseEditor;
+                caseEditor.SetPath("skin-tools-overrides.json");
+                caseEditor.SetSkinFolder((root / "src").generic_string());
+                caseEditor.Activate(MakeScreenThemeByName("t_src"), g_screenTheme, g_uiTheme);
+                caseEditor.open = true;
+                caseEditor.skinTools = true;
+                Fixture caseFrames;
+                Check(TypeInNameBox(caseFrames, caseEditor, { 'T', '_', 'S', 'R', 'C' }, {}) && PressEditorButton(caseFrames, caseEditor, "Save as skin") &&
+                      FindDrawnText(caseFrames.ui, "Saved") && nameInFile(own) == "t_src" && !FindDrawnText(caseFrames.ui, "Overwrite", nullptr, true),
+                      "the Save as skin button with the name typed in other letter case writes the own file under the loaded name, with no Overwrite offer");
+            }
+        }
+
         // The editor window's skin tools: off by default, so the window is unchanged.
         UIStyleEditor tools;
         tools.SetPath("skin-tools-overrides.json");
@@ -495,6 +576,29 @@ void SkinTools()
               MakeScreenThemeByName("t_src-edit").colors.row.height == 41.f && FindDrawnText(buttons.ui, "Saved") &&
               !FindDrawnText(buttons.ui, "Overwrite", nullptr, true),
               "the second, deliberate press (Overwrite) replaces the file; the offer goes away");
+
+        // A stale offer: refused again, then another skin is activated, then this one again. The offer
+        // belonged to the first activation and must not come back on its own.
+        Check(PressEditorButton(buttons, pressed, "Save as skin") && FindDrawnText(buttons.ui, "Overwrite", nullptr, true),
+              "refused once more: an Overwrite button is on offer");
+        pressed.Activate(MakeScreenThemeByName("t_copy"), g_screenTheme, g_uiTheme);
+        EditorFrame(buttons, pressed, -50, -50, false, false, false);
+        Check(!FindDrawnText(buttons.ui, "Overwrite", nullptr, true), "activating another skin withdraws the Overwrite offer");
+        pressed.Activate(MakeScreenThemeByName("t_src"), g_screenTheme, g_uiTheme);
+        EditorFrame(buttons, pressed, -50, -50, false, false, false);
+        Check(!FindDrawnText(buttons.ui, "Overwrite", nullptr, true),
+              "and activating the first skin again does not bring the stale offer back (the target path is the same again)");
+
+        // A stale offer through the name box: type into the field (synthetic pointer and text input).
+        Check(PressEditorButton(buttons, pressed, "Save as skin") && FindDrawnText(buttons.ui, "Overwrite", nullptr, true),
+              "refused again after re-activation: the offer is back for the new refusal");
+        Check(TypeInNameBox(buttons, pressed, { 'x' }, {}), "the name box can be typed into");
+        EditorFrame(buttons, pressed, -50, -50, false, false, false);
+        Check(!FindDrawnText(buttons.ui, "Overwrite", nullptr, true), "typing in the name box points the target elsewhere: the offer is withdrawn");
+        Check(TypeInNameBox(buttons, pressed, {}, { UIEditKey::Backspace }), "the typed letter can be deleted again");
+        EditorFrame(buttons, pressed, -50, -50, false, false, false);
+        Check(!FindDrawnText(buttons.ui, "Overwrite", nullptr, true),
+              "with the name back to what it was the withdrawn offer does not return");
     }
 
     // ---- Re-activating the active skin discards unsaved editor edits (the guide says so).
