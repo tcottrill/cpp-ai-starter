@@ -10,6 +10,7 @@
 #include "ui_widgets.h"
 #include "ui_atlas_cache.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -236,6 +237,40 @@ int main()
         Check(UIChrome_TextFrameInset(off, wide) == 0.f, "text inset: a disabled skin has none");
         UIChromeSkin missing = MakeSkin("nope", twelve2, 1.f);
         Check(Near(UIChrome_TextFrameInset(missing, wide), 16.f), "text inset: art that does not resolve keeps the plain border");
+    }
+    {
+        // The border authored in the regions file ("authored": 8,6,10,4), none set by the skin.
+        // cornerScale 0: the inset is what the code gave before the rule (0: it looked at the
+        // skin's own border only); the value is pinned from a run of the code before the change.
+        const int none[4] = { 0, 0, 0, 0 };
+        const Rect2D roomy(0, 0, 300, 128), flat(0, 0, 300, 32);
+        Check(UIChrome_TextFrameInset(MakeSkin("authored", none, 0.f), roomy) == 0.f,
+              "text inset, cornerScale 0 with a region-authored border: unchanged (0)");
+        // cornerScale above 0: the inset is the border the nine-slice draws plus 4, from the same source.
+        auto drawnMax = [](const UIDrawList& list)
+        {
+            float m = 0.f;
+            const float edges[6] = { Cell(list, 0).rect.width, Cell(list, 0).rect.height, Cell(list, 2).rect.width,
+                                     Cell(list, 6).rect.height, Cell(list, 8).rect.width, Cell(list, 8).rect.height };
+            for (float e : edges) m = (std::max)(m, e);
+            return m;
+        };
+        const UIChromeSkin scaled = MakeSkin("authored", none, 1.f);
+        Check(Near(UIChrome_TextFrameInset(scaled, roomy), 14.f), "text inset, cornerScale 1, region border 10 at native size: 10 + 4");
+        Check(Near(UIChrome_TextFrameInset(scaled, flat), 9.f), "text inset, cornerScale 1, region border 10 into a 32 high field (scale 0.5): 5 + 4");
+        Check(Near(UIChrome_TextFrameInset(scaled, roomy), drawnMax(Draw(scaled, roomy)) + 4.f) &&
+              Near(UIChrome_TextFrameInset(scaled, flat), drawnMax(Draw(scaled, flat)) + 4.f),
+              "text inset equals the largest drawn border edge plus 4 (region border)");
+        // A border set in the skin wins over the region's, for the draw and the inset alike.
+        const int three[4] = { 3, 3, 3, 3 };
+        const UIChromeSkin own = MakeSkin("authored", three, 1.f);
+        Check(Near(UIChrome_TextFrameInset(own, roomy), 7.f) && Near(UIChrome_TextFrameInset(own, roomy), drawnMax(Draw(own, roomy)) + 4.f),
+              "text inset: the skin's own border wins over the region's, as drawn");
+        // Uneven skin border, scaled: the largest edge decides.
+        const int uneven[4] = { 4, 8, 12, 16 };
+        const UIChromeSkin unevenSkin = MakeSkin("art", uneven, 1.f);
+        const Rect2D big(0, 0, 300, 200);
+        Check(Near(UIChrome_TextFrameInset(unevenSkin, big), drawnMax(Draw(unevenSkin, big)) + 4.f), "text inset equals the drawn edge plus 4 (uneven skin border)");
     }
 
     std::printf("UI nine slice tests: %d failure(s)\n", failures);

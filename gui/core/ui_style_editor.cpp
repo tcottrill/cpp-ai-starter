@@ -237,32 +237,18 @@ void UIStyleEditor::Emit(UIContext& context, unsigned windowFlags)
             context.InputText("skin name##ui-style-skin-name", skinName_);
             context.SameLine();
             if (context.Button("Save as skin"))
-            {
-                const std::string name = skinName_.empty() ? edited_.name + "-edit" : skinName_;
-                bool nameOk = !name.empty();
-                for (char ch : name)
-                    nameOk = nameOk && (std::isalnum((unsigned char)ch) || ch == '_' || ch == '-');
-                UISkinInfo source;
-                const bool fromSkin = UISkin_Info(defaults_.name, source);
-                // Under its own name a loaded skin is saved back to its own file.
-                std::string path = skinFolder_ + (skinFolder_.empty() || skinFolder_.back() == '/' ? "" : "/") + name + ".skin.json";
-                if (fromSkin && name == defaults_.name)
-                    path = source.file;
-                const std::string base = fromSkin ? source.base : defaults_.name;
-                std::string error;
-                if (!nameOk)
-                    skinStatus_ = "A skin name uses letters, digits, '_' and '-'.";
-                else if (SaveAsSkin(path, name, base, &error))
-                {
-                    UISkin_LoadFile(path);
-                    skinStatus_ = "Saved " + path;
-                }
-                else
-                    skinStatus_ = error;
-            }
+                SaveFromEditor(false);
             context.SameLine();
             if (context.Button("Skin art"))
                 skinArtOpen = !skinArtOpen;
+            // After a refusal because the file exists: a second, deliberate press replaces it.
+            // The offer is for that one file; changing the name field withdraws it.
+            if (!overwritePath_.empty() && CurrentSkinTarget().path == overwritePath_)
+            {
+                context.SameLine();
+                if (context.Button("Overwrite"))
+                    SaveFromEditor(true);
+            }
             if (!skinStatus_.empty())
                 context.Label(skinStatus_.c_str());
         }
@@ -290,10 +276,76 @@ void UIStyleEditor::Emit(UIContext& context, unsigned windowFlags)
 
 // ---- Skins -----------------------------------------------------------------
 
-bool UIStyleEditor::SaveAsSkin(const std::string& path, const std::string& name, const std::string& baseName,
-                               std::string* error)
+UIStyleEditor::SkinTarget UIStyleEditor::CurrentSkinTarget() const
+{
+    SkinTarget target;
+    target.name = skinName_.empty() ? edited_.name + "-edit" : skinName_;
+    target.nameOk = !target.name.empty();
+    for (char ch : target.name)
+        target.nameOk = target.nameOk && (std::isalnum((unsigned char)ch) || ch == '_' || ch == '-');
+    UISkinInfo source;
+    const bool fromSkin = UISkin_Info(defaults_.name, source);
+    // Under its own name a loaded skin is saved back to its own file.
+    target.path = skinFolder_ + (skinFolder_.empty() || skinFolder_.back() == '/' ? "" : "/") + target.name + ".skin.json";
+    if (fromSkin && target.name == defaults_.name)
+        target.path = source.file;
+    target.base = fromSkin ? source.base : defaults_.name;
+    return target;
+}
+
+void UIStyleEditor::SaveFromEditor(bool overwrite)
+{
+    const SkinTarget target = CurrentSkinTarget();
+    // An Overwrite press only counts for the file the refusal named.
+    if (overwrite && target.path != overwritePath_)
+        overwrite = false;
+    overwritePath_.clear();
+    std::string error;
+    if (!target.nameOk)
+        skinStatus_ = "A skin name uses letters, digits, '_' and '-'.";
+    else if (SaveAsSkin(target.path, target.name, target.base, &error, overwrite))
+    {
+        UISkin_LoadFile(target.path);
+        skinStatus_ = "Saved " + target.path;
+    }
+    else
+    {
+        skinStatus_ = error;
+        if (!overwrite && WouldOverwrite(target.path))
+        {
+            overwritePath_ = target.path;
+            skinStatus_ += " Press Overwrite to replace it.";
+        }
+    }
+}
+
+bool UIStyleEditor::WouldOverwrite(const std::string& path) const
 {
     namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!fs::exists(fs::path(path), ec) || ec)
+        return false;
+    UISkinInfo source;
+    if (UISkin_Info(defaults_.name, source) && !source.file.empty())
+    {
+        std::error_code same;
+        if (fs::equivalent(fs::path(path), fs::path(source.file), same) && !same)
+            return false;
+    }
+    return true;
+}
+
+bool UIStyleEditor::SaveAsSkin(const std::string& path, const std::string& name, const std::string& baseName,
+                               std::string* error, bool overwrite)
+{
+    namespace fs = std::filesystem;
+    if (!overwrite && WouldOverwrite(path))
+    {
+        if (error)
+            *error = "The file " + path + " already exists and is not the file this skin was loaded from; "
+                     "nothing was written.";
+        return false;
+    }
     ScreenTheme theme = edited_;
     theme.name = name;
     // The atlases of the skin being edited, relative to the folder of the new file.
@@ -504,6 +556,13 @@ void UIStyleEditor::DrawSkinArtPanel(UIContext& context, ScreenTheme& theme)
                 if (i < 2)
                     context.SameLine();
             }
+        }
+        else
+        {
+            // The region is in the atlas but has no size or no texture: say so rather than show a blank panel.
+            view_.message = "The region '" + skin.regionName + "' of the atlas '" + skin.atlasName +
+                            "' cannot be shown: it has no size or no texture.";
+            context.Label(view_.message.c_str());
         }
         if (context.Button("Close##ui-skin-art-close"))
             skinArtOpen = false;

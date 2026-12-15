@@ -305,6 +305,49 @@ void Write(const std::filesystem::path& p, const std::string& text)
     f << text;
 }
 bool HasText(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
+std::string ReadAll(const std::filesystem::path& p)
+{
+    std::ifstream f(p, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+// The rectangle of the first text the last frame drew that contains `part` (empty rect and false when none).
+bool FindDrawnText(UIContext& ui, const char* part, Rect2D* where = nullptr, bool exact = false)
+{
+    for (const auto& command : ui.DrawList().Commands())
+        if (command.type == UIDrawCommandType::Text && (exact ? command.text.text == part : command.text.text.find(part) != std::string::npos))
+        {
+            if (where) *where = command.text.rect;
+            return true;
+        }
+    return false;
+}
+// One frame of the editor window with the pointer where given.
+void EditorFrame(Fixture& f, UIStyleEditor& editor, int x, int y, bool press, bool down, bool release)
+{
+    f.Frame(x, y, press, down, release);
+    editor.Emit(f.ui, UIWindow_NoSavedLayout);
+    f.ui.End();
+}
+// Presses the editor window's button labelled `label`: a frame to find it, then hover, press and release on it.
+bool PressEditorButton(Fixture& f, UIStyleEditor& editor, const char* label)
+{
+    EditorFrame(f, editor, -50, -50, false, false, false);
+    Rect2D where;
+    if (!FindDrawnText(f.ui, label, &where, true))
+        return false;
+    const int x = (int)(where.x + where.width * .5f), y = (int)(where.y + where.height * .5f);
+    EditorFrame(f, editor, x, y, false, false, false);
+    EditorFrame(f, editor, x, y, true, true, false);
+    EditorFrame(f, editor, x, y, false, false, true);
+    EditorFrame(f, editor, -50, -50, false, false, false);   // the frame after the press shows its result
+    return true;
+}
+struct ZeroBackend : UITextureBackend
+{
+    bool Load(const std::string&, bool, UITextureId& id, int& w, int& h) override { id = 0; w = 16; h = 16; return true; }
+    void Destroy(UITextureId) override {}
+    bool FlippedV() const override { return false; }
+};
 
 // One frame of the panel with the given pointer state.
 void PanelFrame(Fixture& f, UIStyleEditor& editor, ScreenTheme& theme, int x, int y, bool press, bool down, bool release)
@@ -353,6 +396,21 @@ void SkinTools()
               "a name loaded from another file is refused");
         Check(!fs::exists(root / "made" / "x.skin.json") && !fs::exists(root / "made" / "y.skin.json") && !fs::exists(root / "made" / "z.skin.json"),
               "a refused save writes nothing");
+
+        // A file that is there is never replaced silently.
+        const fs::path existing = root / "made" / "existing.skin.json";
+        const std::string handWritten = "// written by hand\n{ \"skin\": 1, \"name\": \"t_existing\", \"style\": { \"row.height\": 40 } }\n";
+        Write(existing, handWritten);
+        Check(editor.WouldOverwrite(existing.generic_string()) && !editor.WouldOverwrite((root / "made" / "nothing_here.skin.json").generic_string()),
+              "WouldOverwrite is true for a file that exists and false for one that does not");
+        Check(!editor.SaveAsSkin(existing.generic_string(), "t_over", "default", &error) && HasText(error, "already exists") &&
+              HasText(error, "existing.skin.json"),
+              "saving onto an existing unrelated file is refused, naming the file");
+        Check(ReadAll(existing) == handWritten, "a refused overwrite leaves the file byte-identical");
+        error.clear();
+        Check(editor.SaveAsSkin(existing.generic_string(), "t_over", "default", &error, true) && error.empty() &&
+              ReadAll(existing) != handWritten && HasText(ReadAll(existing), "t_over") && !HasText(ReadAll(existing), "written by hand"),
+              "with the overwrite flag the file is replaced (comments of the old file are gone)");
     }
 
     // ---- Save as skin keeps the atlases of the skin being edited (and saves a loaded skin back to its own file).
@@ -386,6 +444,10 @@ void SkinTools()
         // Back to its own file, under its own name.
         Check(editor.SaveAsSkin((root / "src" / "t_src.skin.json").generic_string(), "t_src", "default", &error) && error.empty(),
               "a loaded skin is saved back to its own file under its own name");
+        Check(!editor.WouldOverwrite((root / "src" / "t_src.skin.json").generic_string()) &&
+              !editor.WouldOverwrite((root / "copy" / ".." / "src" / "t_src.skin.json").generic_string()) &&
+              editor.WouldOverwrite(copy.generic_string()),
+              "the file the skin was loaded from is not an overwrite however the path is spelled; another existing file is");
         const fs::path stamp = root / "src" / "t_src.skin.json";
         fs::last_write_time(stamp, fs::last_write_time(stamp) + std::chrono::seconds(30));
         UISkinMessages reload;
@@ -410,6 +472,58 @@ void SkinTools()
         again.Frame(); tools.Emit(again.ui, UIWindow_NoSavedLayout); again.ui.End();
         Check(again.ui.DrawList().Size() == plainCommands, "with skinTools off the editor window is as it was");
         Check(!tools.skinArtOpen, "the skin art panel is closed by default");
+
+        // The "Save as skin" button, by synthetic pointer input: a new name saves; the same name
+        // again is refused (file untouched) with an Overwrite button on offer; Overwrite replaces it.
+        UIStyleEditor pressed;
+        pressed.SetPath("skin-tools-overrides.json");
+        pressed.SetSkinFolder((root / "ui_pressed").generic_string());
+        pressed.Activate(MakeScreenThemeByName("t_src"), g_screenTheme, g_uiTheme);
+        pressed.open = true;
+        pressed.skinTools = true;
+        const fs::path target = root / "ui_pressed" / "t_src-edit.skin.json";
+        Fixture buttons;
+        Check(PressEditorButton(buttons, pressed, "Save as skin") && fs::exists(target) && FindDrawnText(buttons.ui, "Saved") &&
+              !FindDrawnText(buttons.ui, "Overwrite", nullptr, true),
+              "the Save as skin button writes <folder>/<skin>-edit.skin.json and says so, with no Overwrite button");
+        pressed.SetField("row.height", 41.f);
+        const std::string first = ReadAll(target);
+        Check(PressEditorButton(buttons, pressed, "Save as skin") && ReadAll(target) == first && FindDrawnText(buttons.ui, "already exists") &&
+              FindDrawnText(buttons.ui, "Overwrite", nullptr, true),
+              "pressing it again is refused: the message is shown, the file is untouched and an Overwrite button is offered");
+        Check(PressEditorButton(buttons, pressed, "Overwrite") && ReadAll(target) != first &&
+              MakeScreenThemeByName("t_src-edit").colors.row.height == 41.f && FindDrawnText(buttons.ui, "Saved") &&
+              !FindDrawnText(buttons.ui, "Overwrite", nullptr, true),
+              "the second, deliberate press (Overwrite) replaces the file; the offer goes away");
+    }
+
+    // ---- Re-activating the active skin discards unsaved editor edits (the guide says so).
+    {
+        UIStyleEditor& editor = UIStyleEditor::Get();
+        editor.SetPath("skin-tools-overrides.json");
+        std::filesystem::remove("skin-tools-overrides.json");
+        SetActiveScreenTheme("t_src");
+        editor.SetField("row.height", 61.f);
+        editor.ApplyPending(g_screenTheme, g_uiTheme);
+        Check(g_uiTheme.row.height == 61.f, "an edit reaches the live theme through ApplyPending");
+        const fs::path file = root / "src" / "t_src.skin.json";
+        fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(60));
+        UISkinMessages reload;
+        Check(UISkin_ReloadChanged(&reload) >= 1 && g_screenTheme.name == "t_src" && g_uiTheme.row.height == 44.f,
+              "a reload of the active skin's file re-activates it and drops the unsaved edit (back to the file's 44)");
+        editor.ApplyPending(g_screenTheme, g_uiTheme);
+        Check(g_uiTheme.row.height == 44.f, "and no edit is left pending");
+        editor.SetField("row.height", 62.f);
+        editor.ApplyPending(g_screenTheme, g_uiTheme);
+        Check(UISkin_LoadFile(file.generic_string()) && g_uiTheme.row.height == 44.f,
+              "loading the active skin's file again drops the unsaved edit as well");
+        // A skin saved under a NEW name does not re-activate anything: the edit stays.
+        editor.SetField("row.height", 63.f);
+        editor.ApplyPending(g_screenTheme, g_uiTheme);
+        std::string error;
+        Check(editor.SaveAsSkin((root / "fresh" / "t_fresh.skin.json").generic_string(), "t_fresh", "default", &error) &&
+              UISkin_LoadFile((root / "fresh" / "t_fresh.skin.json").generic_string()) && g_uiTheme.row.height == 63.f,
+              "saving under a new name leaves the active theme and its edits alone");
     }
 
     // ---- The border editor.
@@ -528,6 +642,31 @@ void SkinTools()
         theme.tooltipSkin.atlasName = "t_no_atlas";
         PanelFrame(f, editor, theme, -50, -50, false, false, false);
         Check(!editor.LastSkinArtView().hasImage && HasText(editor.LastSkinArtView().message, "t_no_atlas"), "an atlas that is not registered is named in the message");
+
+        // A region that is found but cannot be shown (no size, or a texture id of 0) says so instead of leaving the panel blank.
+        Write(root / "zero" / "z.png", "");
+        Write(root / "zero" / "z.json",
+              "{\"frames\":[{\"filename\":\"flat\",\"frame\":{\"x\":0,\"y\":0,\"w\":0,\"h\":16}},{\"filename\":\"ok\",\"frame\":{\"x\":0,\"y\":0,\"w\":16,\"h\":16}}],"
+              "\"meta\":{\"size\":{\"w\":16,\"h\":16}}}");
+        Check(UIAtlas_Register("t_zero", (root / "zero" / "z.png").generic_string(), (root / "zero" / "z.json").generic_string(), UIATLAS_FILTER_LINEAR),
+              "the zero-size test atlas registers");
+        theme.tooltipSkin.atlasName = "t_zero";
+        theme.tooltipSkin.regionName = "flat";
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        Check(!editor.LastSkinArtView().hasImage && HasText(editor.LastSkinArtView().message, "flat") && FindDrawnText(f.ui, "cannot be shown"),
+              "a region with no size shows a message in the panel, not a blank");
+        theme.tooltipSkin.regionName = "ok";
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        Check(editor.LastSkinArtView().hasImage && editor.LastSkinArtView().message.empty(), "the same atlas's sized region still shows its image");
+        ZeroBackend zero;
+        UIAtlas_SetTextureBackend(&zero);
+        Check(UIAtlas_Register("t_notex", (root / "zero" / "z.png").generic_string(), (root / "zero" / "z.json").generic_string(), UIATLAS_FILTER_LINEAR),
+              "the texture-less test atlas registers");
+        UIAtlas_SetTextureBackend(&backend);
+        theme.tooltipSkin.atlasName = "t_notex";
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        Check(!editor.LastSkinArtView().hasImage && HasText(editor.LastSkinArtView().message, "ok") && FindDrawnText(f.ui, "cannot be shown"),
+              "a region whose texture id is 0 shows a message in the panel, not a blank");
     }
     UIAtlas_ShutdownAll();
     UIAtlas_SetTextureBackend(nullptr);

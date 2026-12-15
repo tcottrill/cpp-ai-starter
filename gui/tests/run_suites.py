@@ -173,7 +173,7 @@ SUITES = {
             'ui_skin_file.cpp', 'ui_atlas_cache.cpp', 'screen_theme.cpp'),
         args=['FONT'], proof='proof_inspector_style'),
     'nine_slice': dict(
-        sources=[T('ui_nine_slice_test.cpp')] + core('ui_atlas_cache.cpp') + [LOG], libs=[]),
+        sources=[T('ui_nine_slice_test.cpp')] + core('ui_atlas_cache.cpp') + [LOG], libs=[], proof='proof_nine_slice'),
     'platform': dict(
         sources=[T('ui_platform_test.cpp')] + core('ui_platform.cpp', 'ui_input.cpp', 'ui_text_input_events.cpp'),
         libs=[], includes=CORE_ONLY_INCLUDES, warn=[], proof='proof_platform'),
@@ -591,6 +591,10 @@ INSPECTOR_MUTATIONS = {
     'style-exact-defaults': ('gui/core/ui_style_editor.cpp', 'edited_ = defaults_;', 'edited_ = defaults_; edited_.colors.button.padding.left = std::clamp(edited_.colors.button.padding.left, 0.f, 48.f);', 'revert restores code defaults outside curated ranges exactly'),
     'style-emit': ('gui/core/ui_style_editor.cpp', 'if (!open)\n        return;', 'return;', 'style editor emits its reusable window on caller context'),
     'editor-passive-defaults': ('gui/core/ui_style_editor.cpp', 'float value = std::clamp(Read(edited_, control), control.minimum, control.maximum);', 'float value = Read(edited_, control);', 'opening style editor does not normalize code defaults'),
+    'skin-overwrite-refusal': ('gui/core/ui_style_editor.cpp', 'if (!overwrite && WouldOverwrite(path))', 'if (false)', 'saving onto an existing unrelated file is refused, naming the file'),
+    'skin-overwrite-own-file': ('gui/core/ui_style_editor.cpp', 'if (fs::equivalent(fs::path(path), fs::path(source.file), same) && !same)', 'if (false)', 'the file the skin was loaded from is not an overwrite however the path is spelled; another existing file is'),
+    'skin-overwrite-offer': ('gui/core/ui_style_editor.cpp', 'if (!overwrite && WouldOverwrite(target.path))', 'if (false)', 'pressing it again is refused: the message is shown, the file is untouched and an Overwrite button is offered'),
+    'skin-art-blank': ('gui/core/ui_style_editor.cpp', 'view_.message = "The region \'" + skin.regionName + "\' of the atlas \'"', 'std::string ignored = "The region \'" + skin.regionName + "\' of the atlas \'"', 'a region with no size shows a message in the panel, not a blank'),
     'disabled': ('gui/core/ui_inspector.cpp', 'enabled_ = enabled;', 'enabled_ = true;', 'disabled inspector collects nothing'),
     'freeze-reopen': ('gui/core/ui_inspector.cpp', 'frozen_ = false;', '// Reopen remains frozen.', 'reopening a disabled frozen inspector starts live'),
     'stats': ('gui/core/ui_inspector.cpp', 'stats_ = { UIDrawGPUStats::LastRender(), commands, popups, states };', 'stats_ = {};', 'stats snapshot precedes inspector commands and uses actual previous draw count'),
@@ -882,7 +886,39 @@ def proof_skin_file(name, suite, workdir):
     return len(SKIN_FILE_MUTATIONS)
 
 
-PROOFS = {'proof_skin_file': proof_skin_file, 'proof_context': proof_context, 'proof_font_backend': proof_font_backend, 'proof_core_widgets': proof_core_widgets,
+NINE_SLICE_MUTATIONS = {
+    'inset-region-border': ('UIChrome_NineSliceBorder(skin, base, edge);',
+                            'for (int i = 0; i < 4; ++i) edge[i] = skin.border[i];',
+                            'text inset, cornerScale 1, region border 10 at native size: 10 + 4'),
+    'inset-scale': ('return (float)border * UIChrome_CornerDrawScale(skin, base.pxWidth, base.pxHeight, rect);',
+                    'return (float)border;',
+                    'text inset, cornerScale 1 into 300x32: the drawn corner (6) + 4'),
+}
+
+
+def proof_nine_slice(name, suite, workdir):
+    """The text inset of a skinned field uses the border the nine-slice draws: the region's own border
+    ignored, or the corner scale ignored, must fail a named check. The test source is copied beside a
+    mutated ui_widgets.h, so its quoted include finds that header first."""
+    original = read('gui/core/ui_widgets.h')
+    for mname, (before, after, expected) in NINE_SLICE_MUTATIONS.items():
+        if original.count(before) != 1:
+            raise Failure('nine_slice_%s: mutation must identify exactly one source expression' % mname)
+        mutdir = workdir / 'mutations' / mname
+        mutdir.mkdir(parents=True, exist_ok=True)
+        (mutdir / 'ui_widgets.h').write_text(original.replace(before, after), encoding='utf-8')
+        test = mutdir / 'ui_nine_slice_test.cpp'
+        shutil.copyfile(HERE / 'ui_nine_slice_test.cpp', test)
+        exe = compile_mutant(suite, workdir, mutdir, [test], ['ui_nine_slice_test'])
+        result = run_exe(exe, program_args(suite), mutdir, timeout=60)
+        (mutdir / 'test.log').write_text(result.stdout + result.stderr, encoding='utf-8')
+        if result.returncode == 0 or ('FAIL: ' + expected) not in result.stdout:
+            raise Failure('nine_slice_%s: expected assertion did not fail: %s' % (mname, expected))
+        print('RED PROVED: nine_slice_' + mname, flush=True)
+    return len(NINE_SLICE_MUTATIONS)
+
+
+PROOFS = {'proof_nine_slice': proof_nine_slice, 'proof_skin_file': proof_skin_file, 'proof_context': proof_context, 'proof_font_backend': proof_font_backend, 'proof_core_widgets': proof_core_widgets,
           'proof_inspector_style': proof_inspector_style, 'proof_platform': proof_platform,
           'proof_text_editing': proof_text_editing, 'proof_windows': proof_windows}
 

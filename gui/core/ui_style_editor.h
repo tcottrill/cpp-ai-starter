@@ -25,8 +25,19 @@ public:
     // paths made relative to the new file). False, with `error` set, when the file
     // cannot hold the theme or the name is refused; nothing is written then. A skin
     // that was loaded from a file can be saved back to that file under its own name.
+    //
+    // A file that is already there is never replaced silently: when `path` exists and
+    // is not the file the skin being edited was loaded from, SaveAsSkin returns false,
+    // `error` says the file exists, and the file is left untouched, unless the caller
+    // passes `overwrite` = true (a second, deliberate step: the editor window's
+    // "Overwrite" button). Saving a loaded skin back to its own file needs no flag.
+    // Note that a save rewrites the whole file in the saved form: comments and hex
+    // colours written by hand are replaced.
     bool SaveAsSkin(const std::string& path, const std::string& name, const std::string& baseName,
-                    std::string* error = nullptr);
+                    std::string* error = nullptr, bool overwrite = false);
+    // True when SaveAsSkin(path, ..., overwrite = false) would refuse because the file
+    // exists and is not the file the skin being edited was loaded from.
+    bool WouldOverwrite(const std::string& path) const;
     // The folder "Save as skin" in the editor window writes into.
     void SetSkinFolder(const std::string& folder) { skinFolder_ = folder; }
 
@@ -66,6 +77,12 @@ private:
     std::string path_ = "ui_theme_overrides.json";
     std::string skinFolder_ = ".";
     std::string skinName_, skinStatus_;
+    // After "Save as skin" was refused because the file exists: the file the "Overwrite"
+    // button would replace. Empty when no overwrite is on offer.
+    std::string overwritePath_;
+    struct SkinTarget { std::string name, path, base; bool nameOk = false; };
+    SkinTarget CurrentSkinTarget() const;
+    void SaveFromEditor(bool overwrite);
     int skinSlot_ = 0;
     int dragEdge_ = -1;          // 0..3 = L T R B guide being dragged, -1 none
     float dragOffset_ = 0.f;     // pointer minus guide, along the guide's axis

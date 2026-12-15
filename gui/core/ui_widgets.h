@@ -116,26 +116,52 @@ inline float UIChrome_CornerDrawScale(const UIChromeSkin& skin, int baseRegionW,
 	return s;
 }
 
+// The four border edges (left, top, right, bottom, in source pixels) a nine-patch
+// draws for `region`: the skin's own border when any of its four is non-zero,
+// else the border authored with the region in the atlas's regions file. The ONE
+// place that decides this: UIChrome_TryDrawSkinned (the drawing) and
+// UIChrome_DrawnBorderMax (the text inset) both call it, so they cannot disagree.
+inline void UIChrome_NineSliceBorder(const UIChromeSkin& skin, const UIAtlasRegion& region, int out[4])
+{
+	const bool skinBorderSet =
+		skin.border[0] != 0 || skin.border[1] != 0 ||
+		skin.border[2] != 0 || skin.border[3] != 0;
+	for (int i = 0; i < 4; ++i)
+		out[i] = skinBorderSet ? skin.border[i] : region.border[i];
+}
+
 // The largest border edge of a nine-patch skin as it is drawn into `rect`, in
-// screen pixels: skin.border times the corner scale. 0 when the skin is not an
-// enabled nine-patch or has no theme border. Unchanged (the plain border) when
-// cornerScale is 0 or the base region does not resolve.
+// screen pixels. 0 when the skin is not an enabled nine-patch or has no border.
+//
+// The rule, which the text inset of a skinned text field follows:
+//  - cornerScale > 0 and the base region resolves: exactly the border the
+//    nine-slice draws, i.e. UIChrome_NineSliceBorder (the skin's border if any of
+//    the four is set, else the region's own authored border) times
+//    UIChrome_CornerDrawScale (the same scale the drawing uses).
+//  - cornerScale 0 (or the base region does not resolve): unchanged from before
+//    skins could scale their corners: only the skin's own border counts, at scale 1,
+//    so a border written in the regions file gives no inset. Existing screens keep
+//    their text positions.
 inline float UIChrome_DrawnBorderMax(const UIChromeSkin& skin, const Rect2D& rect)
 {
 	if (!skin.enabled || !skin.isNinePatch)
 		return 0.0f;
-	const int border = (std::max)((std::max)(skin.border[0], skin.border[1]),
-		(std::max)(skin.border[2], skin.border[3]));
-	if (border <= 0)
-		return 0.0f;
-	float scale = 1.0f;
 	if (skin.cornerScale > 0.0f)
 	{
 		UIAtlasRegion base;
-		if (UIAtlas_FindRegion(skin.atlasName, skin.regionName, base) && base.texture != 0)
-			scale = UIChrome_CornerDrawScale(skin, base.pxWidth, base.pxHeight, rect);
+		if (UIChrome_FindBaseRegion(skin, base) && base.pxWidth > 0 && base.pxHeight > 0)
+		{
+			int edge[4];
+			UIChrome_NineSliceBorder(skin, base, edge);
+			const int border = (std::max)((std::max)(edge[0], edge[1]), (std::max)(edge[2], edge[3]));
+			if (border <= 0)
+				return 0.0f;
+			return (float)border * UIChrome_CornerDrawScale(skin, base.pxWidth, base.pxHeight, rect);
+		}
 	}
-	return (float)border * scale;
+	const int border = (std::max)((std::max)(skin.border[0], skin.border[1]),
+		(std::max)(skin.border[2], skin.border[3]));
+	return border > 0 ? (float)border : 0.0f;
 }
 
 // Distance a text field's text keeps from the rect edge so it clears the drawn
@@ -224,13 +250,9 @@ inline bool UIChrome_TryDrawSkinned(
 		// non-zero; otherwise take the value baked into the region by the
 		// JSON loader. AddNinePatch degenerates to AddSpriteRect when all
 		// four borders are zero.
-		const bool skinBorderSet =
-			skin.border[0] != 0 || skin.border[1] != 0 ||
-			skin.border[2] != 0 || skin.border[3] != 0;
-		const int bL = skinBorderSet ? skin.border[0] : region.border[0];
-		const int bT = skinBorderSet ? skin.border[1] : region.border[1];
-		const int bR = skinBorderSet ? skin.border[2] : region.border[2];
-		const int bB = skinBorderSet ? skin.border[3] : region.border[3];
+		int edge[4];
+		UIChrome_NineSliceBorder(skin, region, edge);
+		const int bL = edge[0], bT = edge[1], bR = edge[2], bB = edge[3];
 
 		if (skin.cornerScale > 0.0f && region.pxWidth > 0 && region.pxHeight > 0)
 		{
