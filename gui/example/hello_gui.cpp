@@ -683,6 +683,35 @@ namespace
             });
             Check([this]() { return skinCheckReady_ && demo_.SkinCheckPassed(); },
                   "a skin file changed on disk reloads when F5 is pressed and the theme shows the new colour");
+            // F5 with a folder that changes: a file that failed at start-up and was fixed, a new
+            // file (a copy of a skin under a new name) and the skin in use whose file breaks, is
+            // fixed, is renamed inside or is deleted. Scratch folder, never the skins folder.
+            for (int stage = 0; stage <= 5; ++stage)
+            {
+                static const char* const what[] = {
+                    "a scratch skins folder with one good and one bad file loads the good one and names the bad one",
+                    "F5 loads a fixed file and a new copy under a new name, lists both, and the new skin can be picked",
+                    "F5 with the file of the skin in use broken keeps it listed and in use, and names the error",
+                    "F5 with that file fixed again clears the error and loads the change",
+                    "F5 with a file renamed inside or deleted keeps its skin listed and says what is wrong",
+                    "the real skins folder is put back and the list is the real one again" };
+                if (stage <= 4)
+                    inputSteps_.push_back([this, stage]() {
+                        folderCheckReady_ = demo_.FolderCheckPrepare(stage);
+                        if (stage >= 1 && stage <= 4)
+                        {
+                            OnKeyDown(WKEY_F5, false);
+                            OnKeyUp(WKEY_F5);
+                        }
+                    });
+                Check([this, stage]() {
+                    std::string why;
+                    const bool ok = folderCheckReady_ && demo_.FolderCheckVerify(stage, &why);
+                    if (!ok)
+                        LOG_ERROR("input check detail (stage %d): %s", stage, why.c_str());
+                    return ok;
+                }, what[stage]);
+            }
             // A button click: the skinned button counts clicks.
             inputSteps_.push_back([this, rects]() { Aim(rects().skinned); });
             inputSteps_.push_back([this]() { Press(); });
@@ -778,6 +807,7 @@ namespace
         int frames_ = 0, presentedFrames_ = 0, skippedFrames_ = 0;
 
         int  checks_ = 0, skippedChecks_ = 0;
+        bool folderCheckReady_ = false;   // input script: the scratch folder check is set up
         bool skinCheckReady_ = false;   // input script: the scratch skin was written and loaded
         bool captureNext_ = false;      // input script: keep the next presented frame as a picture
         bool captureReady_ = false;

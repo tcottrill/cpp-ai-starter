@@ -98,12 +98,19 @@ target_link_libraries(hello_gui PRIVATE hello_modules)
 # The atlas and the skins folder travel with the program: next to the executable in the build folder
 # (so a run from the build folder finds them), and under share/ when installed. The skin files name
 # the atlas as "../hello_atlas.png", so the skins folder must stay beside the atlas wherever it goes.
-add_custom_command(TARGET hello_gui POST_BUILD
+# This is a target of its own that every build runs (hello_gui depends on it), not a post-build step of
+# hello_gui: an edited, added or deleted skin file is picked up by a build that changes no code.
+# The copy of the skins folder is replaced as a whole, so a deleted skin leaves the build folder too.
+add_custom_target(hello_gui_assets
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:hello_gui>"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           "${CMAKE_CURRENT_LIST_DIR}/hello_atlas.png" "${CMAKE_CURRENT_LIST_DIR}/hello_atlas.json"
           "$<TARGET_FILE_DIR:hello_gui>"
+  COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:hello_gui>/skins"
   COMMAND ${CMAKE_COMMAND} -E copy_directory
-          "${CMAKE_CURRENT_LIST_DIR}/skins" "$<TARGET_FILE_DIR:hello_gui>/skins")
+          "${CMAKE_CURRENT_LIST_DIR}/skins" "$<TARGET_FILE_DIR:hello_gui>/skins"
+  VERBATIM)
+add_dependencies(hello_gui hello_gui_assets)
 install(TARGETS hello_gui RUNTIME DESTINATION bin)
 install(FILES hello_atlas.png hello_atlas.json DESTINATION share/hello_gui)
 install(DIRECTORY skins DESTINATION share/hello_gui FILES_MATCHING PATTERN "*.skin.json")

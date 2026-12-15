@@ -94,10 +94,11 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
     // skinned button and the image are left out when the atlas is missing.
     showSwitcher_ = options.showSwitcher;
     skinFolder_ = options.skinFolder;
+    haveTextures_ = textures != nullptr;
     UIAtlas_SetTextureBackend(textures);
-    skinsLoaded_ = (textures != nullptr && !skinFolder_.empty()) ? UISkin_LoadFolder(skinFolder_, &loadMessages_) : 0;
+    skinsLoaded_ = (haveTextures_ && !skinFolder_.empty()) ? UISkin_LoadFolder(skinFolder_, &loadMessages_) : 0;
     atlasLoaded_ = ScreenTheme_IsRegistered(kSkinThemeName) && UIAtlas_IsRegistered(kAtlasName);
-    RefreshSkinNames();
+    RefreshSkinNames(false);
     UpdateStatus();
 
     // The start-up look: the dark skin with one skinned button. --skin= starts with any
@@ -151,21 +152,52 @@ void HelloDemo::Shutdown()
 
 int HelloDemo::ReloadSkins()
 {
+    // The skins already loaded are reloaded when their file changed (ReloadChanged); then
+    // the folder is read again, which also loads files that are new and files that failed
+    // before and now read well (LoadFolder treats a path it already knows as a reload).
+    // The messages of that second read replace the earlier ones: the status line shows
+    // the current state of the folder, not what was said at start-up.
     reloadMessages_.clear();
     lastReloadCount_ = UISkin_ReloadChanged(&reloadMessages_);
-    LOG_INFO("skins reloaded: %d changed", lastReloadCount_);
-    RefreshSkinNames();
+    loadMessages_.clear();
+    if (haveTextures_ && !skinFolder_.empty())
+        skinsLoaded_ = UISkin_LoadFolder(skinFolder_, &loadMessages_);
+    LOG_INFO("skins reloaded: %d changed, %d file(s) in the folder load", lastReloadCount_, skinsLoaded_);
+    RefreshSkinNames(true);
     UpdateStatus();
     return lastReloadCount_;
 }
 
-// The drop-down's list: the built-in themes, then each skin file of the folder (in file
-// name order) whose skin is registered. A file with an error registers nothing, so it
-// is not listed; its message is in the status line and the log.
-void HelloDemo::RefreshSkinNames()
+void HelloDemo::SetSkinFolder(const std::string& folder)
+{
+    skinFolder_ = folder;
+    reloadMessages_.clear();
+    loadMessages_.clear();
+    skinsLoaded_ = (haveTextures_ && !skinFolder_.empty()) ? UISkin_LoadFolder(skinFolder_, &loadMessages_) : 0;
+    RefreshSkinNames(true);
+    UpdateStatus();
+}
+
+// The drop-down's list: the built-in themes, then the skins that were listed before and
+// are still registered (a skin whose file now has an error, was renamed inside or was
+// deleted stays registered, so it stays in the list and the combo never goes blank),
+// then each skin file of the folder (in file name order) whose skin is registered and is
+// not listed yet. A file with an error registers nothing new; its message is in the
+// status line and the log. listProblems_ gets a line for each listed skin whose file is
+// gone or now says another name.
+void HelloDemo::RefreshSkinNames(bool keepListed)
 {
     namespace fs = std::filesystem;
+    const std::vector<std::string> before = skinNames_;
     skinNames_.assign(std::begin(kBuiltInThemes), std::end(kBuiltInThemes));
+    listProblems_.clear();
+    auto listed = [this](const std::string& name) {
+        return std::find(skinNames_.begin(), skinNames_.end(), name) != skinNames_.end();
+    };
+    if (keepListed)
+        for (const std::string& name : before)
+            if (!listed(name) && ScreenTheme_IsRegistered(name))
+                skinNames_.push_back(name);
     if (skinFolder_.empty())
         return;
     std::error_code ec;
@@ -177,12 +209,36 @@ void HelloDemo::RefreshSkinNames()
             files.push_back(it->path());
     }
     std::sort(files.begin(), files.end());
+    std::vector<std::string> inFolder;   // the names the files of the folder say now
     for (const fs::path& file : files)
     {
         const std::string name = SkinFileName(file);
-        if (!name.empty() && ScreenTheme_IsRegistered(name) &&
-            std::find(skinNames_.begin(), skinNames_.end(), name) == skinNames_.end())
+        if (name.empty())
+            continue;
+        inFolder.push_back(name);
+        if (ScreenTheme_IsRegistered(name) && !listed(name))
             skinNames_.push_back(name);
+    }
+    // A listed skin the folder no longer offers under its name: say why.
+    for (size_t i = std::size(kBuiltInThemes); i < skinNames_.size(); ++i)
+    {
+        const std::string& name = skinNames_[i];
+        if (std::find(inFolder.begin(), inFolder.end(), name) != inFolder.end())
+            continue;
+        UISkinInfo info;
+        if (!UISkin_Info(name, info))
+            continue;   // not from a file (nothing to report)
+        const fs::path file = fs::u8path(info.file);
+        std::error_code exists;
+        // Only skins that came from this folder (a name kept from another folder is not a problem here).
+        if (!fs::equivalent(file.parent_path(), fs::u8path(skinFolder_), exists))
+            continue;
+        const std::string leaf = file.filename().generic_u8string();
+        if (!fs::exists(file, exists))
+            listProblems_.push_back(leaf + ": file gone, skin '" + name + "' kept as loaded");
+        else if (!SkinFileName(file).empty())
+            listProblems_.push_back(leaf + ": now named '" + SkinFileName(file) + "', skin '" + name +
+                                    "' kept as loaded");
     }
 }
 
@@ -191,17 +247,28 @@ void HelloDemo::UpdateStatus()
     namespace fs = std::filesystem;
     int problems = 0;
     std::string first;
+    std::vector<std::string> seen;   // a file read by both calls of a reload says the same thing twice
     for (const UISkinMessages* list : { &loadMessages_, &reloadMessages_ })
     {
         for (const UISkinMessage& m : *list)
         {
+            const std::string file = fs::u8path(m.file).filename().generic_u8string();
+            const std::string text = file + ": " + (m.field.empty() ? "" : m.field + ": ") + m.text;
+            if (std::find(seen.begin(), seen.end(), text) != seen.end())
+                continue;
+            seen.push_back(text);
+            LOG_INFO("skin status: %s", text.c_str());
             ++problems;
             if (first.empty())
-            {
-                const std::string file = fs::u8path(m.file).filename().generic_u8string();
-                first = file + ": " + (m.field.empty() ? "" : m.field + ": ") + m.text;
-            }
+                first = text;
         }
+    }
+    for (const std::string& text : listProblems_)
+    {
+        LOG_INFO("skin status: %s", text.c_str());
+        ++problems;
+        if (first.empty())
+            first = text;
     }
     status_ = std::to_string(skinsLoaded_) + " skin file(s) loaded";
     if (skinFolder_.empty())
@@ -332,6 +399,153 @@ bool HelloDemo::SkinCheckPassed()
     std::error_code ec;
     std::filesystem::remove_all(ScratchDir(), ec);
     return lastReloadCount_ >= 1 && green.size() == 3 && green[0] < 0.01f && green[1] > 0.99f;
+}
+
+namespace
+{
+    std::filesystem::path FolderCheckDir() { return ScratchDir() / "folder"; }
+
+    std::string FolderSkinText(const std::string& name, int rowHeight, const char* extra)
+    {
+        return "{ \"skin\": 1, \"name\": \"" + name + "\", \"base\": \"windows-dark\", \"style\": { \"row.height\": " +
+               std::to_string(rowHeight) + extra + " } }\n";
+    }
+
+    // Writes a file and gives it a modification time that is surely different from every
+    // earlier one (the loader reloads a file whose time changed).
+    void WriteSkinFile(const std::filesystem::path& file, const std::string& text, int serial)
+    {
+        std::error_code ec;
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out << text;
+        }
+        std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() + std::chrono::seconds(30 * serial), ec);
+    }
+
+    bool Contains(const std::vector<std::string>& list, const std::string& name)
+    {
+        return std::find(list.begin(), list.end(), name) != list.end();
+    }
+}
+
+// The scripted check of F5 with a folder of skins that changes under the program: a new
+// file (the "copy a sample, change its name, press F5" workflow), a file that failed at
+// start-up and was fixed, a skin file that breaks, is fixed, is renamed inside or is
+// deleted. The files live in a scratch folder under the temp folder; the demo is pointed
+// at it the way --skins= does and put back afterwards.
+bool HelloDemo::FolderCheckPrepare(int stage)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path dir = FolderCheckDir();
+    const int serial = stage + 1;
+    switch (stage)
+    {
+    case 0:
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        WriteSkinFile(dir / "one.skin.json", FolderSkinText("chk-one", 30, ""), serial);
+        WriteSkinFile(dir / "two.skin.json", FolderSkinText("chk-two", 30, ", \"button.noSuchField\": 1"), serial);
+        folderCheckRealFolder_ = skinFolder_;
+        SetSkinFolder(dir.generic_u8string());
+        return SelectSkin("chk-one") && (checkTheme_ = g_screenTheme, true);
+    case 1:   // fix the bad file, and add a copy of an existing one under a new name
+        WriteSkinFile(dir / "two.skin.json", FolderSkinText("chk-two", 30, ""), serial);
+        WriteSkinFile(dir / "three.skin.json", FolderSkinText("chk-three", 30, ""), serial);
+        return true;
+    case 2:   // break the skin in use
+        WriteSkinFile(dir / "one.skin.json", "{ \"skin\": 1, \"name\": \"chk-one\", ", serial);
+        return true;
+    case 3:   // fix it again, with a change
+        WriteSkinFile(dir / "one.skin.json", FolderSkinText("chk-one", 31, ""), serial);
+        return true;
+    case 4:   // rename one inside, delete another
+        WriteSkinFile(dir / "three.skin.json", FolderSkinText("chk-three-b", 30, ""), serial);
+        fs::remove(dir / "two.skin.json", ec);
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool HelloDemo::FolderCheckVerify(int stage, std::string* why)
+{
+    auto fail = [why](const std::string& text) { if (why) *why = text; return false; };
+    const bool noProblems = status_.find("no problems") != std::string::npos;
+    switch (stage)
+    {
+    case 0:
+        if (!Contains(skinNames_, "chk-one") || Contains(skinNames_, "chk-two"))
+            return fail("after the first load the list should hold chk-one and not chk-two");
+        if (noProblems || status_.find("two.skin.json") == std::string::npos)
+            return fail("the status line should name two.skin.json: " + status_);
+        return true;
+    case 1:
+        if (!Contains(skinNames_, "chk-two"))
+            return fail("the fixed file's skin is not in the list after F5");
+        if (!Contains(skinNames_, "chk-three"))
+            return fail("the new file's skin is not in the list after F5");
+        if (!noProblems)
+            return fail("the status line still reports a problem after the fix: " + status_);
+        if (!SelectSkin("chk-three") || g_screenTheme.name != "chk-three")
+            return fail("the new skin cannot be picked");
+        if (!SelectSkin("chk-one"))
+            return fail("cannot pick chk-one");
+        checkTheme_ = g_screenTheme;
+        return true;
+    case 2:
+    {
+        if (!Contains(skinNames_, "chk-one"))
+            return fail("the skin whose file broke is gone from the list");
+        if (activeName_ != "chk-one" || g_screenTheme.name != "chk-one")
+            return fail("the skin in use changed when its file broke");
+        const std::string difference = ScreenTheme_FirstDifference(checkTheme_, g_screenTheme, 0.f);
+        if (!difference.empty())
+            return fail("the theme in use changed when its file broke: " + difference);
+        if (noProblems || status_.find("one.skin.json") == std::string::npos)
+            return fail("the status line should name one.skin.json: " + status_);
+        return true;
+    }
+    case 3:
+    {
+        if (!Contains(skinNames_, "chk-one") || activeName_ != "chk-one")
+            return fail("the fixed skin is not listed or not in use");
+        if (!noProblems)
+            return fail("the status line still reports a problem after the fix: " + status_);
+        const UIThemeField* field = UIThemeField_Find("row.height");
+        if (!field || ScreenTheme_IsRegistered("chk-one") == false ||
+            field->read(MakeScreenThemeByName("chk-one")).get<float>() != 31.f)
+            return fail("the fixed file's change (row.height 31) was not loaded");
+        return true;
+    }
+    case 4:
+    {
+        if (!Contains(skinNames_, "chk-two") || !Contains(skinNames_, "chk-three"))
+            return fail("a skin whose file was deleted or renamed inside left the list");
+        if (!Contains(skinNames_, "chk-three-b"))
+            return fail("the skin under its new name is not listed");
+        if (listProblems_.size() != 2)
+            return fail("the status line should say two files no longer give their skins, said " + std::to_string(listProblems_.size()));
+        if (noProblems)
+            return fail("the status line says no problems: " + status_);
+        return true;
+    }
+    case 5:   // put the real folder back
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(ScratchDir() / "folder", ec);
+        SetSkinFolder(folderCheckRealFolder_);
+        RefreshSkinNames(false);   // forget the scratch skins' names
+        UpdateStatus();
+        ResetToStartupSkin();
+        if (Contains(skinNames_, "chk-one") || !Contains(skinNames_, "sample-art"))
+            return fail("the list was not restored");
+        return true;
+    }
+    default:
+        return false;
+    }
 }
 
 bool HelloDemo::ModalRect(Rect2D& out)

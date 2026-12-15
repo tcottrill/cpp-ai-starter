@@ -8,6 +8,7 @@
 
 #include "MathUtils.h"
 #include "rect2d.h"
+#include "screen_theme.h"
 #include "ui_atlas_cache.h"
 #include "ui_context.h"
 #include "ui_input.h"
@@ -78,6 +79,16 @@ public:
     // SkinCheckPassed says whether the theme shows green. Both clean up after themselves.
     bool PrepareSkinCheck();
     bool SkinCheckPassed();
+    // The self-test's check of F5 with a folder that changes: a scratch folder is loaded,
+    // then in stages 1 to 4 files are added, fixed, broken, renamed inside and deleted;
+    // FolderCheckPrepare(stage) does the file changes (stage 0 also points the demo at
+    // the scratch folder), the host presses F5, FolderCheckVerify(stage, &why) says what
+    // the list, the skin in use and the status line show. Stage 5 puts the real folder back.
+    bool FolderCheckPrepare(int stage);
+    bool FolderCheckVerify(int stage, std::string* why);
+    // Loads another folder of skins, as --skins= does at start-up. The names already
+    // listed stay in the list while their skins are registered.
+    void SetSkinFolder(const std::string& folder);
 
     UIContext&           Context() { return ui_; }
     UIFontSet&           Fonts() { return fonts_; }
@@ -133,7 +144,11 @@ private:
     bool              showSwitcher_ = true;
     bool              skinListOpen_ = false;
     int               skinsLoaded_ = 0;
-    void RefreshSkinNames();
+    std::vector<std::string> listProblems_;   // listed skins whose file is gone or says another name
+    bool              haveTextures_ = false;
+    std::string       folderCheckRealFolder_;
+    ScreenTheme       checkTheme_;
+    void RefreshSkinNames(bool keepListed);
     void UpdateStatus();
 
     // Widget values (application data; the context keeps no copy).

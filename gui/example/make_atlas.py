@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MIT
 """Draws the atlas hello_gui uses: hello_atlas.png and hello_atlas.json.
 
-    python make_atlas.py
+    python make_atlas.py [--force]
 
-Standard library only. Everything is drawn here from simple shapes (a rounded
+Refuses to run while hello_atlas.json holds the art_* regions of make_art_atlas.py
+(it would drop them); --force overrides that, and make_art_atlas.py is then run
+to put the art back. Standard library only. Everything is drawn here from simple shapes (a rounded
 rectangle in three states and a star); no outside art. The PNG is 8-bit RGBA
 with straight alpha, authored in sRGB, which is how the texture loaders read
 colour art. Shapes are anti-aliased by 4 x 4 supersampling.
@@ -125,6 +127,20 @@ def png_bytes(canvas):
 
 def main():
     out = Path(__file__).resolve().parent
+    # hello_atlas.json may already hold the art_* regions that make_art_atlas.py added; writing
+    # the 144 x 112 atlas again would drop them (sample-art would then load with warnings).
+    # So this script refuses unless told to, and make_art_atlas.py is the one to run again.
+    existing = out / "hello_atlas.json"
+    if existing.exists() and "--force" not in sys.argv[1:]:
+        try:
+            known = json.loads(existing.read_text(encoding="utf-8"))
+            has_art = any(f.get("filename", "").startswith("art_") for f in known.get("frames", []))
+        except (ValueError, OSError):
+            has_art = False
+        if has_art:
+            sys.exit("make_atlas.py: hello_atlas.json holds the art_* regions of make_art_atlas.py and "
+                     "this script would drop them. Run make_art_atlas.py (it keeps the first part and "
+                     "redraws the rest), or run this script with --force and then make_art_atlas.py.")
     canvas = [(0, 0, 0, 0)] * (W * H)
     states = [
         ("button_normal", 4, 4, hexcolor(0x4C86C6), hexcolor(0x2F5F9A), hexcolor(0x16345A)),
