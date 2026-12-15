@@ -74,6 +74,11 @@ public:
     bool SamplesLoadedClean(std::string* why);
     bool SwitchRoundTrips(std::string* why);
     bool BadFileIsHarmless(std::string* why);
+    // Window art: with a skin that sets window.skin, window.titleSkin or popup.skin, the last
+    // frame's draw list holds nine-slice cells of the art region the slot names (a tiled
+    // window.skin has far more than nine), and none of them when the skin has no such slot.
+    // WindowArtCells(region) counts the sprite cells of that region of the "hello" atlas (-1: no such region).
+    int WindowArtCells(const char* region);
     // The self-test's check of the above: PrepareSkinCheck writes a scratch skin
     // (colour red), loads it, and edits the file to green; after ReloadSkins has run,
     // SkinCheckPassed says whether the theme shows green. Both clean up after themselves.

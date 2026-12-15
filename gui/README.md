@@ -362,7 +362,7 @@ A skin written by a program (`UISkin_SaveFile`, the style editor's "Save as skin
 
 ### Adding pictures
 
-A skin can draw buttons, panels, sliders, check boxes, tabs and other parts from pictures instead of plain colours. Each part is a skin slot; the slot names are the prefixes of the fields: `button.skin`, `panel.skin`, `slider.trackSkin`, `slider.thumbSkin`, `checkbox.frameSkin`, `checkbox.checkSkin`, `radio.frameSkin`, `radio.dotSkin`, `tabs.headSkin`, `tabs.pageSkin`, `dropdown.skin`, `scrollbar.trackSkin`, `scrollbar.thumbSkin`, `tooltip.skin` and `textField.skin`.
+A skin can draw buttons, panels, sliders, check boxes, tabs and other parts from pictures instead of plain colours. Each part is a skin slot; the slot names are the prefixes of the fields: `button.skin`, `panel.skin`, `slider.trackSkin`, `slider.thumbSkin`, `checkbox.frameSkin`, `checkbox.checkSkin`, `radio.frameSkin`, `radio.dotSkin`, `tabs.headSkin`, `tabs.pageSkin`, `dropdown.skin`, `scrollbar.trackSkin`, `scrollbar.thumbSkin`, `tooltip.skin`, `textField.skin`, and three for windows made with `UIContext` (see "Art on windows" below): `window.skin`, `window.titleSkin` and `popup.skin`.
 
 1. Draw all the pictures of the skin into one PNG file, the atlas, with some space between them.
 2. Write a regions file next to it that gives each picture a name and a rectangle. The format is the one Aseprite exports (a program can write it too; `example\make_atlas.py` writes one):
@@ -419,6 +419,7 @@ The corners (1, 3, 7, 9) are drawn as they are and never stretch. The top and bo
 
 - `<slot>.border.left`, `.top`, `.right` and `.bottom` are the four border sizes in pixels of the picture. `<slot>.border` sets all four at once. If all four are 0, the borders written in the regions file (`"border"`) are used.
 - `<slot>.cornerScale` sets the size the border cells are drawn at. `0` (the default) draws them at their pixel size in the picture, so a picture made for a 64 pixel tall button drawn into a 30 pixel tall one has corners that are too big. Above 0, they are drawn at the border times a scale: `1` means "the picture's own size, shrinking in proportion when the widget is smaller than the picture", `2` means twice that size, and the scale never goes above the number you give. The scale is worked out from the base region's size for every state, so hover and pressed pictures of another size draw the same corners. Use `1` when a skin has to look right on buttons of many heights. The largest value is 4.
+- `<slot>.tile` (a bool, default `false`) repeats the picture's centre instead of stretching it; see "Tiling" below.
 - `<slot>.contentInset` is used by text fields: the distance from the edge of the field to where the text may start, for art whose frame reaches past the border. `0` means the border plus 4 pixels, worked out like this. When the slot's `cornerScale` is above 0: the border exactly as the picture is drawn, that is the slot's own border if any of its four is set, else the border written in the regions file, times the corner scale of that moment (the same helper does the drawing and this, so they cannot disagree). When `cornerScale` is 0: only the slot's own border counts, at full size; a border that is written only in the regions file gives no inset (screens made before `cornerScale` existed keep their text where it was), so for such art set `<slot>.border` or `<slot>.contentInset`, or use `cornerScale` 1.
 
 #### Setting the borders by dragging them
@@ -438,6 +439,39 @@ Two things to know about saving:
 - A save writes the whole file again, in the saver's form. Comments and hexadecimal colours that were written by hand in the old file are gone (colours come back as `[r, g, b, a]` arrays), and so is anything the loader does not read. Keep a copy of a hand-written skin before saving over it.
 
 Edits that have not been saved are lost when the active skin is loaded again. Re-activating a skin sets the editor back to what the skin file holds (plus the "Save overrides" file, if you use it): that happens on `UISkin_ReloadChanged` after the file changed (the F5 reload of the example), on `UISkin_LoadFile` or `UISkin_LoadFolder` of a file that is already loaded, when a skin the active one is based on is reloaded, and on `SetActiveScreenTheme`. Saving under the skin's own name does it too: the file is written first, so what you see afterwards is what you saved. All of this applies when the active theme is that skin or one based on it. Saving under a new name re-activates nothing; the active theme and its edits stay.
+
+### Tiling: `<slot>.tile`
+
+With `nineSlice` and `<slot>.tile` set to `true`, the centre cell (5 in the drawing above) is not stretched: the centre of the picture is repeated at its drawn size (its pixels times the scale the border cells use, which is `1` when `cornerScale` is `0`) over the whole cell, starting at the cell's top-left corner. The last column and the last row are cut off, not squeezed. The top and bottom strips (2, 8) repeat sideways and the left and right strips (4, 6) repeat up and down in the same way; the corners are the same as without tiling. Use it for a textured background such as parchment, wood or a weave: give the picture a border and draw the texture in the middle. Without `nineSlice` (or with all borders 0) `tile` does nothing. The result is the same on OpenGL and Vulkan, the trimmed last row always cuts the bottom of the art.
+
+The repeats are separate rectangles in the draw list, not a texture wrap mode (the art lives in an atlas, where wrap cannot work), and the cost is one rectangle per repeat. A draw that would need more than 4096 rectangles is drawn stretched instead, and the log says so once for that slot.
+
+**Seams.** With a linearly filtered atlas, a texel next to the picture bleeds into the edge of each repeated tile when the tile does not land on whole screen pixels (a `cornerScale` other than 1, a window at a fractional position, a different framebuffer scale). Two cures, which can be used together:
+
+- leave a 1 to 2 pixel border of repeated edge pixels around the tiling art in the atlas (the pixels outside the picture's rectangle copy the picture's own edge pixels), and make the pixels of the picture next to the centre cell continue the texture, as if the tile were wrapped around;
+- register the atlas with nearest filtering (`"filter": "nearest"` in the skin's `atlases` entry).
+
+The example does the first: `make_art_atlas.py` draws a 32 x 32 weave as the centre of `art_window`, continues it into the inner part of the border, and repeats the edge pixels 2 pixels outward.
+
+### Art on windows: `window.skin`, `window.titleSkin`, `popup.skin`
+
+Windows made with the immediate-mode API (`UIContext::BeginWindow`, popups, modal popups, menus and combo lists) were drawn from the panel colours and ignored `panel.skin`, which is for retained panels (confirm dialogs, boxes, documents) and keeps that meaning. Three slots of their own put art on them. All three are off in every skin that does not set them.
+
+| Slot | What it draws |
+| --- | --- |
+| `window.skin` | the frame and body of a window (both `BeginWindow` forms), and of a modal popup (`BeginPopupModal`) |
+| `window.titleSkin` | the title bar strip: over the top `panel.titleHeight` of a window that has a title bar; over the title row of a modal. Drawn on top of the body |
+| `popup.skin` | popups that are not modal: menus, combo lists and context popups |
+
+The rules:
+
+- A slot that is not enabled, or whose art cannot be found (unknown atlas or region), draws exactly what is drawn without it. An enabled slot draws its art instead of the colour fill and border of that part. Text, separators, resize grips, scrollbars and the contents are unchanged.
+- The window that has the focus, and a modal, use the slot's `selectedRegion` when it is set, else the base region, so a skin can show which window is active.
+- `window.skin.contentInset`, when above 0, is added to the window's inner padding on all four sides (and to a modal's padding), so content stays off a thick frame. With 0 the padding is as before.
+- `cornerScale`, `border` and `tile` work as for every other slot.
+- Tooltips are not included: they keep `tooltip.skin`. Retained panels keep `panel.skin`, and the retained drop-down keeps `dropdown.skin`.
+
+The example's `skins/sample-art.skin.json` sets all three, with a tiled weave as the window body.
 
 ### Making one skin from another
 
@@ -635,6 +669,7 @@ tooltip.capturingBorder  color  default [0,0,0,0]
 tooltip.capturingText  color  default [0.99999994,0.99999994,0.99999994,1]
 button.skin.enabled  bool  default false
 button.skin.nineSlice  bool  default false
+button.skin.tile  bool  default false
 button.skin.atlas  string  default ""
 button.skin.region  string  default ""
 button.skin.hoverRegion  string  default ""
@@ -654,6 +689,7 @@ button.skin.border.bottom  number  0..256  default 0
 button.skin.border  number  0..256  default 0  (sets all four edges at once)
 panel.skin.enabled  bool  default false
 panel.skin.nineSlice  bool  default false
+panel.skin.tile  bool  default false
 panel.skin.atlas  string  default ""
 panel.skin.region  string  default ""
 panel.skin.hoverRegion  string  default ""
@@ -673,6 +709,7 @@ panel.skin.border.bottom  number  0..256  default 0
 panel.skin.border  number  0..256  default 0  (sets all four edges at once)
 slider.trackSkin.enabled  bool  default false
 slider.trackSkin.nineSlice  bool  default false
+slider.trackSkin.tile  bool  default false
 slider.trackSkin.atlas  string  default ""
 slider.trackSkin.region  string  default ""
 slider.trackSkin.hoverRegion  string  default ""
@@ -692,6 +729,7 @@ slider.trackSkin.border.bottom  number  0..256  default 0
 slider.trackSkin.border  number  0..256  default 0  (sets all four edges at once)
 slider.thumbSkin.enabled  bool  default false
 slider.thumbSkin.nineSlice  bool  default false
+slider.thumbSkin.tile  bool  default false
 slider.thumbSkin.atlas  string  default ""
 slider.thumbSkin.region  string  default ""
 slider.thumbSkin.hoverRegion  string  default ""
@@ -711,6 +749,7 @@ slider.thumbSkin.border.bottom  number  0..256  default 0
 slider.thumbSkin.border  number  0..256  default 0  (sets all four edges at once)
 checkbox.frameSkin.enabled  bool  default false
 checkbox.frameSkin.nineSlice  bool  default false
+checkbox.frameSkin.tile  bool  default false
 checkbox.frameSkin.atlas  string  default ""
 checkbox.frameSkin.region  string  default ""
 checkbox.frameSkin.hoverRegion  string  default ""
@@ -730,6 +769,7 @@ checkbox.frameSkin.border.bottom  number  0..256  default 0
 checkbox.frameSkin.border  number  0..256  default 0  (sets all four edges at once)
 checkbox.checkSkin.enabled  bool  default false
 checkbox.checkSkin.nineSlice  bool  default false
+checkbox.checkSkin.tile  bool  default false
 checkbox.checkSkin.atlas  string  default ""
 checkbox.checkSkin.region  string  default ""
 checkbox.checkSkin.hoverRegion  string  default ""
@@ -749,6 +789,7 @@ checkbox.checkSkin.border.bottom  number  0..256  default 0
 checkbox.checkSkin.border  number  0..256  default 0  (sets all four edges at once)
 radio.frameSkin.enabled  bool  default false
 radio.frameSkin.nineSlice  bool  default false
+radio.frameSkin.tile  bool  default false
 radio.frameSkin.atlas  string  default ""
 radio.frameSkin.region  string  default ""
 radio.frameSkin.hoverRegion  string  default ""
@@ -768,6 +809,7 @@ radio.frameSkin.border.bottom  number  0..256  default 0
 radio.frameSkin.border  number  0..256  default 0  (sets all four edges at once)
 radio.dotSkin.enabled  bool  default false
 radio.dotSkin.nineSlice  bool  default false
+radio.dotSkin.tile  bool  default false
 radio.dotSkin.atlas  string  default ""
 radio.dotSkin.region  string  default ""
 radio.dotSkin.hoverRegion  string  default ""
@@ -787,6 +829,7 @@ radio.dotSkin.border.bottom  number  0..256  default 0
 radio.dotSkin.border  number  0..256  default 0  (sets all four edges at once)
 tabs.headSkin.enabled  bool  default false
 tabs.headSkin.nineSlice  bool  default false
+tabs.headSkin.tile  bool  default false
 tabs.headSkin.atlas  string  default ""
 tabs.headSkin.region  string  default ""
 tabs.headSkin.hoverRegion  string  default ""
@@ -806,6 +849,7 @@ tabs.headSkin.border.bottom  number  0..256  default 0
 tabs.headSkin.border  number  0..256  default 0  (sets all four edges at once)
 tabs.pageSkin.enabled  bool  default false
 tabs.pageSkin.nineSlice  bool  default false
+tabs.pageSkin.tile  bool  default false
 tabs.pageSkin.atlas  string  default ""
 tabs.pageSkin.region  string  default ""
 tabs.pageSkin.hoverRegion  string  default ""
@@ -825,6 +869,7 @@ tabs.pageSkin.border.bottom  number  0..256  default 0
 tabs.pageSkin.border  number  0..256  default 0  (sets all four edges at once)
 dropdown.skin.enabled  bool  default false
 dropdown.skin.nineSlice  bool  default false
+dropdown.skin.tile  bool  default false
 dropdown.skin.atlas  string  default ""
 dropdown.skin.region  string  default ""
 dropdown.skin.hoverRegion  string  default ""
@@ -844,6 +889,7 @@ dropdown.skin.border.bottom  number  0..256  default 0
 dropdown.skin.border  number  0..256  default 0  (sets all four edges at once)
 scrollbar.trackSkin.enabled  bool  default false
 scrollbar.trackSkin.nineSlice  bool  default false
+scrollbar.trackSkin.tile  bool  default false
 scrollbar.trackSkin.atlas  string  default ""
 scrollbar.trackSkin.region  string  default ""
 scrollbar.trackSkin.hoverRegion  string  default ""
@@ -863,6 +909,7 @@ scrollbar.trackSkin.border.bottom  number  0..256  default 0
 scrollbar.trackSkin.border  number  0..256  default 0  (sets all four edges at once)
 scrollbar.thumbSkin.enabled  bool  default false
 scrollbar.thumbSkin.nineSlice  bool  default false
+scrollbar.thumbSkin.tile  bool  default false
 scrollbar.thumbSkin.atlas  string  default ""
 scrollbar.thumbSkin.region  string  default ""
 scrollbar.thumbSkin.hoverRegion  string  default ""
@@ -882,6 +929,7 @@ scrollbar.thumbSkin.border.bottom  number  0..256  default 0
 scrollbar.thumbSkin.border  number  0..256  default 0  (sets all four edges at once)
 tooltip.skin.enabled  bool  default false
 tooltip.skin.nineSlice  bool  default false
+tooltip.skin.tile  bool  default false
 tooltip.skin.atlas  string  default ""
 tooltip.skin.region  string  default ""
 tooltip.skin.hoverRegion  string  default ""
@@ -901,6 +949,7 @@ tooltip.skin.border.bottom  number  0..256  default 0
 tooltip.skin.border  number  0..256  default 0  (sets all four edges at once)
 textField.skin.enabled  bool  default false
 textField.skin.nineSlice  bool  default false
+textField.skin.tile  bool  default false
 textField.skin.atlas  string  default ""
 textField.skin.region  string  default ""
 textField.skin.hoverRegion  string  default ""
@@ -918,6 +967,66 @@ textField.skin.border.top  number  0..256  default 0
 textField.skin.border.right  number  0..256  default 0
 textField.skin.border.bottom  number  0..256  default 0
 textField.skin.border  number  0..256  default 0  (sets all four edges at once)
+window.skin.enabled  bool  default false
+window.skin.nineSlice  bool  default false
+window.skin.tile  bool  default false
+window.skin.atlas  string  default ""
+window.skin.region  string  default ""
+window.skin.hoverRegion  string  default ""
+window.skin.pressedRegion  string  default ""
+window.skin.selectedRegion  string  default ""
+window.skin.brightness  number  0..16  default 1
+window.skin.hoverBrightness  number  0..16  default 1.15
+window.skin.pressedBrightness  number  0..16  default 0.8
+window.skin.selectedBrightness  number  0..16  default 1
+window.skin.rotation  number  0..3  default 0
+window.skin.cornerScale  number  0..4  default 0
+window.skin.contentInset  number  0..128  default 0
+window.skin.border.left  number  0..256  default 0
+window.skin.border.top  number  0..256  default 0
+window.skin.border.right  number  0..256  default 0
+window.skin.border.bottom  number  0..256  default 0
+window.skin.border  number  0..256  default 0  (sets all four edges at once)
+window.titleSkin.enabled  bool  default false
+window.titleSkin.nineSlice  bool  default false
+window.titleSkin.tile  bool  default false
+window.titleSkin.atlas  string  default ""
+window.titleSkin.region  string  default ""
+window.titleSkin.hoverRegion  string  default ""
+window.titleSkin.pressedRegion  string  default ""
+window.titleSkin.selectedRegion  string  default ""
+window.titleSkin.brightness  number  0..16  default 1
+window.titleSkin.hoverBrightness  number  0..16  default 1.15
+window.titleSkin.pressedBrightness  number  0..16  default 0.8
+window.titleSkin.selectedBrightness  number  0..16  default 1
+window.titleSkin.rotation  number  0..3  default 0
+window.titleSkin.cornerScale  number  0..4  default 0
+window.titleSkin.contentInset  number  0..128  default 0
+window.titleSkin.border.left  number  0..256  default 0
+window.titleSkin.border.top  number  0..256  default 0
+window.titleSkin.border.right  number  0..256  default 0
+window.titleSkin.border.bottom  number  0..256  default 0
+window.titleSkin.border  number  0..256  default 0  (sets all four edges at once)
+popup.skin.enabled  bool  default false
+popup.skin.nineSlice  bool  default false
+popup.skin.tile  bool  default false
+popup.skin.atlas  string  default ""
+popup.skin.region  string  default ""
+popup.skin.hoverRegion  string  default ""
+popup.skin.pressedRegion  string  default ""
+popup.skin.selectedRegion  string  default ""
+popup.skin.brightness  number  0..16  default 1
+popup.skin.hoverBrightness  number  0..16  default 1.15
+popup.skin.pressedBrightness  number  0..16  default 0.8
+popup.skin.selectedBrightness  number  0..16  default 1
+popup.skin.rotation  number  0..3  default 0
+popup.skin.cornerScale  number  0..4  default 0
+popup.skin.contentInset  number  0..128  default 0
+popup.skin.border.left  number  0..256  default 0
+popup.skin.border.top  number  0..256  default 0
+popup.skin.border.right  number  0..256  default 0
+popup.skin.border.bottom  number  0..256  default 0
+popup.skin.border  number  0..256  default 0  (sets all four edges at once)
 button.radius  number  0..1e+03  default 0  (sets all four edges at once)
 button.radius.topLeft  number  0..1e+03  default 0
 button.radius.topRight  number  0..1e+03  default 0

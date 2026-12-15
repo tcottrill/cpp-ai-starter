@@ -167,12 +167,57 @@
         9,
         9
       ]
+    },
+    {
+      "filename": "art_window",
+      "frame": {
+        "x": 336,
+        "y": 6,
+        "w": 56,
+        "h": 56
+      },
+      "border": [
+        12,
+        12,
+        12,
+        12
+      ]
+    },
+    {
+      "filename": "art_window_title",
+      "frame": {
+        "x": 336,
+        "y": 72,
+        "w": 64,
+        "h": 32
+      },
+      "border": [
+        8,
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "filename": "art_popup",
+      "frame": {
+        "x": 408,
+        "y": 6,
+        "w": 40,
+        "h": 40
+      },
+      "border": [
+        10,
+        10,
+        10,
+        10
+      ]
     }
   ],
   "meta": {
     "app": "make_atlas.py",
     "size": {
-      "w": 328,
+      "w": 456,
       "h": 112
     }
   }

@@ -658,6 +658,19 @@ namespace
                     return captureReady_ && PictureNonBlank(capture_) && different > 100;
                 }, "the picture of the skin " + name + " is not blank and differs from the start-up picture");
             }
+            // Window art: sample-art puts art on the window, its title strip and (when one is open)
+            // popups; sample-colours has none of those slots.
+            inputSteps_.push_back([this]() { demo_.SelectSkin("sample-art"); });
+            inputSteps_.push_back([]() {});
+            Check([this]() {
+                const int body = demo_.WindowArtCells("art_window"), title = demo_.WindowArtCells("art_window_title");
+                LOG_INFO("window art cells: body %d, title %d", body, title);
+                return body > 9 && title >= 9;
+            }, "with sample-art the windows are drawn with art: a tiled body (many cells) and a title strip");
+            inputSteps_.push_back([this]() { demo_.SelectSkin("sample-colours"); });
+            inputSteps_.push_back([]() {});
+            Check([this]() { return demo_.WindowArtCells("art_window") == 0 && demo_.WindowArtCells("art_window_title") == 0; },
+                  "with sample-colours no window art is drawn");
             inputSteps_.push_back([this]() { demo_.ResetToStartupSkin(); });
             inputSteps_.push_back([]() {});
             inputSteps_.push_back([this, rects]() { Aim(rects().skinCombo); });

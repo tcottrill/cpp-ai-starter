@@ -14,6 +14,14 @@
   // the base skin is written (the brightness lines set the hover and pressed
   // brightness to 1 and to 1.1 and 0.9 where the default is 1.15 and 0.8).
   // A slot with no region of its own for a state uses its base region.
+  //
+  // The last three slots put art on windows made with UIContext::BeginWindow:
+  // window.skin is the frame and body of a window (and of a modal popup),
+  // window.titleSkin the strip over its title bar, popup.skin menus and combo lists.
+  // "tile": true repeats the centre of art_window (a 32 x 32 weave) over the whole
+  // window instead of stretching it; the corners and the thin frame stay as drawn.
+  // contentInset 4 keeps the content off the frame (it is added to the padding).
+  // A slot that is off, or whose art is missing, draws the plain colours.
   "skin": 1,
   "name": "sample-art",
   "base": "sample-colours",
@@ -64,6 +72,26 @@
 
     "checkbox.checkSkin.enabled": true,
     "checkbox.checkSkin.atlas": "hello",
-    "checkbox.checkSkin.region": "art_check_mark"
+    "checkbox.checkSkin.region": "art_check_mark",
+
+    "window.skin.enabled": true,
+    "window.skin.atlas": "hello",
+    "window.skin.region": "art_window",
+    "window.skin.nineSlice": true,
+    "window.skin.tile": true,
+    "window.skin.cornerScale": 1,
+    "window.skin.contentInset": 4,
+
+    "window.titleSkin.enabled": true,
+    "window.titleSkin.atlas": "hello",
+    "window.titleSkin.region": "art_window_title",
+    "window.titleSkin.nineSlice": true,
+    "window.titleSkin.cornerScale": 1,
+
+    "popup.skin.enabled": true,
+    "popup.skin.atlas": "hello",
+    "popup.skin.region": "art_popup",
+    "popup.skin.nineSlice": true,
+    "popup.skin.cornerScale": 1
   }
 }

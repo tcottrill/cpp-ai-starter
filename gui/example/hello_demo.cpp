@@ -14,6 +14,7 @@
 #include "screen_theme.h"
 #include "sys_log.h"
 #include "ui_draw.h"
+#include "ui_atlas_cache.h"
 #include "ui_skin_file.h"
 #include "ui_theme_fields.h"
 
@@ -546,6 +547,27 @@ bool HelloDemo::FolderCheckVerify(int stage, std::string* why)
     default:
         return false;
     }
+}
+
+int HelloDemo::WindowArtCells(const char* region)
+{
+    UIAtlasRegion found;
+    if (!UIAtlas_FindRegion(kAtlasName, region, found))
+        return -1;
+    int cells = 0;
+    for (const UIDrawCommand& cmd : ui_.DrawList().Commands())
+    {
+        if (cmd.type != UIDrawCommandType::SpriteRect || cmd.spriteRect.texture != found.texture)
+            continue;
+        const Vec4& uv = cmd.spriteRect.uv;
+        const float u0 = (std::min)(found.uv.x, found.uv.z), u1 = (std::max)(found.uv.x, found.uv.z);
+        const float v0 = (std::min)(found.uv.y, found.uv.w), v1 = (std::max)(found.uv.y, found.uv.w);
+        const float e = 1e-5f;
+        if ((std::min)(uv.x, uv.z) >= u0 - e && (std::max)(uv.x, uv.z) <= u1 + e &&
+            (std::min)(uv.y, uv.w) >= v0 - e && (std::max)(uv.y, uv.w) <= v1 + e)
+            ++cells;
+    }
+    return cells;
 }
 
 bool HelloDemo::ModalRect(Rect2D& out)
