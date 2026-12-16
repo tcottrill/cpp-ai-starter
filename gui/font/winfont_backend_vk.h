@@ -158,6 +158,16 @@ private:
     VkPipelineLayout      m_pipeLayout = VK_NULL_HANDLE;
     VkDescriptorPool      m_descPool   = VK_NULL_HANDLE;
 
+    // Sets of destroyed atlases. They go to a later atlas once every frame that
+    // could still use them has finished: kFramesInFlight frame contexts later.
+    struct RetiredSets
+    {
+        VkDescriptorSet sets[VkContext::kFramesInFlight]{};
+        uint64_t        frame = 0;
+    };
+    std::vector<RetiredSets> m_retiredSets;
+    uint64_t                 m_frameCount = 0;
+
     // Pipeline variants keyed on the open pass (VK_ActivePipelineKey): text
     // draws in the sRGB scene-RT pass (HUD text), the swapchain
     // and the HDR scene image. Init prewarms the two screen keys; any

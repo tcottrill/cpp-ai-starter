@@ -154,6 +154,8 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
         LOG_ERROR("--text: no text look named \"%s\"", options.textLook.c_str());
     bakedQuality_ = WantedQuality();
     fonts_.SetQualityAll(bakedQuality_);
+    // Characters the font does not have (Japanese, symbols, ...) come from the system's fonts.
+    LOG_INFO("%d fallback font(s) found", winfont::AddSystemFallbackFonts());
     const char* ttf = options.fontPath.c_str();
     if (!fonts_.InitUI(18, ttf) || !fonts_.InitHUD(16, ttf) ||
         !fonts_.InitTitle(30, ttf) || !fonts_.InitDebug(14, ttf))
@@ -397,7 +399,7 @@ void HelloDemo::DrawMoreWidgets()
         static const char* const rows[][4] = {
             { "0: video", "hevc", "", "Main picture" },
             { "1: audio", "truehd\n7.1, 48000 Hz", "eng", "Surround" },
-            { "2: audio", "ac3", "fra", "Commentary" },
+            { "2: audio", "ac3", "fra", "Version fran\xC3\xA7" "aise, \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E" },
         };
         ui_.TableColumn("Track");
         ui_.TableColumn("Codec / format");

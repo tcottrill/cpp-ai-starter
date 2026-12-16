@@ -336,6 +336,7 @@ void VulkanFontBackend::Shutdown(VkContext& ctx)
             a.descSets[i] = VK_NULL_HANDLE;
     }
     m_atlases.clear();
+    m_retiredSets.clear();
     m_currentAtlas = 0;
 
     // Per-frame VBOs.
@@ -381,6 +382,7 @@ void VulkanFontBackend::SetFrameContext(VkContext& ctx, VkCommandBuffer cmd,
     // reset its append-tail back to zero. (Buffers replaced by growth are
     // vk_core's deferred destroy to free, not ours.)
     m_vboByteTail[frameIndex] = 0;
+    ++m_frameCount;
 }
 
 void VulkanFontBackend::SetScreenSize(int w, int h)
@@ -454,7 +456,14 @@ bool VulkanFontBackend::AllocateAndWriteAtlasDescriptors(VkContext& ctx, AtlasEn
     ai.descriptorSetCount = VkContext::kFramesInFlight;
     ai.pSetLayouts        = layouts;
 
-    if (ctx.vkAllocateDescriptorSets_(ctx.device, &ai, a.descSets) != VK_SUCCESS)
+    bool reused = false;
+    if (!m_retiredSets.empty() && m_frameCount > m_retiredSets.front().frame + VkContext::kFramesInFlight)
+    {
+        memcpy(a.descSets, m_retiredSets.front().sets, sizeof(a.descSets));
+        m_retiredSets.erase(m_retiredSets.begin());
+        reused = true;
+    }
+    if (!reused && ctx.vkAllocateDescriptorSets_(ctx.device, &ai, a.descSets) != VK_SUCCESS)
     {
         LOG_ERROR("winfont(VK): vkAllocateDescriptorSets (atlas) failed -- pool exhausted?");
         return false;
@@ -671,14 +680,12 @@ void VulkanFontBackend::DestroyAtlas(AtlasId atlas)
     AtlasEntry& a = it->second;
     ReleaseAtlasObjects(*m_ctx, a.img, a.sampler);
 
-    // Descriptor sets owned by this atlas are NOT explicitly freed -- the
-    // descriptor pool was created without VK_DESCRIPTOR_POOL_CREATE_FREE_
-    // DESCRIPTOR_SET_BIT, so individual sets cannot be freed. They stay
-    // allocated in the pool until the pool itself is destroyed in
-    // Shutdown(). For the typical use case (atlases live for the program
-    // lifetime) this is fine. If atlas churn is ever introduced, recreate
-    // the pool with FREE_DESCRIPTOR_SET_BIT and call vkFreeDescriptorSets
-    // here.
+    // Its descriptor sets are kept for a later atlas (a UI scale change and new
+    // characters replace atlases while the program runs, and the pool is fixed).
+    RetiredSets retired;
+    memcpy(retired.sets, a.descSets, sizeof(retired.sets));
+    retired.frame = m_frameCount;
+    m_retiredSets.push_back(retired);
 
     m_atlases.erase(it);
 

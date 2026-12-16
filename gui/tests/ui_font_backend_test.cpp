@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 class CountingBackend : public winfont::IFontBackend
 {
@@ -26,8 +28,10 @@ public:
 	}
 	void DestroyAtlas(AtlasId id) override { ++destroyed; lastDestroyed = id; }
 	void BindAtlas(AtlasId) override {}
-	void BeginPass(const winfont::Mat4&, AtlasId) override {}
-	void DrawGeometry(const winfont::FontVertex*, size_t) override {}
+	AtlasId bound = 0;
+	std::vector<std::pair<AtlasId, size_t>> draws;   // atlas and quads of each batch
+	void BeginPass(const winfont::Mat4&, AtlasId id) override { bound = id; }
+	void DrawGeometry(const winfont::FontVertex*, size_t n) override { draws.push_back({ bound, n / 6 }); }
 	void EndPass() override {}
 	void SetScissor(int, int, int, int) override {}
 	void DisableScissor() override {}
@@ -233,6 +237,68 @@ int main(int argc, char** argv)
 		winfont::Font unbaked;
 		Check(!unbaked.Rebake(), "Rebake on a font that was never baked returns false");
 		set.Destroy();
+	}
+
+	// ---- Characters outside plain ASCII ----
+	{
+		CountingBackend a;
+		winfont::Font font;
+		font.SetBackend(&a);
+		Check(font.InitFromFile(20.0f, path) && a.created == 1, "a font bakes one atlas at start");
+		const auto width = [&](const char* s) { return font.MeasureTextWidthScaled(s, 1.0f); };
+		Check(width("fran\xC3\xA7" "ais") > width("franais") + 4.0f, "an accented letter has its width");
+		Check(width("\xD0\x96") > 6.0f && width("\xCE\xA9") > 6.0f, "Cyrillic and Greek letters have a width");
+		Check(width("a\xE2\x80\x8B" "b") == width("ab"), "a zero width space has none");
+		Check(width("a\xFF" "b") > width("ab"), "a byte that is not UTF-8 shows a replacement");
+		Check(width("abc\xC3") > width("abc"), "a cut off character at the end is safe");
+		Check(width("\xF3\xB0\x80\x80") > 0.0f, "a character no font has shows a replacement");
+		Check(a.created == 1, "measuring sends nothing to the backend");
+
+		font.SetScreenSize(800, 600);
+		const winfont::IFontBackend::AtlasId main = a.lastCreated;
+		const Vec4 white(1.0f, 1.0f, 1.0f, 1.0f);
+		winfont::Mat4 m{};
+		font.Begin(m);
+		font.DrawTextScaled(0, 0, white, 1.0f, "abc");
+		font.End();
+		Check(a.draws.size() == 1 && a.draws[0].first == main && a.draws[0].second == 3 && a.created == 1,
+			"plain text is drawn from the main atlas alone, as before");
+		a.draws.clear();
+		font.Begin(m);
+		font.DrawTextScaled(0, 0, white, 1.0f, "a\xC3\xA9\xC3\xA8 b");
+		font.End();
+		Check(a.created == 2 && a.draws.size() == 2 && a.draws[0].first == main && a.draws[0].second == 3 &&
+			a.draws[1].first == a.lastCreated && a.draws[1].second == 2, "accented letters come from a second atlas, made once");
+		Check(a.bound == main, "the pass goes back to the main atlas");
+		font.Begin(m); font.DrawTextScaled(0, 0, white, 1.0f, "\xC3\xA9"); font.End();
+		Check(a.created == 2, "a known character needs no new atlas");
+		font.Begin(m); font.DrawTextScaled(0, 0, white, 1.0f, "\xC3\xB6"); font.End();
+		Check(a.created == 3 && a.destroyed == 1, "a new character replaces the second atlas");
+
+		const float before = width("\xC3\xA9");
+		font.bakeScale = 1.5f;
+		Check(font.Rebake() && std::fabs(width("\xC3\xA9") - before) < 0.01f, "a bake for another scale keeps the widths");
+		Check(a.destroyed == 3, "and releases both atlases");
+
+#ifdef _WIN32
+		const bool japanese = winfont::AddFallbackFont("C:/Windows/Fonts/msgothic.ttc") || winfont::AddFallbackFont("C:/Windows/Fonts/YuGothM.ttc");
+		if (japanese)
+		{
+			winfont::Font other;
+			other.SetBackend(&a);
+			other.InitFromFile(20.0f, path);
+			const float kanji = other.MeasureTextWidthScaled("\xE6\x97\xA5\xE6\x9C\xAC", 1.0f);
+			Check(kanji > 24.0f && kanji < 48.0f, "Japanese comes from a fallback font at the same size");
+			bool room = true;
+			for (int c = 0x4E00; c < 0x4E00 + 900; ++c)
+				room = room && other.FindExtra(c) != nullptr;
+			Check(room && other.pages.size() > 1, "many characters take further atlases");
+			other.Destroy();
+		}
+		else std::printf("SKIP: no Japanese font on this machine\n");
+#endif
+		Check(!winfont::AddFallbackFont("no-such-font.ttf"), "a fallback font that does not exist is not added");
+		font.Destroy();
 	}
 
 	// ---- Bytes that are not a font at all: init returns false and does not crash ----

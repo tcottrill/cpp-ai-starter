@@ -395,6 +395,11 @@ namespace
             // At 3 the canvas is 320x180: the panel is squeezed and the button is out of view.
             const bool click = std::strcmp(choices[stage_], "3") != 0;
             constexpr int kSettle = 24;
+            if (burst_ > 0)
+            {
+                StepBurst(window);
+                return;
+            }
             UIFontSet& fonts = demo_.Fonts();
             const char* const sample = "Text of the same width at every scale";
             if (stageFrame_ == 0)
@@ -448,6 +453,26 @@ namespace
             stageFrame_ = 0;
             if (++stage_ >= static_cast<int>(std::size(choices)))
             {
+                burst_ = 40;   // see below
+                return;
+            }
+        }
+
+        // Many bakes, one per frame: a backend must not run out of anything.
+        void StepBurst(ISystemWindow& window)
+        {
+            if (--burst_ > 0)
+            {
+                demo_.SetScaleChoice(burst_ % 2 ? "1" : "1.25");
+                return;
+            }
+            {
+                ++checks_;
+                const UIFontSet& fonts = demo_.Fonts();
+                if (!fonts.ui->initialized || !fonts.hud->initialized || !fonts.title->initialized || !fonts.debug->initialized)
+                    Fail("a font was lost after 40 scale changes");
+                else
+                    LOG_INFO("scale check: 40 scale changes in 40 frames, every font still there (%d bakes)", demo_.FontBakes());
                 step_ = Step::Done;
                 window.RequestQuit(failed_ ? 1 : 0);
             }
@@ -970,6 +995,7 @@ namespace
         std::vector<std::function<void()>> inputSteps_;
         size_t inputIndex_ = 0;
         int    inputWait_ = 0;
+        int   burst_ = 0;
         int   bakesBefore_ = 0, clicksBefore_ = 0;   // scale script
         float scaleBefore_ = 1.f, width100_ = 0.f;
         Rect2D panel100_;

@@ -46,6 +46,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <fstream>
 #include <cmath>
@@ -466,11 +467,7 @@ namespace winfont
 			// scissor state before swapping to the new one. Guarantees that each
 			// DrawText* call renders under the clip active at the moment it was
 			// issued.
-			if (!verts.empty())
-			{
-				activeBackend->DrawGeometry(verts.data(), verts.size());
-				verts.clear();
-			}
+			Flush();
 #else
 			// Legacy behavior. If pending vertices exist at a clip change, warn
 			// exactly once per run so the bug doesn't stay silent. The warning
@@ -491,7 +488,22 @@ namespace winfont
 			}
 #endif
 
-			if (clipStack.empty())
+			SendClip(activeBackend, clipStack);
+		}
+
+		// The scissor for the top of a clip stack. `sent` remembers it, because an atlas
+		// change inside a pass has to set it again.
+		void SendClip(IFontBackend* activeBackend, const std::vector<ClipRect>& stack)
+		{
+			clipSent = !stack.empty();
+			if (clipSent)
+				sentClip = stack.back();
+			ResendClip(activeBackend);
+		}
+
+		void ResendClip(IFontBackend* activeBackend)
+		{
+			if (!clipSent)
 			{
 				activeBackend->DisableScissor();
 				return;
@@ -503,7 +515,7 @@ namespace winfont
 				return;
 			}
 
-			const ClipRect& r = clipStack.back();
+			const ClipRect& r = sentClip;
 
 			// Convert top-left UI space to y-up framebuffer space for GL-style
 			// scissor. Vulkan backends typically want the same convention or
@@ -615,6 +627,96 @@ namespace winfont
 		IFontBackend::AtlasId atlas = 0;
 		bool initialized = false;
 
+		ClipRect sentClip;
+		bool clipSent = false;
+
+		// ---- Characters outside plain ASCII ---------------------------------
+		//
+		// The main atlas holds 32..126 and is made when the font is baked. Any other
+		// character is rasterised the first time it is measured or drawn, from this
+		// font or, when it has none, from the fallback fonts (AddFallbackFont), onto
+		// extra atlases ("pages"). A page is sent to the backend again when it has
+		// gained characters, at most once per flush. No shaping: a character is one
+		// picture, so Arabic and Indic scripts are shown unjoined and in memory order.
+
+		struct GlyphPage
+		{
+			int size = 0;
+			std::vector<uint8_t> pixels;
+			stbtt_pack_context pack{};
+			bool packing = false, dirty = false;
+			IFontBackend::AtlasId atlas = 0;
+			std::vector<FontVertex> verts;
+			GlyphPage() = default;
+			GlyphPage(const GlyphPage&) = delete;
+			GlyphPage& operator=(const GlyphPage&) = delete;
+			~GlyphPage() { if (packing) stbtt_PackEnd(&pack); }
+		};
+		static constexpr int kMainAtlas = -2;   // ExtraGlyph::page: drawn from the main atlas
+		static constexpr int kNoPicture = -1;   // a space
+		static constexpr size_t kMaxPages = 8;  // some thousand CJK characters at 4K sizes
+		struct ExtraGlyph
+		{
+			stbtt_packedchar glyph{};           // metrics in logical pixels, like packed[]
+			int  page = kNoPicture;
+			bool foreign = false;               // from a fallback font
+			bool ignore = false;                // invisible: a joiner, a byte order mark
+		};
+		mutable std::unordered_map<int, ExtraGlyph> extras;
+		mutable std::vector<std::unique_ptr<GlyphPage>> pages;
+
+		// The character at p; moves p past it. A byte that is not UTF-8 gives U+FFFD.
+		static int NextCodepoint(const unsigned char*& p)
+		{
+			const unsigned c = *p++;
+			if (c < 0x80)
+				return (int)c;
+			const int more = (c >= 0xC2 && c <= 0xDF) ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c >= 0xF0 && c <= 0xF4) ? 3 : 0;
+			if (!more)
+				return 0xFFFD;
+			unsigned value = c & (0x3Fu >> more);
+			for (int i = 0; i < more; ++i)
+			{
+				if ((p[i] & 0xC0) != 0x80)   // also stops at the end of the string
+					return 0xFFFD;
+				value = (value << 6) | (p[i] & 0x3Fu);
+			}
+			if ((more == 2 && value < 0x800) || (more == 3 && value < 0x10000) || value > 0x10FFFF ||
+				(value >= 0xD800 && value <= 0xDFFF))
+				return 0xFFFD;
+			p += more;
+			return (int)value;
+		}
+
+		static bool IsInvisible(int c)
+		{
+			return c < kFirst || (c >= 127 && c < 160) || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202E) ||
+				(c >= 0x2060 && c <= 0x2064) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF;
+		}
+
+		// The glyph of a character that is not on the main atlas; nullptr: draw nothing.
+		const ExtraGlyph* FindExtra(int codepoint) const
+		{
+			const auto known = extras.find(codepoint);
+			if (known != extras.end())
+				return known->second.ignore ? nullptr : &known->second;
+			ExtraGlyph& entry = extras[codepoint];
+			if (IsInvisible(codepoint))
+			{
+				entry.ignore = true;
+				return nullptr;
+			}
+			if (!MakeGlyph(codepoint, entry) && !MakeGlyph(0xFFFD, entry))
+			{
+				entry = ExtraGlyph{};
+				entry.glyph = packed['?' - kFirst];
+				entry.page = kMainAtlas;
+			}
+			return &entry;
+		}
+
+		bool MakeGlyph(int codepoint, ExtraGlyph& out) const;   // below, after the fallback list
+
 		// ---- Destroy ---------------------------------------------------------
 
 		void Destroy()
@@ -623,6 +725,11 @@ namespace winfont
 			if (activeBackend && atlas)
 				activeBackend->DestroyAtlas(atlas);
 			atlas = 0;
+			for (auto& page : pages)
+				if (activeBackend && page->atlas)
+					activeBackend->DestroyAtlas(page->atlas);
+			pages.clear();
+			extras.clear();
 
 			verts.clear();
 			ttfBytes.clear();
@@ -889,6 +996,8 @@ namespace winfont
 
 			currentMVP = mvp;
 			verts.clear();
+			for (auto& page : pages)
+				page->verts.clear();
 
 			activeBackend->BeginPass(currentMVP, atlas);
 			ApplyCurrentClip();
@@ -920,11 +1029,43 @@ namespace winfont
 		void Flush()
 		{
 			IFontBackend* activeBackend = GetBackend();
-			if (!initialized || !activeBackend || verts.empty())
+			if (!initialized || !activeBackend)
 				return;
 
-			activeBackend->DrawGeometry(verts.data(), verts.size());
+			if (!verts.empty())
+				activeBackend->DrawGeometry(verts.data(), verts.size());
 			verts.clear();
+
+			// Then the characters that live on other atlases, one pass each.
+			bool switched = false;
+			for (auto& entry : pages)
+			{
+				GlyphPage& page = *entry;
+				if (page.verts.empty())
+					continue;
+				if (page.dirty)
+				{
+					page.dirty = false;
+					if (page.atlas)
+						activeBackend->DestroyAtlas(page.atlas);
+					page.atlas = activeBackend->CreateAtlas(page.pixels.data(), page.size, page.size);
+				}
+				if (page.atlas)
+				{
+					activeBackend->EndPass();
+					activeBackend->BeginPass(currentMVP, page.atlas);
+					ResendClip(activeBackend);
+					activeBackend->DrawGeometry(page.verts.data(), page.verts.size());
+					switched = true;
+				}
+				page.verts.clear();
+			}
+			if (switched)
+			{
+				activeBackend->EndPass();
+				activeBackend->BeginPass(currentMVP, atlas);
+				ResendClip(activeBackend);
+			}
 		}
 
 		// ---- Geometry building ----------------------------------------------
@@ -989,9 +1130,9 @@ namespace winfont
 				cy = SnapCoord(cy, true);
 			int prevCodepoint = 0;
 
-			for (const unsigned char* p = (const unsigned char*)s; *p; ++p)
+			for (const unsigned char* p = (const unsigned char*)s; *p;)
 			{
-				int codepoint = (int)(*p);
+				const int codepoint = NextCodepoint(p);
 
 				if (codepoint == '\n')
 				{
@@ -1003,15 +1144,22 @@ namespace winfont
 					continue;
 				}
 
+				const ExtraGlyph* extra = nullptr;
 				if (codepoint < kFirst || codepoint >= (kFirst + kCount))
 				{
-					prevCodepoint = 0;
-					continue;
+					extra = FindExtra(codepoint);
+					if (!extra)
+					{
+						prevCodepoint = 0;
+						continue;
+					}
+					if (extra->foreign)
+						prevCodepoint = 0;   // no kerning between two fonts
 				}
 
 				cx += GetKerningAdvance(prevCodepoint, codepoint, scale);
 
-				const stbtt_packedchar& bc = packed[codepoint - kFirst];
+				const stbtt_packedchar& bc = extra ? extra->glyph : packed[codepoint - kFirst];
 
 				// With the pack API the quad extent comes from xoff2/yoff2
 				// (logical pixels), NOT from the atlas rect size: oversampled
@@ -1023,15 +1171,27 @@ namespace winfont
 				float x1 = cx + bc.xoff2 * scale;
 				float y1 = cy + bc.yoff2 * scale;
 
-				float u0 = (float)bc.x0 / (float)atlasW;
-				float v0 = (float)bc.y0 / (float)atlasH;
-				float u1 = (float)bc.x1 / (float)atlasW;
-				float v1 = (float)bc.y1 / (float)atlasH;
+				if (extra && extra->page >= 0)
+				{
+					// Its picture is on another atlas: queue it there.
+					GlyphPage& page = *pages[(size_t)extra->page];
+					const float inv = 1.0f / (float)page.size;
+					verts.swap(page.verts);
+					DrawGlyphQuad(x0, y0, x1, y1, bc.x0 * inv, bc.y0 * inv, bc.x1 * inv, bc.y1 * inv, color);
+					verts.swap(page.verts);
+				}
+				else if (!extra || extra->page == kMainAtlas)
+				{
+					float u0 = (float)bc.x0 / (float)atlasW;
+					float v0 = (float)bc.y0 / (float)atlasH;
+					float u1 = (float)bc.x1 / (float)atlasW;
+					float v1 = (float)bc.y1 / (float)atlasH;
 
-				DrawGlyphQuad(x0, y0, x1, y1, u0, v0, u1, v1, color);
+					DrawGlyphQuad(x0, y0, x1, y1, u0, v0, u1, v1, color);
+				}
 
 				cx += bc.xadvance * scale;
-				prevCodepoint = codepoint;
+				prevCodepoint = extra && extra->foreign ? 0 : codepoint;
 			}
 		}
 
@@ -1073,9 +1233,9 @@ namespace winfont
 			float maxWidth = 0.0f;
 			int prevCodepoint = 0;
 
-			for (const unsigned char* p = (const unsigned char*)s; *p; ++p)
+			for (const unsigned char* p = (const unsigned char*)s; *p;)
 			{
-				int codepoint = (int)(*p);
+				const int codepoint = NextCodepoint(p);
 
 				if (codepoint == '\n')
 				{
@@ -1086,14 +1246,25 @@ namespace winfont
 					continue;
 				}
 
+				const ExtraGlyph* extra = nullptr;
 				if (codepoint < kFirst || codepoint >= (kFirst + kCount))
 				{
-					prevCodepoint = 0;
-					continue;
+					extra = FindExtra(codepoint);
+					if (!extra)
+					{
+						prevCodepoint = 0;
+						continue;
+					}
+					if (extra->foreign)
+					{
+						cx += extra->glyph.xadvance * scale;
+						prevCodepoint = 0;
+						continue;
+					}
 				}
 
 				cx += GetKerningAdvance(prevCodepoint, codepoint, scale);
-				cx += packed[codepoint - kFirst].xadvance * scale;
+				cx += (extra ? extra->glyph : packed[codepoint - kFirst]).xadvance * scale;
 				prevCodepoint = codepoint;
 			}
 
@@ -1266,6 +1437,157 @@ namespace winfont
 			DrawTextScaled(x, y, color, scale, s);
 		}
 	};
+
+	// ---- Fallback fonts -------------------------------------------------------
+	// Asked in order for a character the font itself does not have. A file is read
+	// when a character first needs it. Add them once at start-up, before text is drawn.
+	struct FallbackFont
+	{
+		std::string path;
+		bool tried = false, usable = false;
+		std::vector<uint8_t> bytes;
+		stbtt_fontinfo info{};
+
+		bool Load()
+		{
+			if (tried)
+				return usable;
+			tried = true;
+			const int offset = ReadFileBytes(path.c_str(), bytes) && bytes.size() >= 16
+				? stbtt_GetFontOffsetForIndex(bytes.data(), 0) : -1;
+			usable = offset >= 0 && stbtt_InitFont(&info, bytes.data(), offset) != 0;
+			if (usable)
+				LOG_INFO("winfont: fallback font %s", path.c_str());
+			else
+			{
+				LOG_ERROR("winfont: fallback font %s cannot be used", path.c_str());
+				bytes.clear();
+			}
+			return usable;
+		}
+	};
+
+	inline std::vector<std::unique_ptr<FallbackFont>>& FallbackFonts()
+	{
+		static std::vector<std::unique_ptr<FallbackFont>> fonts;
+		return fonts;
+	}
+
+	// False when the file does not exist or is already in the list.
+	inline bool AddFallbackFont(const char* path)
+	{
+		if (!path || !path[0] || !std::ifstream(path, std::ios::binary))
+			return false;
+		for (const auto& font : FallbackFonts())
+			if (font->path == path)
+				return false;
+		FallbackFonts().push_back(std::make_unique<FallbackFont>());
+		FallbackFonts().back()->path = path;
+		return true;
+	}
+
+	// The fonts a Windows or Linux system usually has for Western, Japanese, Chinese,
+	// Korean, Thai and symbol characters. Returns how many were found. Japanese comes before
+	// Chinese, which decides the look of characters both use; add another font first to
+	// change that.
+	inline int AddSystemFallbackFonts()
+	{
+		static const char* const paths[] = {
+#ifdef _WIN32
+			"C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/msgothic.ttc",
+			"C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/simsun.ttc", "C:/Windows/Fonts/malgun.ttf",
+			"C:/Windows/Fonts/LeelawUI.ttf", "C:/Windows/Fonts/seguisym.ttf",
+#else
+			"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+			"/usr/share/fonts/TTF/DejaVuSans.ttf", "/run/host/fonts/truetype/dejavu/DejaVuSans.ttf",
+			"/run/host/fonts/TTF/DejaVuSans.ttf",
+			"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+			"/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+			"/run/host/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/run/host/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+			"/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf", "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
+			"/run/host/fonts/noto/NotoSansSymbols2-Regular.ttf",
+#endif
+		};
+		int found = 0;
+		for (const char* path : paths)
+			found += AddFallbackFont(path) ? 1 : 0;
+		return found;
+	}
+
+	// Rasterises one character onto a page. False when no font has it or no page has room.
+	inline bool Font::MakeGlyph(int codepoint, ExtraGlyph& out) const
+	{
+		if (!fontInfoValid)
+			return false;
+		const float factor = (float)((supersample < 1) ? 1 : supersample) * EffectiveBakeScale();
+		const stbtt_fontinfo* info = &fontInfo;
+		const uint8_t* data = ttfBytes.data();
+		float size = pixelHeight * factor;
+		float logical = bakedFontScale;
+		int glyph = stbtt_FindGlyphIndex(info, codepoint);
+		out = ExtraGlyph{};
+		if (!glyph)
+		{
+			for (auto& font : FallbackFonts())
+			{
+				if (!font->Load())
+					continue;
+				glyph = stbtt_FindGlyphIndex(&font->info, codepoint);
+				if (!glyph)
+					continue;
+				// The same em size as this font, so the two look equally large.
+				const float em = bakedFontScale / stbtt_ScaleForMappingEmToPixels(&fontInfo, 1.0f);
+				info = &font->info;
+				data = font->bytes.data();
+				size = STBTT_POINT_SIZE(em * factor);
+				logical = stbtt_ScaleForMappingEmToPixels(info, em);
+				out.foreign = true;
+				break;
+			}
+			if (!glyph)
+				return false;
+		}
+		if (stbtt_IsGlyphEmpty(info, glyph))
+		{
+			int advance = 0, bearing = 0;
+			stbtt_GetGlyphHMetrics(info, glyph, &advance, &bearing);
+			out.glyph.xadvance = (float)advance * logical;
+			return true;
+		}
+
+		// Large character sets are dense at any size: less prefilter, half the room.
+		const int limit = codepoint >= 0x2E80 ? 2 : 8;
+		const unsigned osH = (unsigned)ClampInt(oversampleH, 1, limit), osV = (unsigned)ClampInt(oversampleV, 1, limit);
+		for (int attempt = 0; attempt < 2; ++attempt)
+		{
+			if (attempt == 1 || pages.empty())
+			{
+				if (pages.size() >= kMaxPages)
+					return false;
+				auto page = std::make_unique<GlyphPage>();
+				page->size = pages.empty() ? 512 : pages.size() == 1 ? 1024 : 2048;
+				page->pixels.assign((size_t)page->size * (size_t)page->size, 0);
+				if (!stbtt_PackBegin(&page->pack, page->pixels.data(), page->size, page->size, 0, 1, nullptr))
+					return false;
+				page->packing = true;
+				pages.push_back(std::move(page));
+			}
+			GlyphPage& page = *pages.back();
+			stbtt_PackSetOversampling(&page.pack, osH, osV);
+			if (!stbtt_PackFontRange(&page.pack, data, 0, size, codepoint, 1, &out.glyph))
+				continue;
+			const float inv = 1.0f / factor;
+			out.glyph.xoff *= inv;
+			out.glyph.yoff *= inv;
+			out.glyph.xoff2 *= inv;
+			out.glyph.yoff2 *= inv;
+			out.glyph.xadvance *= inv;
+			out.page = (int)pages.size() - 1;
+			page.dirty = true;
+			return true;
+		}
+		return false;
+	}
 
 	// Process-wide default backend. Ownership lives here. Set once at startup
 	// via winfont::UseGL() / winfont::UseVK(...). Cleared by Shutdown().

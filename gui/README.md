@@ -167,6 +167,12 @@ Not there: docking, several OS windows, a table that scrolls vertically by itsel
 
 A window squeezed by a small canvas gets its own rectangle back when the canvas grows again. One pixel borders at a fractional scale (125%, 150%) are drawn 1 or 2 real pixels wide depending on where they fall. The `View` window of `hello_gui` has all of this as choices (`example\hello_demo.cpp`, `UpdateScale`).
 
+#### Characters beyond plain English
+
+Strings are UTF-8. The font's plain ASCII characters are baked at start; every other character (accents, Greek, Cyrillic, Japanese, symbols) is rasterised the first time it is measured or drawn, at the same quality and scale, with nothing to call. When the font has no such character the fallback fonts are asked in order: `winfont::AddSystemFallbackFonts()` once at start-up adds the usual Windows or Linux ones, `winfont::AddFallbackFont(path)` adds your own (first, to prefer it). A fallback file is read only when a character needs it. A character no font has, and a byte that is not UTF-8, is shown as a replacement character or `?`.
+
+Not done: shaping. Arabic and Hebrew are not reordered, Arabic letters are not joined, Indic scripts are not combined, and emoji have no colour. A line without spaces (Japanese) wraps between characters only where the line is full.
+
 The sketch compiles: `tests\readme_example.cpp` holds it verbatim and `tests\build_and_run.bat` compiles it against the headers.
 
 ```cpp
