@@ -72,6 +72,7 @@ static std::string s_uiAtlasPath;
 
 // Installed by the host; not owned.
 static UITextureBackend* s_backend = nullptr;
+static UIAtlasReplaceHook s_replaceHook = nullptr;
 
 // =============================================================================
 // Internal helpers
@@ -190,6 +191,11 @@ void UIAtlas_SetTextureBackend(UITextureBackend* backend)
     s_backend = backend;
 }
 
+void UIAtlas_SetReplaceHook(UIAtlasReplaceHook hook)
+{
+    s_replaceHook = hook;
+}
+
 bool UIAtlas_HasTextureBackend()
 {
     return s_backend != nullptr;
@@ -226,6 +232,8 @@ bool UIAtlas_Register(const std::string& atlasName,
     auto existingIt = s_atlases.find(atlasName);
     if (existingIt != s_atlases.end())
     {
+        if (s_replaceHook)
+            s_replaceHook(atlasName, pngPath, jsonPath);
         LOG_INFO("UIAtlas: re-registering '%s' -- destroying previous entry",
                  atlasName.c_str());
         DestroyEntry(existingIt->second);

@@ -71,6 +71,14 @@ struct Pending
     std::string key, display;
 };
 
+// True while the skin loader itself registers an atlas (the replace hook ignores that).
+bool& SkinRegistering() { static bool b = false; return b; }
+std::string& LastClash() { static std::string s; return s; }
+
+// A program that registers an atlas name a loaded skin already registered, with other files, replaces
+// the skin's art: warn, naming both. Nothing else changes (atlas names are global to the program).
+void OnAtlasReplaced(const std::string& name, const std::string& png, const std::string& json);
+
 // Holds the atlas cache's global path prefix at "" while it lives and puts it back
 // when it goes out of scope, on every way out (a return, an exception from the
 // texture backend). The cache prepends the prefix to both paths of an atlas; the
@@ -401,6 +409,19 @@ bool ReadSkin(const std::string& openPath, const std::string& display, SkinData&
 
 // ---- Registering one skin ----------------------------------------------------
 
+void OnAtlasReplaced(const std::string& name, const std::string& png, const std::string& json)
+{
+    LastClash().clear();
+    if (SkinRegistering()) return;
+    const auto owner = Owners().find(name);
+    if (owner == Owners().end()) return;
+    if (KeyOf(png) == KeyOf(owner->second.def.image) && KeyOf(json) == KeyOf(owner->second.def.regions)) return;
+    LastClash() = "atlas '" + name + "' was registered by the skin file " + owner->second.display + " (" + owner->second.def.image + ", " +
+                  owner->second.def.regions + ") and the program now registers it with other files (" + png + ", " + json +
+                  "); the skin's art is replaced. Atlas names are global to the program: use another name.";
+    LOG_WARN("UISkin: %s", LastClash().c_str());
+}
+
 enum class AtlasResult { Registered, Left, Queued, Failed };
 
 AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std::string& display, UISkinMessages* out,
@@ -455,6 +476,11 @@ AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std
     bool ok = false;
     {
         AtlasPathGuard guard;
+        struct RegisteringFlag
+        {
+            RegisteringFlag() { UIAtlas_SetReplaceHook(&OnAtlasReplaced); SkinRegistering() = true; }
+            ~RegisteringFlag() { SkinRegistering() = false; }
+        } registering;
         ok = UIAtlas_Register(def.name, def.image, def.regions, def.nearest ? UIATLAS_FILTER_NEAREST : UIATLAS_FILTER_LINEAR);
     }
     if (!ok)
@@ -1119,6 +1145,11 @@ bool UISkin_Info(const std::string& name, UISkinInfo& out)
         out.atlases.push_back(ref);
     }
     return true;
+}
+
+const std::string& UISkin_LastAtlasClash()
+{
+    return LastClash();
 }
 
 std::string UISkin_FieldReference()

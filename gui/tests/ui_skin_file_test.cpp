@@ -107,7 +107,7 @@ static std::string SkinText(const std::string& name, const std::string& base, co
     return text;
 }
 
-int main()
+int main(int argc, char** argv)
 {
     g_root = fs::absolute("skin_scratch");
     std::error_code ignored;
@@ -917,6 +917,22 @@ int main()
         SetActiveScreenTheme("default");
     }
 
+    // A program that registers an atlas name a skin already registered, with other files: a warning naming both.
+    {
+        const fs::path dir = g_root / "clash";
+        WriteFile(dir / "a.png", "");
+        WriteFile(dir / "b.png", "");
+        WriteFile(dir / "art.json", kAtlasJson);
+        WriteFile(dir / "c.skin.json", SkinText("t_clash", "", "[ { \"name\": \"t_clash_atlas\", \"image\": \"a.png\", \"regions\": \"art.json\" } ]", "{}"));
+        Check(UISkin_LoadFile(Str(dir / "c.skin.json")) && UISkin_LastAtlasClash().empty(), "a skin registers its atlas: no clash");
+        const bool sameFiles = UIAtlas_Register("t_clash_atlas", Str(dir / "a.png"), Str(dir / "art.json"));
+        Check(sameFiles && UISkin_LastAtlasClash().empty(), "the program registering the same files again is no clash");
+        const bool other = UIAtlas_Register("t_clash_atlas", Str(dir / "b.png"), Str(dir / "art.json"));
+        Check(other && HasText(UISkin_LastAtlasClash(), "t_clash_atlas") && HasText(UISkin_LastAtlasClash(), "c.skin.json") && HasText(UISkin_LastAtlasClash(), "b.png") &&
+              HasText(UISkin_LastAtlasClash(), "a.png") && UIAtlas_IsRegistered("t_clash_atlas"),
+              "the program registering the skin's atlas name with other files: a warning naming both, the registration goes on");
+    }
+
     // Removed field name: slider.thumbInset is now slider.thumbCenterInset, no alias.
     ExpectBadSkin("the old field name slider.thumbInset is an unknown field", "bad_oldname.skin.json",
                   SkinText("t_oldname", "", "", "{ \"slider.thumbInset\": 5 }"), "slider.thumbInset", "t_oldname");
@@ -928,6 +944,41 @@ int main()
         for (char c : text) lines += c == '\n' ? 1 : 0;
         Check(lines == UIThemeFields().size() && HasText(text, "button.normalFill"), "the field reference has one line per field and names button.normalFill");
     }
+
+    // After the device is created again (UIAtlas_ShutdownAll drops every atlas): ReloadChanged does not bring the art
+    // back, loading the folder again does. The guide says so.
+    {
+        UIAtlas_ShutdownAll();
+        UISkinMessages m;
+        UISkin_ReloadChanged(&m);
+        Check(!UIAtlas_IsRegistered("t_ar_atlas"), "after UIAtlas_ShutdownAll, UISkin_ReloadChanged does not register the skins' atlases again");
+        m.clear();
+        UISkin_LoadFolder(Str(g_root / "artreload"), &m);
+        Check(UIAtlas_IsRegistered("t_ar_atlas"), "UISkin_LoadFolder registers them again");
+    }
+
+    // The field reference printed in the guide is the program's own list: the block between the two
+    // marker comments of the module's README (its path is the first argument; the engine's runner passes none).
+    if (argc > 1)
+    {
+        std::ifstream in(argv[1], std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string flat;
+        for (char c : text) if (c != '\r') flat += c;
+        const size_t begin = flat.find("<!-- field-reference-begin -->"), end = flat.find("<!-- field-reference-end -->");
+        std::string block;
+        if (begin != std::string::npos && end != std::string::npos && begin < end)
+        {
+            const size_t open = flat.find("```\n", begin);
+            const size_t start = open == std::string::npos ? open : open + 4;
+            const size_t close = start == std::string::npos ? start : flat.find("```", start);
+            if (close != std::string::npos && close < end)
+                block = flat.substr(start, close - start);
+        }
+        Check(!block.empty() && block == UISkin_FieldReference(), "the field reference in the guide equals UISkin_FieldReference()");
+    }
+    else
+        std::printf("NOTE: no README path given; the field reference of the guide is not compared\n");
 
     std::printf("UI skin file tests: %d failure(s)\n", failures);
     return failures ? 1 : 0;

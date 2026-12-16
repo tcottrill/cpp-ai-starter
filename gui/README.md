@@ -44,7 +44,7 @@ A program puts these folders on its include path:
 | `vk_core`, `vk_core\third_party`, `vk_pipeline_variants` | Vulkan files only; define `VK_NO_PROTOTYPES` |
 | `input` | the mapper adapter only (`input_mapper.h`) |
 
-No file in the module includes an engine header, a rendering library, `rawinput` or any OS header outside the Win32 platform backend, `atomic_file.cpp` and `sys_dir.cpp`. `tests\check_standalone.py` checks that, and that every include resolves under this table. Defines: `NOMINMAX` on Windows. The language is C++17. A C++20 build must keep `char8_t` a plain alias (`/Zc:char8_t-` on MSVC; g++ takes `-fno-char8_t`, which the g++ test runner uses for its C++20 mode; a g++ C++20 run has not been tried): the sources put `u8` literals and `path::u8string()` results into `std::string`.
+No file in the module includes an engine header, a rendering library, `rawinput` or any OS header outside the Win32 platform backend, `atomic_file.cpp` and `sys_dir.cpp`. `tests\check_standalone.py` checks that, and that every include resolves under this table. Defines: `NOMINMAX` on Windows. The language is C++17. Skin files write numbers with `std::to_chars(float)`, which needs MSVC 2019 16.4 or later and g++ 11 or later (an older g++ lacks the floating-point overload). A C++20 build must keep `char8_t` a plain alias (`/Zc:char8_t-` on MSVC; g++ takes `-fno-char8_t`, which the g++ test runner uses for its C++20 mode; a g++ C++20 run has not been tried): the sources put `u8` literals and `path::u8string()` results into `std::string`.
 
 ## Files to compile
 
@@ -285,7 +285,7 @@ The OpenGL frame needs the host's `gui_gl_loader.h`; the compile test supplies a
 
 ## Skins
 
-A skin is the look of a program's interface in one text file: colours, sizes, spacings and, if you want, pictures for buttons, panels, sliders and the rest. A program loads skin files by name, and the user can switch between them. There is no code to write per skin and no recompile: change the file, press a key, see the change.
+A skin is the look of a program's interface in one text file: colours, sizes, spacings and, if you want, pictures for buttons, panels, sliders and the rest. A program loads skin files by name, and the user can switch between them. There is no code to write per skin and no recompile: change the file, press a key, see the change (colours and sizes at once; edited art too, see "Reloading while the program runs").
 
 This section is written for someone who has never seen the code and wants to reskin a program that uses `gui`.
 
@@ -315,7 +315,7 @@ Comments (`// ...` and `/* ... */`) are allowed in skin files.
 #include "screen_theme.h"
 
 RegisterAllScreenThemes();                    // the three built-in themes
-UIAtlas_SetTextureBackend(textures);          // first, if any skin has pictures (see "Start-up order")
+UIAtlas_SetTextureBackend(UITextureGL_Backend());   // or UITextureVK_Backend(ctx); first, if any skin has pictures (see "Start-up order")
 UISkinMessages messages;
 int loaded = UISkin_LoadFolder("skins", &messages);   // every *.skin.json in the folder
 SetActiveScreenTheme("mine");                 // switch to it by name
@@ -323,7 +323,9 @@ SetActiveScreenTheme("mine");                 // switch to it by name
 
 `UISkin_LoadFile(path, &messages)` loads one file. A loaded skin is an ordinary theme: `SetActiveScreenTheme(name)` and `MakeScreenThemeByName(name)` find it like the built-in ones. `messages` is optional; every message is also written to the log. Each `UISkinMessage` has `error` (false for a warning), `file`, `field` (when there is one) and `text`.
 
-To try changes quickly, call `UISkin_ReloadChanged()` now and then (once a frame is fine, or when a key is pressed: the example uses F5). It looks at the modification time of every loaded skin file, re-reads the ones that changed, rebuilds the skins that are based on them and, if the active skin is among them, applies it again. It returns how many skins it reloaded. It does not run a watcher thread; the program decides when to ask.
+To try changes quickly, call `UISkin_ReloadChanged()` now and then (once a frame is fine, or when a key is pressed: the example uses F5). It looks at the modification time of every loaded skin file and of the image and regions file of every registered atlas, re-reads what changed, rebuilds the skins that are based on a reloaded one and, if the active skin is among them, applies it again. It returns how many skins it reloaded. It does not run a watcher thread; the program decides when to ask. See "Reloading while the program runs" for what it picks up and what it does not.
+
+All the strings of this API are UTF-8, and a skin file or folder with any Unicode name loads on Windows whatever the code page (a name the narrow code page cannot hold used to be the one way to make the loader throw; a bad entry now gives one message and the other files still load). The one thing that still assumes plain ASCII on Windows is the atlas: the image and regions paths are handed as plain strings to `UIAtlas_Register` and the texture loader, which read them in the system's narrow encoding. Keep the atlas file names, and the folder they sit in, ASCII on Windows. On Linux this does not matter.
 
 ### The format
 
@@ -333,12 +335,12 @@ To try changes quickly, call `UISkin_ReloadChanged()` now and then (once a frame
   "name": "kenney",
   "base": "default",
   "atlases": [
-    { "name": "kenney_ui", "image": "kenny_ui.png", "regions": "kenny_ui.json", "filter": "linear" }
+    { "name": "kenney_ui", "image": "art/ui.png", "regions": "art/ui.json", "filter": "linear" }
   ],
   "style": {
     "button.skin.enabled": true,
     "button.skin.atlas": "kenney_ui",
-    "button.skin.region": "button_rectangle_depth_gradient",
+    "button.skin.region": "button_normal",
     "button.skin.nineSlice": true,
     "button.normalText": "#FFFFFF",
     "row.height": 34
@@ -349,7 +351,7 @@ To try changes quickly, call `UISkin_ReloadChanged()` now and then (once a frame
 - `skin`: the format version. It must be `1`.
 - `name`: required. The name the skin registers under. A skin may not take the name of a built-in theme (`default`, `windows-light`, `windows-dark`) or of a skin already loaded from another file.
 - `base`: optional, default `"default"`. The skin it starts from; only what differs from it is written. It can be a built-in theme or another skin file (in `UISkin_LoadFolder`, bases load before the skins that name them, whatever the order of the files). A base that does not exist, a skin that names itself and a cycle of bases are errors.
-- `atlases`: optional. The picture files the skin uses, each with a `name` (the name the `style` entries use), an `image` (PNG), a `regions` file (see "Adding pictures") and a `filter`: `"linear"` (smooth, the default) or `"nearest"` (hard pixels, for pixel art). `image` and `regions` are paths relative to the folder of the skin file, so a skin is a folder you can copy somewhere else.
+- `atlases`: optional. The picture files the skin uses, each with a `name` (the name the `style` entries use), an `image` (PNG), a `regions` file (see "Adding pictures") and a `filter`: `"linear"` (smooth, the default) or `"nearest"` (hard pixels, for pixel art). `image` and `regions` are paths relative to the folder of the skin file, and they must be relative: a path with a drive letter or a `:`, a leading slash or backslash (absolute paths and UNC paths such as `\\host\share\a.png` or `//host/share/a.png`) or a device name (`CON`, `NUL`, `COM1`, ...) is an error that names the field and the file, so a skin file from somewhere else cannot make the program open an arbitrary file or reach another computer. `..` is allowed (the example's skins name `../hello_atlas.png`), but for a skin you want to copy or hand to someone as a folder, keep its atlas files inside the skin's own folder (`art/ui.png` as above, not `../ui.png`): a skin that reaches out of its folder loses its art, with a warning, when the folder is copied alone. Atlas names are global to the program: see "Atlas names are global". The file must be at most 4 MB and its JSON at most 8 levels deep (the format needs 3); a larger or deeper file is an error that says so and nothing is read.
 - `style`: the changes, as named fields (the full list is at the end of this section). An unknown name, a wrong type or a number outside its range is an error.
 
 Any other key at the top level is an error too, which catches typing `"styles"` for `"style"`.
@@ -424,12 +426,14 @@ The corners (1, 3, 7, 9) are drawn as they are and never stretch. The top and bo
 
 #### Setting the borders by dragging them
 
-Counting pixels by hand is slow. The style editor has a border editor for this. In the program, set `UIStyleEditor::Get().skinTools = true` and call `SetSkinFolder(folder)` once, and show the editor as usual (`UIStyleEditor::Get().open = true`, and `Emit(context)` once a frame while it is open; it edits the active theme, so pick the skin with `SetActiveScreenTheme` first). The host must also call `UIStyleEditor::Get().ApplyPending(g_screenTheme, g_uiTheme)` once every frame (`void ApplyPending(ScreenTheme& screen, UITheme& colors)`; a good place is the start of the frame, before the widgets are drawn): the editor and the border editor only change their own copy of the theme, and this call is what copies a pending edit into the live theme, so without it the panel's preview changes and the widgets of the program do not. The example program does not host the style editor (its test-only `--border-editor` switch only draws the skin art panel, for a picture of it); the module's tests (`tests\ui_inspector_style_test.cpp`, `SkinTools`) drive the same calls in this order. The editor window then has a skin name box, a "Save as skin" button and a "Skin art" button. "Skin art" (or `skinArtOpen = true`) opens a window that does this:
+Counting pixels by hand is slow. The style editor has a border editor for this. In the program, set `UIStyleEditor::Get().skinTools = true` and call `SetSkinFolder(folder)` once, and show the editor as usual (`UIStyleEditor::Get().open = true`, and `Emit(context)` once a frame while it is open; it edits the active theme, so pick the skin with `SetActiveScreenTheme` first). The host must also call `UIStyleEditor::Get().ApplyPending(g_screenTheme, g_uiTheme)` once every frame (`void ApplyPending(ScreenTheme& screen, UITheme& colors)`; a good place is the start of the frame, before the widgets are drawn): the editor and the border editor only change their own copy of the theme, and this call is what copies a pending edit into the live theme, so without it the panel's preview changes and the widgets of the program do not. The example program hosts exactly this behind F6: run `hello_gui`, pick a skin, press F6 for the editor window, press "Skin art" in it, drag the guides and press "Save as skin": the file goes into the example's skins folder, so with nothing to write you can tune the borders of a sample and keep the result (`hello_demo.cpp`, `ToggleStyleEditor`, `Build` show the calls; its test-only `--border-editor` switch draws only the skin art panel, for a picture of it); the module's tests (`tests\ui_inspector_style_test.cpp`, `SkinTools`) drive the same calls in this order. The editor window then has a skin name box, a "Save as skin" button and a "Skin art" button. "Skin art" (or `skinArtOpen = true`) opens a window that does this:
 
 - a drop-down chooses the slot (`button.skin`, `panel.skin`, ...), and another the region of its atlas;
 - the region is drawn enlarged by a whole number (as large as fits a 256 by 192 box, at least 1 and at most 8 times, so a region larger than that box overflows it and a tiny one is not enlarged beyond 8) with four red guide lines at the borders;
 - drag a guide with the mouse to move that border; the editor moves it by whole pixels of the picture. The four number fields beside the picture set the same borders, and a field that has the focus moves by one pixel with the arrow keys, so the keyboard and a gamepad can do it too. A `cornerScale` field is beside them;
-- under the picture, the slot's art is drawn at three sizes, small, medium and wide, with the borders and `cornerScale` you have set, so you see the result as you drag.
+- under the picture, the slot's art is drawn at three sizes, under a "Preview" heading and each with a caption (`small 72 x 28`, `medium 180 x 56`, `wide 320 x 30`), with the borders and `cornerScale` you have set, so you see the result as you drag.
+
+A slot whose `nineSlice` is off says so in the panel ("nineSlice is off: borders do nothing"): the preview always shows the nine-slice, but the program's widgets stretch the picture as a whole until `<slot>.nineSlice` is true. Setting all four borders to 0 does not mean "no border": it means "use the region's own borders from the regions file", so a slot cannot be given zero borders when its region has some. The colour fields of the editor window are linear RGBA (the numbers the renderers use), while skin files hold sRGB: a value copied from a slider into a file gives a darker colour; write colours in the file the way you pick them (`#RRGGBB`) or let "Save as skin" write them.
 
 A slot with no art (no atlas set, an atlas that is not registered, a region that is not in the atlas, or a region with no size or no texture) shows a message instead of a picture. The edits go to the theme being edited. "Save as skin" writes it to `<folder>/<name>.skin.json` and loads it. The name uses letters, digits, `_` and `-`; an empty box means `<skin>-edit`. A skin that came from a file and is saved under its own name goes back to its own file. A loaded skin is never renamed in place: into its own file, a name that differs from the loaded one only by letter case is saved under the loaded name, and any other name is refused with the advice to save to a new file. The same thing is `UIStyleEditor::SaveAsSkin(path, name, baseName, &error, overwrite = false)`, which keeps the atlases of the skin that was edited (their paths are made relative to the new file), and `UISkin_SaveFile` below.
 
@@ -437,6 +441,8 @@ Two things to know about saving:
 
 - A save never replaces another file silently. When the target file exists and is not the file the edited skin was loaded from, "Save as skin" shows a message that the file exists and writes nothing; an "Overwrite" button then appears, and only that second, deliberate press replaces the file (changing the name, or activating another skin, withdraws the offer). `SaveAsSkin` behaves the same: it returns false with the message in `error` and leaves the file untouched, unless the caller passes `overwrite = true`; `WouldOverwrite(path)` asks beforehand. Saving a loaded skin back to its own file needs no second press.
 - A save writes the whole file again, in the saver's form. Comments and hexadecimal colours that were written by hand in the old file are gone (colours come back as `[r, g, b, a]` arrays), and so is anything the loader does not read. Keep a copy of a hand-written skin before saving over it.
+
+"Save overrides" in the editor window is a different thing from "Save as skin": it writes the changed fields of the active theme, by theme name, to `ui_theme_overrides.json` (in the current folder unless `SetPath` says otherwise), and every activation of that theme name applies those entries on top of the skin, also in a program that never shows the editor. A skin file you edit later therefore does not show a field that an override entry still sets; delete the entry (or the file) to see the skin's own value. For skins, use "Save as skin".
 
 Edits that have not been saved are lost when the active skin is loaded again. Re-activating a skin sets the editor back to what the skin file holds (plus the "Save overrides" file, if you use it): that happens on `UISkin_ReloadChanged` after the file changed (the F5 reload of the example), on `UISkin_LoadFile` or `UISkin_LoadFolder` of a file that is already loaded, when a skin the active one is based on is reloaded, and on `SetActiveScreenTheme`. Saving under the skin's own name does it too: the file is written first, so what you see afterwards is what you saved. All of this applies when the active theme is that skin or one based on it. Saving under a new name re-activates nothing; the active theme and its edits stay.
 
@@ -485,9 +491,27 @@ The example's `skins/sample-art.skin.json` sets all three, with a tiled weave as
 - `UISkin_LoadFolder(folder, &messages)` loads every `*.skin.json` in the folder (not the folders inside it) and returns how many registered.
 - `UISkin_LoadFile(path, &messages)` loads one file. Loading a file that is already loaded reloads it.
 - `SetActiveScreenTheme(name)` makes a skin the one the program draws with (`g_screenTheme`, and `g_uiTheme` for the colours).
-- `UISkin_ReloadChanged(&messages)` reloads the files that changed, as above.
-- `UISkin_SaveFile(path, theme, baseName, atlases, &error)` writes a theme as a skin file: only the fields that differ from `baseName`, plus the atlases you give (`UISkinAtlasRef`: name, image, regions, nearest). It reads the text back before it writes and refuses, naming the field, a theme the file cannot hold (a number that is not finite or outside its range); then nothing is written.
+- `UISkin_ReloadChanged(&messages)` reloads the skin files and atlas files that changed, as above.
+- `UISkin_SaveFile(path, theme, baseName, atlases, &error)` writes a theme as a skin file: only the fields that differ from `baseName`, plus the atlases you give (`UISkinAtlasRef`: name, image, regions, nearest). It reads the text back before it writes and refuses, naming the field, a theme the file cannot hold (a number that is not finite or outside its range); then nothing is written. It also refuses an atlas whose `image` or `regions` is not a relative path (another drive, an absolute path): the message says the path cannot be written in a skin file, and nothing is written. Colours are written as the sRGB float that decodes to exactly the theme's value, so a saved skin that is loaded and saved again gives the same bytes, and linear 1 is written as `1`. Numbers are written in the shortest form that reads back (`std::to_chars`), whatever the C locale.
 - `UISkin_Info(name, info)` tells where a loaded skin came from: its file, its base and its atlases (absolute paths).
+
+### Reloading while the program runs
+
+`UISkin_ReloadChanged(&messages)` (the example's F5) does this when the program calls it:
+
+- A skin file whose modification time changed is read again. A mistake in it keeps the last good version and is reported once.
+- An atlas whose image file or regions file changed (the same paths, new contents or a new time) is registered again: the cache destroys the old texture and regions and loads the new ones (the Vulkan texture loader frees the old image only after the frames in flight are done). Widgets look a region up by name each time they draw, so the next frame shows the new picture and the new `border` values; nothing holds an old id. Every skin that uses the atlas, its own or inherited, counts in the returned number, and the slots are checked again (a region that the new regions file no longer has is a warning naming it). A regions file that is not valid JSON, for example while an editor is half way through writing it, leaves the registered art as it is, gives one warning, and is looked at again when the file changes.
+- Not picked up: a change that leaves the modification time as it was. A file system with coarse times (FAT: 2 seconds) can show two quick saves as one change, and the second is missed until the file changes again; save once more. Not picked up either: art after the graphics device or the GL context was created again. `UIAtlas_ShutdownAll()` drops every atlas, and `UISkin_ReloadChanged` only re-registers atlases whose files changed. Call `UISkin_LoadFolder` (or `UISkin_LoadFile`) again after the new device exists: that registers every skin's atlases again.
+- Files that are new in the folder are not seen by `UISkin_ReloadChanged`; `UISkin_LoadFolder` finds them (the example's F5 does both).
+
+### Atlas names are global
+
+An atlas name belongs to the whole program: the cache is keyed by the bare name, for every skin and for the program's own `UIAtlas_Register` calls. The rules:
+
+- Two skins may name the same atlas with the same image, regions and filter: it is loaded once (the second skin need not list it at all if it is based on the first).
+- Two skins that give one atlas name different files cannot both load. The second one is refused as a whole, with an error that names both skin files and the files of the first: `atlas 'ui' is already registered by <first file> with other files (<image>, <regions>)`. Give your atlas a name nobody else uses, for example your skin's name as a prefix (`mine_ui`).
+- A skin whose atlas name was registered by the program itself (not by a skin) loads, but the skin's files for it are not loaded, with a warning.
+- If the program calls `UIAtlas_Register` with a name a loaded skin already registered, using other files, the skin's art is replaced and a warning is logged that names both (`UISkin_LastAtlasClash()` holds the text). Nothing else changes.
 
 ### Start-up order
 
@@ -513,55 +537,56 @@ Pictures reach a skin only through an atlas (a PNG and its regions file). A skin
 
 ### The field reference
 
-Every value a skin can set has a name. This list is made by the program, so it is always the real one: build `example\hello_gui` and run `hello_gui --skin-fields > fields.txt`, or call `UISkin_FieldReference()`, which returns this text. Each line is the name, the type (`number`, `color`, `bool` or `string`), the range for a number, and the value in the `default` theme. A colour field takes one colour (`button.normalFill`); `button.radius` and `<slot>.border` are shorthands that set several values at once and are not written by `UISkin_SaveFile`.
+Every value a skin can set has a name. This list is made by the program, so it is always the real one: build `example\hello_gui` and run `hello_gui --skin-fields > fields.txt`, or call `UISkin_FieldReference()`, which returns this text. Each line is the name, the type (`number`, `color`, `bool` or `string`), the range for a number, and the value in the `default` theme. A colour field takes one colour (`button.normalFill`); `button.radius` and `<slot>.border` are shorthands that set several values at once and are not written by `UISkin_SaveFile`. Two names look alike and are different: `slider.thumbCenterInset` and `scrollbar.thumbCenterInset` each shorten the travel of the thumb at both ends of its track by that many pixels, while `scrollbar.thumbInset` is the gap between the scrollbar thumb and the sides of its track (the thumb is narrower than the track by twice that gap).
 
-To make this list again after a field changes: build the example (`example\build.bat`) and run `example\build\hello_gui.exe --skin-fields`; paste the output between the lines of three backticks below.
+To make this list again after a field changes: build the example (`example\build.bat`) and run `example\build\hello_gui.exe --skin-fields`; paste the output between the lines of three backticks below, between the two comment markers; `tests\ui_skin_file_test.cpp` compares that block with `UISkin_FieldReference()`, so a list that has gone stale fails the module's tests.
 
+<!-- field-reference-begin -->
 ```
 text.scale  number  0.25..4  default 1
 text.color  color  default [0.9639762,0.97314817,0.9911565,1]
 text.value  color  default [0.9776915,0.9776915,0.9776915,1]
-text.title  color  default [0.99999994,0.99999994,0.99999994,1]
-text.disabled  color  default [0.99999994,0.99999994,0.99999994,0.45]
+text.title  color  default [1,1,1,1]
+text.disabled  color  default [1,1,1,0.45]
 window.titleFill  color  default [0.31330416,0.34919018,0.41002086,0.95]
-separator.color  color  default [0.99999994,0.99999994,0.99999994,0.1]
+separator.color  color  default [1,1,1,0.1]
 modal.dim  color  default [0,0,0,0.45]
 panel.border  number  0..16  default 1
-panel.titleHeight  number  16..1e+02  default 42
+panel.titleHeight  number  16..100  default 42
 panel.titleBarBorder  number  0..64  default 1
 panel.separatorThickness  number  0..64  default 1
-panel.footerHeight  number  0..1e+03  default 54
-panel.sectionHeaderExtraHeight  number  0..1e+03  default 4
+panel.footerHeight  number  0..1000  default 54
+panel.sectionHeaderExtraHeight  number  0..1000  default 4
 button.border  number  0..16  default 1
-button.width  number  0..4e+03  default 1.2e+02
-button.height  number  0..4e+03  default 3e+01
-button.gap  number  0..1e+03  default 1e+01
-row.height  number  8..2e+02  default 28
-row.gap  number  0..1e+02  default 6
+button.width  number  0..4000  default 120
+button.height  number  0..4000  default 30
+button.gap  number  0..1000  default 10
+row.height  number  8..200  default 28
+row.gap  number  0..100  default 6
 row.labelFraction  number  0..4  default 0.58
-row.columnGap  number  0..1e+03  default 14
+row.columnGap  number  0..1000  default 14
 row.border  number  0..64  default 0
-row.highlightInset  number  0..2e+02  default 1
-slider.trackHeight  number  0..1e+02  default 0
-slider.thumbWidth  number  0..1e+02  default 0
-slider.thumbHeight  number  0..1e+02  default 0
-slider.thumbCenterInset  number  0..1e+02  default 0
-button.padding.left  number  0..2e+02  default 12
-button.padding.top  number  0..2e+02  default 6
-button.padding.right  number  0..2e+02  default 12
-button.padding.bottom  number  0..2e+02  default 6
-panel.padding.left  number  0..2e+02  default 12
-panel.padding.top  number  0..2e+02  default 12
-panel.padding.right  number  0..2e+02  default 12
-panel.padding.bottom  number  0..2e+02  default 12
-panel.outerPadding.left  number  0..2e+02  default 16
-panel.outerPadding.top  number  0..2e+02  default 16
-panel.outerPadding.right  number  0..2e+02  default 16
-panel.outerPadding.bottom  number  0..2e+02  default 16
-tooltip.padding.left  number  0..2e+02  default 8
-tooltip.padding.top  number  0..2e+02  default 8
-tooltip.padding.right  number  0..2e+02  default 8
-tooltip.padding.bottom  number  0..2e+02  default 8
+row.highlightInset  number  0..200  default 1
+slider.trackHeight  number  0..100  default 0
+slider.thumbWidth  number  0..100  default 0
+slider.thumbHeight  number  0..100  default 0
+slider.thumbCenterInset  number  0..100  default 0
+button.padding.left  number  0..200  default 12
+button.padding.top  number  0..200  default 6
+button.padding.right  number  0..200  default 12
+button.padding.bottom  number  0..200  default 6
+panel.padding.left  number  0..200  default 12
+panel.padding.top  number  0..200  default 12
+panel.padding.right  number  0..200  default 12
+panel.padding.bottom  number  0..200  default 12
+panel.outerPadding.left  number  0..200  default 16
+panel.outerPadding.top  number  0..200  default 16
+panel.outerPadding.right  number  0..200  default 16
+panel.outerPadding.bottom  number  0..200  default 16
+tooltip.padding.left  number  0..200  default 8
+tooltip.padding.top  number  0..200  default 8
+tooltip.padding.right  number  0..200  default 8
+tooltip.padding.bottom  number  0..200  default 8
 button.normalFill  color  default [0.43662703,0.47312063,0.5468542,0.96]
 button.hoveredFill  color  default [0.5271128,0.5838315,0.6799757,0.98]
 button.pressedFill  color  default [0.6012434,0.66518503,0.76111215,0.98]
@@ -569,35 +594,35 @@ button.selectedFill  color  default [0.5370987,0.6180314,0.7353569,0.98]
 button.disabledFill  color  default [0.38109183,0.38109183,0.38109183,0.6]
 button.normalBorder  color  default [0.7220273,0.7857769,0.8756056,0.92]
 button.hoveredBorder  color  default [0.8094681,0.8860039,0.9911565,1]
-button.pressedBorder  color  default [0.8860039,0.93574095,0.99999994,1]
+button.pressedBorder  color  default [0.8860039,0.93574095,1,1]
 button.selectedBorder  color  default [0.8094681,0.8860039,0.9911565,1]
 button.disabledBorder  color  default [0.6262097,0.6262097,0.6262097,0.55]
-button.normalText  color  default [0.9776915,0.98669523,0.99999994,1]
-button.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
-button.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
-button.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
-button.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+button.normalText  color  default [0.9776915,0.98669523,1,1]
+button.hoveredText  color  default [1,1,1,1]
+button.pressedText  color  default [1,1,1,1]
+button.selectedText  color  default [1,1,1,1]
+button.disabledText  color  default [1,1,1,0.45]
 button.capturingFill  color  default [0.6799757,0.56572837,0.34919018,0.98]
-button.capturingBorder  color  default [0.99999994,0.8962438,0.64995646,1]
-button.capturingText  color  default [0.99999994,0.9911565,0.95468706,1]
+button.capturingBorder  color  default [1,0.8962438,0.64995646,1]
+button.capturingText  color  default [1,0.9911565,0.95468706,1]
 panel.normalFill  color  default [0.27169976,0.29337204,0.34919018,0.94]
 panel.hoveredFill  color  default [0,0,0,0]
 panel.pressedFill  color  default [0,0,0,0]
 panel.selectedFill  color  default [0,0,0,0]
 panel.disabledFill  color  default [0,0,0,0]
 panel.normalBorder  color  default [0.6799757,0.7353569,0.82097983,0.95]
-panel.hoveredBorder  color  default [0.880825,0.9452768,0.99999994,1]
-panel.pressedBorder  color  default [0.93092453,0.9776915,0.99999994,1]
+panel.hoveredBorder  color  default [0.880825,0.9452768,1,1]
+panel.pressedBorder  color  default [0.93092453,0.9776915,1,1]
 panel.selectedBorder  color  default [0,0,0,0]
 panel.disabledBorder  color  default [0,0,0,0]
 panel.normalText  color  default [0.9776915,0.982207,0.9955912,1]
-panel.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
-panel.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
-panel.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
-panel.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+panel.hoveredText  color  default [1,1,1,1]
+panel.pressedText  color  default [1,1,1,1]
+panel.selectedText  color  default [1,1,1,1]
+panel.disabledText  color  default [1,1,1,0.45]
 panel.capturingFill  color  default [0,0,0,0]
 panel.capturingBorder  color  default [0,0,0,0]
-panel.capturingText  color  default [0.99999994,0.99999994,0.99999994,1]
+panel.capturingText  color  default [1,1,1,1]
 row.normalFill  color  default [0,0,0,0]
 row.hoveredFill  color  default [0.4845292,0.5468542,0.6342527,0.28]
 row.pressedFill  color  default [0.56572837,0.6180314,0.7083696,0.42]
@@ -605,53 +630,53 @@ row.selectedFill  color  default [0.5063864,0.6012434,0.7353569,0.44]
 row.disabledFill  color  default [0,0,0,0]
 row.normalBorder  color  default [0,0,0,0]
 row.hoveredBorder  color  default [0.7353569,0.826657,0.9776915,0.25]
-row.pressedBorder  color  default [0.7977377,0.865042,0.99999994,0.35]
-row.selectedBorder  color  default [0.8094681,0.8962438,0.99999994,0.55]
+row.pressedBorder  color  default [0.7977377,0.865042,1,0.35]
+row.selectedBorder  color  default [0.8094681,0.8962438,1,0.55]
 row.disabledBorder  color  default [0,0,0,0]
 row.normalText  color  default [0.9639762,0.97314817,0.9911565,1]
-row.hoveredText  color  default [0.982207,0.9911565,0.99999994,1]
-row.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
-row.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
-row.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+row.hoveredText  color  default [0.982207,0.9911565,1,1]
+row.pressedText  color  default [1,1,1,1]
+row.selectedText  color  default [1,1,1,1]
+row.disabledText  color  default [1,1,1,0.45]
 row.capturingFill  color  default [0.7014107,0.56572837,0.31330416,0.48]
-row.capturingBorder  color  default [0.99999994,0.8756056,0.6180314,0.78]
-row.capturingText  color  default [0.99999994,0.982207,0.9260748,1]
-scrollbar.track.normalFill  color  default [0.99999994,0.99999994,0.99999994,0.07]
+row.capturingBorder  color  default [1,0.8756056,0.6180314,0.78]
+row.capturingText  color  default [1,0.982207,0.9260748,1]
+scrollbar.track.normalFill  color  default [1,1,1,0.07]
 scrollbar.track.hoveredFill  color  default [0,0,0,0]
 scrollbar.track.pressedFill  color  default [0,0,0,0]
 scrollbar.track.selectedFill  color  default [0,0,0,0]
 scrollbar.track.disabledFill  color  default [0,0,0,0]
-scrollbar.track.normalBorder  color  default [0.99999994,0.99999994,0.99999994,0.16]
+scrollbar.track.normalBorder  color  default [1,1,1,0.16]
 scrollbar.track.hoveredBorder  color  default [0,0,0,0]
 scrollbar.track.pressedBorder  color  default [0,0,0,0]
 scrollbar.track.selectedBorder  color  default [0,0,0,0]
 scrollbar.track.disabledBorder  color  default [0,0,0,0]
-scrollbar.track.normalText  color  default [0.99999994,0.99999994,0.99999994,1]
-scrollbar.track.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
-scrollbar.track.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
-scrollbar.track.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
-scrollbar.track.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+scrollbar.track.normalText  color  default [1,1,1,1]
+scrollbar.track.hoveredText  color  default [1,1,1,1]
+scrollbar.track.pressedText  color  default [1,1,1,1]
+scrollbar.track.selectedText  color  default [1,1,1,1]
+scrollbar.track.disabledText  color  default [1,1,1,0.45]
 scrollbar.track.capturingFill  color  default [0,0,0,0]
 scrollbar.track.capturingBorder  color  default [0,0,0,0]
-scrollbar.track.capturingText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.track.capturingText  color  default [1,1,1,1]
 scrollbar.thumb.normalFill  color  default [0.7220273,0.7857769,0.8756056,0.55]
 scrollbar.thumb.hoveredFill  color  default [0.7977377,0.8756056,0.982207,0.82]
-scrollbar.thumb.pressedFill  color  default [0.865042,0.9260748,0.99999994,0.92]
+scrollbar.thumb.pressedFill  color  default [0.865042,0.9260748,1,0.92]
 scrollbar.thumb.selectedFill  color  default [0,0,0,0]
 scrollbar.thumb.disabledFill  color  default [0,0,0,0]
-scrollbar.thumb.normalBorder  color  default [0.8962438,0.93574095,0.99999994,0.3]
-scrollbar.thumb.hoveredBorder  color  default [0.95468706,0.97314817,0.99999994,0.6]
-scrollbar.thumb.pressedBorder  color  default [0.99999994,0.99999994,0.99999994,0.72]
+scrollbar.thumb.normalBorder  color  default [0.8962438,0.93574095,1,0.3]
+scrollbar.thumb.hoveredBorder  color  default [0.95468706,0.97314817,1,0.6]
+scrollbar.thumb.pressedBorder  color  default [1,1,1,0.72]
 scrollbar.thumb.selectedBorder  color  default [0,0,0,0]
 scrollbar.thumb.disabledBorder  color  default [0,0,0,0]
-scrollbar.thumb.normalText  color  default [0.99999994,0.99999994,0.99999994,1]
-scrollbar.thumb.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
-scrollbar.thumb.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
-scrollbar.thumb.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
-scrollbar.thumb.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+scrollbar.thumb.normalText  color  default [1,1,1,1]
+scrollbar.thumb.hoveredText  color  default [1,1,1,1]
+scrollbar.thumb.pressedText  color  default [1,1,1,1]
+scrollbar.thumb.selectedText  color  default [1,1,1,1]
+scrollbar.thumb.disabledText  color  default [1,1,1,0.45]
 scrollbar.thumb.capturingFill  color  default [0,0,0,0]
 scrollbar.thumb.capturingBorder  color  default [0,0,0,0]
-scrollbar.thumb.capturingText  color  default [0.99999994,0.99999994,0.99999994,1]
+scrollbar.thumb.capturingText  color  default [1,1,1,1]
 tooltip.normalFill  color  default [0.31330416,0.33183002,0.38109183,0.96]
 tooltip.hoveredFill  color  default [0,0,0,0]
 tooltip.pressedFill  color  default [0,0,0,0]
@@ -662,14 +687,14 @@ tooltip.hoveredBorder  color  default [0,0,0,0]
 tooltip.pressedBorder  color  default [0,0,0,0]
 tooltip.selectedBorder  color  default [0,0,0,0]
 tooltip.disabledBorder  color  default [0,0,0,0]
-tooltip.normalText  color  default [0.9911565,0.9911565,0.99999994,1]
-tooltip.hoveredText  color  default [0.99999994,0.99999994,0.99999994,1]
-tooltip.pressedText  color  default [0.99999994,0.99999994,0.99999994,1]
-tooltip.selectedText  color  default [0.99999994,0.99999994,0.99999994,1]
-tooltip.disabledText  color  default [0.99999994,0.99999994,0.99999994,0.45]
+tooltip.normalText  color  default [0.9911565,0.9911565,1,1]
+tooltip.hoveredText  color  default [1,1,1,1]
+tooltip.pressedText  color  default [1,1,1,1]
+tooltip.selectedText  color  default [1,1,1,1]
+tooltip.disabledText  color  default [1,1,1,0.45]
 tooltip.capturingFill  color  default [0,0,0,0]
 tooltip.capturingBorder  color  default [0,0,0,0]
-tooltip.capturingText  color  default [0.99999994,0.99999994,0.99999994,1]
+tooltip.capturingText  color  default [1,1,1,1]
 button.skin.enabled  bool  default false
 button.skin.nineSlice  bool  default false
 button.skin.tile  bool  default false
@@ -1030,45 +1055,46 @@ popup.skin.border.top  number  0..256  default 0
 popup.skin.border.right  number  0..256  default 0
 popup.skin.border.bottom  number  0..256  default 0
 popup.skin.border  number  0..256  default 0  (sets all four edges at once)
-button.radius  number  0..1e+03  default 0  (sets all four edges at once)
-button.radius.topLeft  number  0..1e+03  default 0
-button.radius.topRight  number  0..1e+03  default 0
-button.radius.bottomRight  number  0..1e+03  default 0
-button.radius.bottomLeft  number  0..1e+03  default 0
-panel.radius  number  0..1e+03  default 0  (sets all four edges at once)
-panel.radius.topLeft  number  0..1e+03  default 0
-panel.radius.topRight  number  0..1e+03  default 0
-panel.radius.bottomRight  number  0..1e+03  default 0
-panel.radius.bottomLeft  number  0..1e+03  default 0
-tooltip.maxWidth  number  0..2e+03  default 2.6e+02
+button.radius  number  0..1000  default 0  (sets all four edges at once)
+button.radius.topLeft  number  0..1000  default 0
+button.radius.topRight  number  0..1000  default 0
+button.radius.bottomRight  number  0..1000  default 0
+button.radius.bottomLeft  number  0..1000  default 0
+panel.radius  number  0..1000  default 0  (sets all four edges at once)
+panel.radius.topLeft  number  0..1000  default 0
+panel.radius.topRight  number  0..1000  default 0
+panel.radius.bottomRight  number  0..1000  default 0
+panel.radius.bottomLeft  number  0..1000  default 0
+tooltip.maxWidth  number  0..2000  default 260
 tooltip.border  number  0..64  default 1
 overlay.floatingFill  color  default [0,0,0,0]
-animation.capturePulseSpeed  number  0..1e+03  default 4
-animation.hoverFadeSpeed  number  0..1e+03  default 1e+01
-animation.selectionFadeSpeed  number  0..1e+03  default 12
-layout.minPanelWidth  number  0..4e+03  default 1.2e+02
-layout.minPanelHeight  number  0..4e+03  default 8e+01
-layout.minButtonWidth  number  0..4e+03  default 9e+01
-layout.minButtonHeight  number  0..4e+03  default 26
-scrollbar.minThumbHeight  number  0..4e+03  default 22
-scrollbar.maxThumbHeight  number  0..4e+03  default 0
-scrollbar.fixedThumbWidth  number  0..4e+03  default 0
-scrollbar.fixedThumbHeight  number  0..4e+03  default 0
-scrollbar.fixedTrackHeight  number  0..4e+03  default 0
-scrollbar.thumbCenterInset  number  0..4e+03  default 0
+animation.capturePulseSpeed  number  0..1000  default 4
+animation.hoverFadeSpeed  number  0..1000  default 10
+animation.selectionFadeSpeed  number  0..1000  default 12
+layout.minPanelWidth  number  0..4000  default 120
+layout.minPanelHeight  number  0..4000  default 80
+layout.minButtonWidth  number  0..4000  default 90
+layout.minButtonHeight  number  0..4000  default 26
+scrollbar.minThumbHeight  number  0..4000  default 22
+scrollbar.maxThumbHeight  number  0..4000  default 0
+scrollbar.fixedThumbWidth  number  0..4000  default 0
+scrollbar.fixedThumbHeight  number  0..4000  default 0
+scrollbar.fixedTrackHeight  number  0..4000  default 0
+scrollbar.thumbCenterInset  number  0..4000  default 0
 scrollbar.border  number  0..64  default 1
-scrollbar.thumbInset  number  0..2e+02  default 1
+scrollbar.thumbInset  number  0..200  default 1
 scrollbar.showWhenNotNeeded  bool  default false
-layout.itemGap  number  0..2e+02  default 8
-layout.panelGap  number  0..2e+02  default 8
-layout.contentGap  number  0..2e+02  default 8
-layout.indent  number  0..2e+02  default 16
-scrollbar.width  number  0..1e+02  default 1e+01
-text.sectionHeader  color  default [0.865042,0.9162735,0.99999994,1]
+layout.itemGap  number  0..200  default 8
+layout.panelGap  number  0..200  default 8
+layout.contentGap  number  0..200  default 8
+layout.indent  number  0..200  default 16
+scrollbar.width  number  0..100  default 10
+text.sectionHeader  color  default [0.865042,0.9162735,1,1]
 text.footer  color  default [0.93092453,0.9452768,0.97314817,1]
 text.status  color  default [0.865042,0.9639762,0.865042,1]
 textField.selectionFill  color  default [0.15686274,0.4588235,0.72156864,0.7]
 ```
+<!-- field-reference-end -->
 
 ## Conventions
 

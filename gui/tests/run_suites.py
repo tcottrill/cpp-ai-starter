@@ -115,7 +115,8 @@ DOC_HISTORY = DOC_MODEL + core('ui_document_history.cpp')
 
 # name -> description of one suite. keys:
 #   sources  files relative to the shared repository root (the first is the test)
-#   args     program arguments ('FONT' is replaced by the font path, 'FIXTURES' by the fixture folder)
+#   args     program arguments ('FONT' is replaced by the font path, 'FIXTURES' by the fixture folder,
+#            'README' by the path of gui/README.md)
 #   libs     libraries to link (default user32.lib)
 #   warn     extra cl flags
 #   includes include folders (default DEFAULT_INCLUDES)
@@ -191,7 +192,7 @@ SUITES = {
         args=['FONT']),
     'skin_file': dict(
         sources=[T('ui_skin_file_test.cpp')] + core('ui_skin_file.cpp', 'ui_theme_fields.cpp', 'screen_theme.cpp',
-            'ui_atlas_cache.cpp', 'atomic_file.cpp') + [LOG], libs=[], proof='proof_skin_file'),
+            'ui_atlas_cache.cpp', 'atomic_file.cpp') + [LOG], libs=[], args=['README'], proof='proof_skin_file'),
     'theme_fields': dict(
         sources=[T('ui_theme_fields_test.cpp')] + core('ui_theme_fields.cpp', 'screen_theme.cpp') + [LOG], libs=[]),
     'window_art': dict(
@@ -326,7 +327,7 @@ def build_suite(name, suite, workdir, pre_includes=()):
 def program_args(suite):
     out = []
     for a in suite.get('args', []):
-        out.append(FONT if a == 'FONT' else str(MODULE / 'tests' / 'fixtures') if a == 'FIXTURES' else a)
+        out.append(FONT if a == 'FONT' else str(MODULE / 'tests' / 'fixtures') if a == 'FIXTURES' else str(MODULE / 'README.md') if a == 'README' else a)
     return out
 
 

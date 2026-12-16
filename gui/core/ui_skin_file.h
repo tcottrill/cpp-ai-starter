@@ -142,6 +142,11 @@ int  UISkin_ReloadChanged(UISkinMessages* messages = nullptr);
 struct UISkinInfo { std::string name, file, base; std::vector<UISkinAtlasRef> atlases; };
 bool UISkin_Info(const std::string& name, UISkinInfo& out);
 
+// The warning text of the last time a program's own UIAtlas_Register replaced an atlas
+// that a skin had registered, with other files (also logged); empty when the last
+// re-registration of an atlas was no clash. For tests and tools.
+const std::string& UISkin_LastAtlasClash();
+
 // Every field name with its type, range and default-theme value, as text
 // (one line each), for a person writing a skin by hand.
 std::string UISkin_FieldReference();

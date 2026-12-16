@@ -114,6 +114,18 @@ bool UIAtlas_Register(const std::string& atlasName,
                       UIAtlasFilter      filter = UIATLAS_FILTER_LINEAR);
 
 // -----------------------------------------------------------------------------
+// UIAtlas_SetReplaceHook
+//
+// A layer above the cache (the skin loader) can learn that an atlas name that is
+// already registered is being registered again: the hook is called, before the
+// old entry is destroyed, with the name and the file paths as the cache will open
+// them (the path prefix already applied). It only observes; the registration goes
+// on as before. Null clears.
+// -----------------------------------------------------------------------------
+using UIAtlasReplaceHook = void (*)(const std::string& atlasName, const std::string& pngPath, const std::string& jsonPath);
+void UIAtlas_SetReplaceHook(UIAtlasReplaceHook hook);
+
+// -----------------------------------------------------------------------------
 // UIAtlas_SetPath / UIAtlas_GetPath
 //
 // Configure the directory where UIAtlas_Register looks for atlas JSON +
