@@ -644,13 +644,16 @@ namespace winfont
 			int size = 0;
 			std::vector<uint8_t> pixels;
 			stbtt_pack_context pack{};
-			bool packing = false, dirty = false;
+			// Set once packing has begun. A pointer, so that a file which only holds fonts
+			// does not need stb_truetype's code to link.
+			void (*endPacking)(stbtt_pack_context*) = nullptr;
+			bool dirty = false;
 			IFontBackend::AtlasId atlas = 0;
 			std::vector<FontVertex> verts;
 			GlyphPage() = default;
 			GlyphPage(const GlyphPage&) = delete;
 			GlyphPage& operator=(const GlyphPage&) = delete;
-			~GlyphPage() { if (packing) stbtt_PackEnd(&pack); }
+			~GlyphPage() { if (endPacking) endPacking(&pack); }
 		};
 		static constexpr int kMainAtlas = -2;   // ExtraGlyph::page: drawn from the main atlas
 		static constexpr int kNoPicture = -1;   // a space
@@ -1569,7 +1572,7 @@ namespace winfont
 				page->pixels.assign((size_t)page->size * (size_t)page->size, 0);
 				if (!stbtt_PackBegin(&page->pack, page->pixels.data(), page->size, page->size, 0, 1, nullptr))
 					return false;
-				page->packing = true;
+				page->endPacking = [](stbtt_pack_context* context) { stbtt_PackEnd(context); };
 				pages.push_back(std::move(page));
 			}
 			GlyphPage& page = *pages.back();
