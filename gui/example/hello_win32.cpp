@@ -8,11 +8,13 @@
 
 #include "hello_platform.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 
 #include <shlobj.h>   // after win32_private.h's <windows.h>
 
+#include "monitor_select.h"
 #include "sys_window.h"
 #include "ui_key_mods.h"
 #include "ui_platform_win32.h"
@@ -261,6 +263,31 @@ namespace hello_platform
         const int frameH = (outer.bottom - outer.top) - client.bottom;
         if (SetWindowPos(hwnd, nullptr, 0, 0, clientW + frameW, clientH + frameH,
                          SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) == FALSE)
+        {
+            if (reasonOut)
+                *reasonOut = "SetWindowPos failed";
+            return WindowOp::Refused;
+        }
+        return WindowOp::Done;
+    }
+
+    WindowOp GrowToStartSize(int clientW, int clientH, std::string* reasonOut)
+    {
+        HWND hwnd = win_get_window();
+        RECT outer{}, client{};
+        if (!hwnd || !GetWindowRect(hwnd, &outer) || !GetClientRect(hwnd, &client))
+        {
+            if (reasonOut)
+                *reasonOut = "the window rectangle could not be read";
+            return WindowOp::Refused;
+        }
+        const monsel::MonitorDesc monitor = monsel::FromWindow(hwnd);
+        const int workW = monitor.workRect.right - monitor.workRect.left;
+        const int workH = monitor.workRect.bottom - monitor.workRect.top;
+        const int w = (std::min)(clientW + static_cast<int>((outer.right - outer.left) - client.right), workW);
+        const int h = (std::min)(clientH + static_cast<int>((outer.bottom - outer.top) - client.bottom), workH);
+        const RECT r = monsel::CenterInWorkArea(w, h, monitor);
+        if (SetWindowPos(hwnd, nullptr, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE) == FALSE)
         {
             if (reasonOut)
                 *reasonOut = "SetWindowPos failed";

@@ -50,6 +50,7 @@ static bool GuiInit(Gui& g, const char* ttf)
 
     g.fonts.CreateAll();                       // the fonts use winfont's default backend (or call SetBackendAll(&backend) here)
     g.fonts.SetYDownAll(true);                 // the UI canvas is Y-down
+    g.fonts.SetQualityAll(UIFontQuality());    // the tuned text look; without it fonts keep winfont's older defaults
     if (!g.fonts.InitUI(18, ttf) || !g.fonts.InitHUD(16, ttf) ||
         !g.fonts.InitTitle(30, ttf) || !g.fonts.InitDebug(14, ttf))
         return false;

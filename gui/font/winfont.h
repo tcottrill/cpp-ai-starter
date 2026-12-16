@@ -587,6 +587,14 @@ namespace winfont
 		int oversampleH = 2;
 		int oversampleV = 2;
 
+		// bakeScale: real screen pixels per logical pixel (a monitor at 150%
+		// draws a UI canvas at 1.5). The glyphs are rasterised at
+		// pixelHeight x bakeScale, any fraction, so they land 1:1 on the
+		// screen when the canvas is drawn at that framebuffer scale; every
+		// metric stays logical, so no layout changes. 1 = the canvas is the
+		// screen. Change it on a baked font with Rebake().
+		float bakeScale = 1.0f;
+
 		stbtt_packedchar packed[kCount]{};
 
 		stbtt_fontinfo fontInfo{};
@@ -640,9 +648,19 @@ namespace winfont
 
 		// ---- Metrics ---------------------------------------------------------
 
-		static float SnapCoord(float v, bool enable)
+		// Snaps to a real screen pixel: 1 / bakeScale of a logical one.
+		float SnapCoord(float v, bool enable) const
 		{
-			return enable ? floorf(v + 0.5f) : v;
+			const float s = EffectiveBakeScale();
+			return enable ? floorf(v * s + 0.5f) / s : v;
+		}
+
+		// bakeScale kept to a usable range; not a number or <= 0 counts as 1.
+		float EffectiveBakeScale() const
+		{
+			if (!(bakeScale > 0.0f))
+				return 1.0f;
+			return bakeScale < 0.25f ? 0.25f : (bakeScale > 8.0f ? 8.0f : bakeScale);
 		}
 
 		float GetLineAdvance(float scale) const
@@ -732,7 +750,8 @@ namespace winfont
 			const int ss = (supersample < 1) ? 1 : supersample;
 			const int osH = (oversampleH < 1) ? 1 : oversampleH;
 			const int osV = (oversampleV < 1) ? 1 : oversampleV;
-			const float bakePixelHeight = sizePixels * (float)ss;
+			const float bakeFactor = (float)ss * EffectiveBakeScale();
+			const float bakePixelHeight = sizePixels * bakeFactor;
 
 			// Pack-API bake with prefiltered oversampling. Replaces the legacy
 			// stbtt_BakeFontBitmap path, which rasterized each glyph exactly
@@ -799,9 +818,9 @@ namespace winfont
 			// Normalize packed metrics from bake-pixel space back to
 			// logical-pixel space so the draw / measure code consumes them
 			// unchanged. UV fields (x0..y1, atlas texels) stay as packed.
-			if (ss > 1)
+			if (bakeFactor != 1.0f)
 			{
-				const float inv = 1.0f / (float)ss;
+				const float inv = 1.0f / bakeFactor;
 				for (int i = 0; i < kCount; ++i)
 				{
 					packed[i].xoff     *= inv;
@@ -822,6 +841,21 @@ namespace winfont
 
 			initialized = true;
 			return true;
+		}
+
+		// Bakes the font again from the bytes it was loaded from, at the same
+		// logical size, with the quality knobs as they are now. The handle, the
+		// bound backend, the draw scale and the clip stack are kept. Call it
+		// between frames. On failure the font is left uninitialised.
+		bool Rebake()
+		{
+			if (!initialized || ttfBytes.empty())
+				return false;
+			const std::vector<uint8_t> bytes = ttfBytes;
+			const float keepScale = drawScale;
+			const bool ok = InitFromTTF(bytes.data(), bytes.size(), pixelHeight);
+			drawScale = keepScale;
+			return ok;
 		}
 
 		bool InitFromFile(float sizePixels, const char* ttfPath,
@@ -1814,6 +1848,18 @@ static inline void Font_PrintWrappedInBox(
 // can be given its own backend via Font_SetBackend.
 // -----------------------------------------------------------------------------
 
+// How a font set is baked and drawn. The defaults are the look tuned by eye for
+// UI text drawn at the screen's own resolution; use them unless you are
+// comparing looks. (A bare winfont::Font keeps its own older defaults.)
+struct UIFontQuality
+{
+	int   supersample = 1;     // atlas raster at N x the on-screen size; above 1 softens text drawn 1:1
+	int   oversample  = 3;     // prefilter per axis: 1 hard edges, 3 smooth
+	bool  pixelSnap   = false; // true: every glyph starts on a whole screen pixel (harder, uneven spacing)
+	bool  kerning     = true;
+	float scale       = 1.0f;  // real screen pixels per UI pixel, any fraction (monitor scale x UI zoom)
+};
+
 struct UIFontSet
 {
 	FontHandle ui = nullptr;
@@ -1926,6 +1972,33 @@ struct UIFontSet
 			f->oversampleH = oversampleH;
 			f->oversampleV = oversampleV;
 		}
+	}
+
+	// Sets everything in q on every font. Call it between CreateAll() and the
+	// Init calls; on fonts that are already baked use RebakeAll().
+	void SetQualityAll(const UIFontQuality& q)
+	{
+		SetBakeQualityAll(q.supersample, q.oversample, q.oversample);
+		FontHandle fonts[4] = { ui, hud, title, debug };
+		for (FontHandle f : fonts)
+			if (f) f->bakeScale = q.scale;
+		EnableKerningAll(q.kerning);
+		SetPixelSnapAll(q.pixelSnap);
+	}
+
+	// The same for fonts in use: bakes each one again (see Font::Rebake), for a
+	// window that moved to a monitor with another scale or a new UI scale. The
+	// handles stay valid. Between frames only. Returns false (after the bake's
+	// log line) when a font could not be baked; that font then draws nothing.
+	bool RebakeAll(const UIFontQuality& q)
+	{
+		SetQualityAll(q);
+		FontHandle fonts[4] = { ui, hud, title, debug };
+		bool ok = true;
+		for (FontHandle f : fonts)
+			if (f && f->initialized && !f->Rebake())
+				ok = false;
+		return ok;
 	}
 
 	// Same as InitAll, but applies the bake-quality knobs to every font before

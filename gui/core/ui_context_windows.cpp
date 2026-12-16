@@ -245,6 +245,8 @@ void UIContextImpl::PrepareWindows()
                 r.height = std::max(minimum.y, dragRect.height + dy);
         }
         Clamp(*capture, *theme, canvasSize);
+        if (Different(before, r))
+            capture->wanted = r;
         if (Different(before, r) && !(capture->flags & UIWindow_NoSavedLayout))
             DirtyLayout();
         if (input->mouse.leftReleased || !input->mouse.leftDown)
@@ -381,7 +383,12 @@ bool UIContextImpl::BeginStatefulWindow(const char* label, const Rect2D& rect, u
             window.rect = saved->second.rect;
             window.collapsed = saved->second.collapsed;
         }
+        window.wanted = window.rect;
         window.initialized = true;
+    }
+    else if ((window.fittedTo.x != canvasSize.x || window.fittedTo.y != canvasSize.y) && draggingWindow != id)
+    {
+        window.rect = window.wanted;
     }
     window.flags = flags;
     if ((flags & UIWindow_NoSavedLayout) && savedWindows.erase(id) > 0)
@@ -392,12 +399,13 @@ bool UIContextImpl::BeginStatefulWindow(const char* label, const Rect2D& rect, u
     if ((flags & UIWindow_NoTitleBar) || !(flags & UIWindow_Collapsible))
         window.collapsed = false;
     if (nextWindowRectSet && Finite(nextWindowRect))
-        window.rect = nextWindowRect;
+        window.rect = window.wanted = nextWindowRect;
     if (nextWindowMinSet && std::isfinite(nextWindowMin.x) && std::isfinite(nextWindowMin.y))
         window.minimum = nextWindowMin;
     nextWindowRectSet = false;
     nextWindowMinSet = false;
     Clamp(window, *theme, canvasSize);
+    window.fittedTo = canvasSize;
     if ((Different(before, window.rect) || wasCollapsed != window.collapsed) && !(flags & UIWindow_NoSavedLayout))
         DirtyLayout();
     window.submitted = owner.frame_;
@@ -462,6 +470,8 @@ void UIContextImpl::EndStatefulWindow()
             const auto before = window->rect;
             window->rect.width = std::max(0.f, body.naturalRight - body.bounds.x) + padding.left + padding.right + gutter;
             window->rect.height = std::max(0.f, body.rowBottom - body.contentTop) + TitleHeight(*window, *theme) + padding.top + padding.bottom;
+            window->wanted.width = window->rect.width;
+            window->wanted.height = window->rect.height;
             Clamp(*window, *theme, canvasSize);
             if (Different(before, window->rect) && !(window->flags & UIWindow_NoSavedLayout))
                 DirtyLayout();

@@ -5,6 +5,8 @@
 #include <algorithm>
 
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -143,6 +145,14 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
     // backend bound with SetBackendAll would survive baking as well.)
     fonts_.CreateAll();
     fonts_.SetYDownAll(true);   // the UI canvas is Y-down
+    // How the text is baked: UIFontQuality's defaults are the tuned look. The scale is set
+    // by the first UpdateScale, which knows the monitor.
+    if (!SetScaleChoice(options.uiScale))
+        LOG_ERROR("--ui-scale: \"%s\" is not monitor, fit or a number; following the monitor", options.uiScale.c_str());
+    if (!SetTextLook(options.textLook))
+        LOG_ERROR("--text: no text look named \"%s\"", options.textLook.c_str());
+    bakedQuality_ = WantedQuality();
+    fonts_.SetQualityAll(bakedQuality_);
     const char* ttf = options.fontPath.c_str();
     if (!fonts_.InitUI(18, ttf) || !fonts_.InitHUD(16, ttf) ||
         !fonts_.InitTitle(30, ttf) || !fonts_.InitDebug(14, ttf))
@@ -185,6 +195,164 @@ int HelloDemo::ReloadSkins()
     RefreshSkinNames(true);
     UpdateStatus();
     return lastReloadCount_;
+}
+
+// ------------------------------------------------------------ UI scale and text
+namespace
+{
+    struct TextLook { const char* name; const char* label; int supersample, oversample; bool snap, kerning; };
+    // The first is UIFontQuality's default, written out so the list can be read as a table.
+    const TextLook kTextLooks[] = {
+        { "smooth", "Smooth (default)",  1, 3, false, true },
+        { "medium", "Medium",            1, 2, false, true },
+        { "crisp",  "Crisp",             1, 1, true,  true },
+        { "old",    "Old example look",  2, 2, true,  false },
+    };
+    const float kFixedScales[] = { 0.75f, 1.f, 1.25f, 1.5f, 1.75f, 2.f, 2.5f, 3.f };
+    constexpr float kMinScale = 0.5f, kMaxScale = 4.f;
+    constexpr float kScaleSettleSeconds = 0.15f;
+
+    std::string Percent(float scale) { return std::to_string(static_cast<int>(std::lround(scale * 100.f))) + "%"; }
+}
+
+UIFontQuality HelloDemo::WantedQuality() const
+{
+    const TextLook& look = kTextLooks[textLook_];
+    UIFontQuality q;
+    q.supersample = look.supersample;
+    q.oversample = look.oversample;
+    q.pixelSnap = look.snap;
+    q.kerning = look.kerning;
+    // Widgets draw their text at the skin's text.scale: bake for that size too.
+    q.scale = uiScale_ * g_uiTheme.textScale;
+    return q;
+}
+
+bool HelloDemo::SetScaleChoice(const std::string& choice)
+{
+    if (choice == "monitor") { scaleMode_ = ScaleMode::Monitor; return true; }
+    if (choice == "fit")     { scaleMode_ = ScaleMode::FitWindow; return true; }
+    char* end = nullptr;
+    const float value = std::strtof(choice.c_str(), &end);
+    if (choice.empty() || *end != '\0' || !std::isfinite(value) || value <= 0.f)
+        return false;
+    scaleMode_ = ScaleMode::Fixed;
+    fixedScale_ = std::clamp(value, kMinScale, kMaxScale);
+    return true;
+}
+
+bool HelloDemo::SetTextLook(const std::string& look)
+{
+    for (size_t i = 0; i < std::size(kTextLooks); ++i)
+        if (look == kTextLooks[i].name)
+        {
+            textLook_ = static_cast<int>(i);
+            return true;
+        }
+    return false;
+}
+
+void HelloDemo::StepScale(int direction)
+{
+    if (direction == 0)
+    {
+        scaleMode_ = ScaleMode::Monitor;
+        return;
+    }
+    float next = uiScale_;
+    if (direction > 0)
+    {
+        for (float s : kFixedScales)
+            if (s > uiScale_ + 0.01f) { next = s; break; }
+    }
+    else
+    {
+        for (float s : kFixedScales)
+            if (s < uiScale_ - 0.01f) next = s;
+    }
+    scaleMode_ = ScaleMode::Fixed;
+    fixedScale_ = next;
+}
+
+float HelloDemo::UpdateScale(int clientW, int clientH, float monitorScale, float dt)
+{
+    if (!initialized_ || clientW <= 0 || clientH <= 0)
+        return uiScale_;   // minimized: keep the scale
+    monitorScale_ = monitorScale > 0.f ? monitorScale : 1.f;
+    float scale = fixedScale_;
+    if (scaleMode_ == ScaleMode::Monitor)
+        scale = monitorScale_;
+    else if (scaleMode_ == ScaleMode::FitWindow)
+        scale = (std::min)(static_cast<float>(clientW) / kDesignW, static_cast<float>(clientH) / kDesignH);
+    uiScale_ = std::clamp(scale, kMinScale, kMaxScale);
+
+    const UIFontQuality want = WantedQuality();
+    const bool first = seenScale_ == 0.f;
+    if (std::fabs(want.scale - seenScale_) > 1e-4f)
+    {
+        seenScale_ = want.scale;
+        seenFor_ = 0.f;
+    }
+    else
+    {
+        seenFor_ += dt;
+    }
+    const bool scaleDiffers = std::fabs(want.scale - bakedQuality_.scale) > 1e-4f;
+    const bool lookDiffers = want.supersample != bakedQuality_.supersample || want.oversample != bakedQuality_.oversample ||
+                             want.pixelSnap != bakedQuality_.pixelSnap || want.kerning != bakedQuality_.kerning;
+    // A window being dragged changes the fitted scale every frame: wait for it to rest.
+    const bool rested = first || scaleMode_ != ScaleMode::FitWindow || seenFor_ >= kScaleSettleSeconds;
+    if (lookDiffers || (scaleDiffers && rested))
+    {
+        if (!fonts_.RebakeAll(want))
+            LOG_ERROR("the fonts could not be baked at scale %.3f", want.scale);
+        bakedQuality_ = want;   // also after a failure: one log line, not one per frame
+        ++fontBakes_;
+        LOG_INFO("text baked at %.3f x (UI scale %.3f, monitor %.3f), look \"%s\"", want.scale, uiScale_,
+                 monitorScale_, kTextLooks[textLook_].name);
+    }
+    return uiScale_;
+}
+
+// The sizing and text choices, side by side to compare.
+void HelloDemo::DrawViewWindow(int canvasW)
+{
+    const float width = 400.f;
+    const float x = (std::max)(24.f, static_cast<float>(canvasW) - width - 24.f);
+    const unsigned flags = UIWindow_Movable | UIWindow_NoSavedLayout | (resizablePanels_ ? UIWindow_Resizable : 0u);
+    if (ui_.BeginWindow("View", Rect2D(x, 240.f, width, 250.f), flags))
+    {
+        std::vector<std::string> scales = { "Follow monitor (" + Percent(monitorScale_) + ")", "Fit window" };
+        int index = scaleMode_ == ScaleMode::Monitor ? 0 : scaleMode_ == ScaleMode::FitWindow ? 1 : -1;
+        for (size_t i = 0; i < std::size(kFixedScales); ++i)
+        {
+            scales.push_back(Percent(kFixedScales[i]));
+            if (scaleMode_ == ScaleMode::Fixed && std::fabs(kFixedScales[i] - fixedScale_) < 0.001f)
+                index = static_cast<int>(i) + 2;
+        }
+        // The choice takes effect in the next UpdateScale, between frames.
+        if (ui_.Combo("UI scale", index, scales) && index >= 0)
+        {
+            if (index == 0)      scaleMode_ = ScaleMode::Monitor;
+            else if (index == 1) scaleMode_ = ScaleMode::FitWindow;
+            else if (index - 2 < static_cast<int>(std::size(kFixedScales)))
+            {
+                scaleMode_ = ScaleMode::Fixed;
+                fixedScale_ = kFixedScales[index - 2];
+            }
+        }
+        rects_.scaleCombo = ui_.LastItemRect();
+        std::vector<std::string> looks;
+        for (const TextLook& look : kTextLooks)
+            looks.push_back(look.label);
+        int lookIndex = textLook_;
+        if (ui_.Combo("Text", lookIndex, looks) && lookIndex >= 0 && lookIndex < static_cast<int>(looks.size()))
+            textLook_ = lookIndex;
+        ui_.Checkbox("Resizable panels", resizablePanels_);
+        ui_.Label(("UI scale now " + Percent(uiScale_) + ", text baked at " + Percent(bakedQuality_.scale)).c_str());
+        ui_.Label("Ctrl +  Ctrl -  change it, Ctrl 0 resets it.");
+    }
+    ui_.EndWindow();
 }
 
 void HelloDemo::ToggleStyleEditor()
@@ -691,7 +859,7 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
     if (startupLook_)
         g_screenTheme.buttonSkin.enabled = false;   // plain buttons, except the one below
 
-    const unsigned flags = UIWindow_Movable | UIWindow_NoSavedLayout;
+    const unsigned flags = UIWindow_Movable | UIWindow_NoSavedLayout | (resizablePanels_ ? UIWindow_Resizable : 0u);
     if (ui_.BeginWindow("Hello gui", Rect2D(24.f, 24.f, 440.f, 430.f), flags))
     {
         const UIId modalId = ui_.GetId("hello-modal");
@@ -772,7 +940,7 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
     {
         const float width = 400.f;
         const float x = (std::max)(24.f, static_cast<float>(canvasW) - width - 24.f);
-        if (ui_.BeginWindow("Skins", Rect2D(x, 24.f, width, 200.f), UIWindow_Movable | UIWindow_NoSavedLayout))
+        if (ui_.BeginWindow("Skins", Rect2D(x, 24.f, width, 200.f), flags))
         {
             const UIId comboId = ui_.GetId("Skin");
             ui_.Label("Pick a skin. F5 reloads skin files, F6 style editor.");
@@ -790,6 +958,7 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
                 ui_.Label(status_.substr(eol + 1).c_str());
         }
         ui_.EndWindow();
+        DrawViewWindow(canvasW);
     }
     if (borderEditor_)
         UIStyleEditor::Get().DrawSkinArtPanel(ui_, g_screenTheme);

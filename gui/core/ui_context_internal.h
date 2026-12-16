@@ -112,6 +112,11 @@ struct UIContextImpl
     struct Window
     {
         Rect2D rect;
+        // The rectangle the program or the user gave it, before a small canvas squeezed it,
+        // and the canvas it was last fitted to: when the canvas changes (the program's
+        // window was resized, the UI scale changed) the fit starts from `wanted` again.
+        Rect2D wanted;
+        Vec2 fittedTo{ 0.f, 0.f };
         Vec2 minimum{ 0.f, 0.f };
         float titleWidth = 0.f;
         uint64_t submitted = 0;

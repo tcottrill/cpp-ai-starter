@@ -312,6 +312,12 @@ namespace hello_platform
         return WindowOp::Refused;
     }
 
+    // The window manager or compositor places the window and limits its size.
+    WindowOp GrowToStartSize(int clientW, int clientH, std::string* reasonOut)
+    {
+        return ResizeClient(clientW, clientH, reasonOut);
+    }
+
     WindowOp Minimize(std::string* reasonOut)
     {
         if (LinuxWindow_ActiveBackend() != LinuxBackend::X11)

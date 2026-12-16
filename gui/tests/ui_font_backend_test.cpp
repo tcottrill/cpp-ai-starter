@@ -4,6 +4,7 @@
 // Argument 1: path of a TrueType file.
 #define WINFONT_IMPLEMENTATION
 #include "winfont.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -191,6 +192,47 @@ int main(int argc, char** argv)
 				"the retry used the bound backend");
 			font.Destroy();
 		}
+	}
+
+	// ---- Baking for the screen's scale: more texels, the same layout ----
+	{
+		const UIFontQuality tuned;
+		Check(tuned.supersample == 1 && tuned.oversample == 3 && !tuned.pixelSnap && tuned.kerning && tuned.scale == 1.0f,
+			"UIFontQuality defaults are the tuned look");
+
+		CountingBackend a;
+		UIFontSet set;
+		set.CreateAll();
+		set.SetBackendAll(&a);
+		set.SetQualityAll(tuned);
+		Check(set.InitUI(18, path) && set.InitHUD(16, path) && set.InitTitle(30, path) && set.InitDebug(14, path),
+			"a set with the tuned quality bakes");
+		const char* const text = "AVATAR To. quality";
+		const float width = Font_MeasureTextWidthScaled(set.ui, text, 1.0f);
+		const float line = Font_GetLineAdvanceScaled(set.ui, 1.0f);
+		const stbtt_packedchar before = set.ui->packed['M' - winfont::Font::kFirst];
+		Font_SetScale(set.ui, 1.25f);
+		const FontHandle handle = set.ui;
+
+		UIFontQuality q;
+		q.scale = 1.37f;   // any fraction, not only whole multiples
+		Check(set.RebakeAll(q), "RebakeAll at 137% works");
+		Check(a.created == 8 && a.destroyed == 4, "RebakeAll replaced the four atlases once each");
+		Check(set.ui == handle && Font_GetBackend(set.ui) == &a && set.ui->drawScale == 1.25f,
+			"RebakeAll keeps the handle, the bound backend and the draw scale");
+		const stbtt_packedchar after = set.ui->packed['M' - winfont::Font::kFirst];
+		const float texels = (float)(after.x1 - after.x0) / (float)(before.x1 - before.x0);
+		Check(texels > 1.25f && texels < 1.49f, "a glyph baked for 137% has about 1.37 times the texels");
+		Check(std::fabs(Font_MeasureTextWidthScaled(set.ui, text, 1.0f) - width) < 0.01f &&
+			std::fabs(Font_GetLineAdvanceScaled(set.ui, 1.0f) - line) < 0.001f,
+			"text measures the same after the bake for 137%");
+		Check(std::fabs(set.ui->SnapCoord(10.3f, true) * 1.37f - 14.0f) < 0.001f,
+			"pixel snap lands on a real screen pixel at 137%");
+		set.ui->bakeScale = -3.0f;
+		Check(set.ui->EffectiveBakeScale() == 1.0f, "a bake scale that is not positive counts as 1");
+		winfont::Font unbaked;
+		Check(!unbaked.Rebake(), "Rebake on a font that was never baked returns false");
+		set.Destroy();
 	}
 
 	// ---- Bytes that are not a font at all: init returns false and does not crash ----

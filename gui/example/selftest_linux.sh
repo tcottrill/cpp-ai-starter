@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# The scripted checks of hello_gui on Linux: resize, minimize and input on both
+# The scripted checks of hello_gui on Linux: resize, minimize, input and scale on both
 # graphics backends and on each window backend that starts (X11, and native
 # Wayland where there is a Wayland session). Ends with one summary line and
 # exits 1 if any run failed.
@@ -102,7 +102,7 @@ for WIN in x11 wayland; do
         continue
     fi
     for BACKEND in vk gl; do
-        for SCRIPT in resize minimize input; do
+        for SCRIPT in resize minimize input scale; do
             NAME="${WIN}_${BACKEND}_${SCRIPT}"
             if [ "$BACKEND" = vk ]; then
                 run_case "$FLAG" "$NAME" --backend=vk $VKVAL --script="$SCRIPT"

@@ -40,14 +40,17 @@ public:
     // The window was resized.
     virtual void OnResize() = 0;
 
-    // Opens a frame at this canvas size (the client size, scale 1). False means
+    // Opens a frame. canvasW x canvasH is the size in UI pixels, targetW x targetH the
+    // client area in real pixels; their ratio is the framebuffer scale. False means
     // nothing can be drawn now (minimized, swapchain being rebuilt, device
     // lost): the caller builds no UI and calls neither Render nor EndFrame.
-    virtual bool BeginFrame(int canvasW, int canvasH) = 0;
+    virtual bool BeginFrame(int canvasW, int canvasH, int targetW, int targetH) = 0;
 
-    // Draws one UI draw list into the open frame.
+    // Draws one UI draw list into the open frame. spanW x spanH is what the projection
+    // covers in UI pixels: target / UI scale, not rounded, so glyphs baked at the UI
+    // scale land exactly on the screen's pixels.
     virtual void Render(UIDrawList& list, UIFontSet& fonts, const GameTextStyles& styles,
-                        int canvasW, int canvasH) = 0;
+                        float spanW, float spanH) = 0;
 
     // Closes the frame and presents it. With a non-null shot, the presented
     // image is copied into it first. False when the frame was not presented

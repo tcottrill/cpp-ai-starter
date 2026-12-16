@@ -4,7 +4,7 @@
 // of a game: a window from the window module, a Vulkan or OpenGL surface, the
 // gui renderers and fonts, and the widgets of hello_demo.cpp.
 //
-//   hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input] [--skin-fields]
+//   hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minimize|input|scale] [--skin-fields]
 //             [--skin=<name>] [--skins=<folder>] [--switcher] [--validation] [--modal] [--border-editor] [-x11|-wayland (Linux)]
 //
 //   --backend     vk (default) or gl
@@ -44,6 +44,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -129,6 +130,8 @@ namespace
         std::string skinsFolder;   // --skins=
         bool switcher = false;     // --switcher
         bool borderEditor = false; // --border-editor
+        std::string uiScale;       // --ui-scale=; empty: the monitor's, and 1 in a --shot or --script run
+        std::string text;          // --text=
     };
 
     class App final : public IWindowEvents
@@ -215,6 +218,16 @@ namespace
                 return true;
             }
 
+            // Ctrl+Plus, Ctrl+Minus, Ctrl+0: the UI scale, as in a web browser.
+            if (UIKeyMods_IsShortcut(mods) &&
+                (key == WKEY_OEM_PLUS || key == WKEY_ADD || key == WKEY_OEM_MINUS || key == WKEY_SUBTRACT ||
+                 key == '0' || key == WKEY_NUMPAD0))
+            {
+                demo_.StepScale((key == WKEY_OEM_PLUS || key == WKEY_ADD) ? 1
+                                : (key == WKEY_OEM_MINUS || key == WKEY_SUBTRACT) ? -1 : 0);
+                return true;
+            }
+
             UINavigationKey nav;
             if (UINavigationWin32::TryMapVirtualKey(key, nav, (mods & UI_KEYMOD_SHIFT) != 0))
             {
@@ -264,11 +277,16 @@ namespace
             dt = (std::min)((std::max)(dt, 0.0001f), 0.1f);
 
             const WindowState& ws = GetSystemWindow().State();
-            const int canvasW = ws.clientWidth;    // canvas = client size, scale 1
-            const int canvasH = ws.clientHeight;
+            // The canvas is the client area in UI pixels: real pixels / UI scale. The fonts
+            // are baked for that scale here, before the frame is opened.
+            const float scale = demo_.UpdateScale(ws.clientWidth, ws.clientHeight, ws.dpiScale, dt);
+            const float spanW = static_cast<float>(ws.clientWidth) / scale;
+            const float spanH = static_cast<float>(ws.clientHeight) / scale;
+            const int canvasW = static_cast<int>(std::lround(spanW));
+            const int canvasH = static_cast<int>(std::lround(spanH));
 
             bool presented = false;
-            if (backend_.BeginFrame(canvasW, canvasH))
+            if (backend_.BeginFrame(canvasW, canvasH, ws.clientWidth, ws.clientHeight))
             {
                 std::vector<UINavigationKey> held;
                 for (const auto& entry : g_in.heldNav)
@@ -276,7 +294,7 @@ namespace
                 UINavigationEvents::SetHeld(held);
 
                 demo_.Build(canvasW, canvasH, dt);
-                backend_.Render(demo_.Context().DrawList(), demo_.Fonts(), demo_.Styles(), canvasW, canvasH);
+                backend_.Render(demo_.Context().DrawList(), demo_.Fonts(), demo_.Styles(), spanW, spanH);
 
                 const bool wantShot = !options_.shot.empty() && presentedFrames_ + 1 >= kShotFrames;
                 const bool wantCapture = captureNext_ && !wantShot;   // the input script's own picture
@@ -313,6 +331,8 @@ namespace
                 StepMinimize(window);
             else if (options_.script == "input")
                 StepInput(window);
+            else if (options_.script == "scale")
+                StepUiScale(window);
         }
 
         bool Failed() const { return failed_; }
@@ -362,6 +382,74 @@ namespace
             va_end(ap);
             LOG_ERROR("script check failed: %s", text);
             failed_ = true;
+        }
+
+        // scale: at several UI scales and in "fit window", the canvas must be the client size
+        // divided by the scale, the fonts baked for that scale exactly once per change, the text
+        // measured as wide as at 100% (no layout change), and a click aimed in real pixels must
+        // reach the button.
+        void StepUiScale(ISystemWindow& window)
+        {
+            static const char* const choices[] = { "1", "1.5", "1.37", "3", "fit", "0.75", "1" };
+            // At 3 the canvas is 320x180: the panel is squeezed and the button is out of view.
+            const bool click = std::strcmp(choices[stage_], "3") != 0;
+            constexpr int kSettle = 24;
+            UIFontSet& fonts = demo_.Fonts();
+            const char* const sample = "Text of the same width at every scale";
+            if (stageFrame_ == 0)
+            {
+                bakesBefore_ = demo_.FontBakes();
+                scaleBefore_ = demo_.UiScale();
+                clicksBefore_ = demo_.Clicks();
+                if (!demo_.SetScaleChoice(choices[stage_]))
+                    Fail("the scale choice \"%s\" was refused", choices[stage_]);
+                settleUntil_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+            }
+            ++stageFrame_;
+            const float s = demo_.UiScale();
+            if (stageFrame_ == 6) AimScaled(demo_.WidgetRects().skinned, s);
+            if (stageFrame_ == 9 && click) Press();
+            if (stageFrame_ == 12 && click) Release();
+            if (stageFrame_ < kSettle || std::chrono::steady_clock::now() < settleUntil_)
+                return;
+
+            const float cw = static_cast<float>(window.ClientWidth()), ch = static_cast<float>(window.ClientHeight());
+            const bool fit = std::strcmp(choices[stage_], "fit") == 0;
+            const float want = fit ? (std::min)(cw / HelloDemo::kDesignW, ch / HelloDemo::kDesignH)
+                                   : std::strtof(choices[stage_], nullptr);
+            const Vec2 canvas = demo_.Context().CanvasSize();
+            const float width = Font_MeasureTextWidthScaled(fonts.ui, sample, 1.f);
+            if (stage_ == 0)
+                width100_ = width;
+            const int bakes = demo_.FontBakes() - bakesBefore_;
+            const int wantBakes = std::fabs(want - scaleBefore_) > 1e-4f ? 1 : 0;
+            const Rect2D panel = demo_.Context().WindowRect("Hello gui");
+            if (stage_ == 0)
+                panel100_ = panel;
+            checks_ += 6;
+            if (std::fabs(s - want) > 1e-3f)
+                Fail("scale %s: the UI scale is %.3f, wanted %.3f", choices[stage_], s, want);
+            if (std::fabs(canvas.x - cw / s) > 0.51f || std::fabs(canvas.y - ch / s) > 0.51f)
+                Fail("scale %s: canvas %.1fx%.1f is not the client area %.0fx%.0f / %.3f", choices[stage_], canvas.x, canvas.y, cw, ch, s);
+            if (std::fabs(fonts.ui->bakeScale - s * g_uiTheme.textScale) > 1e-3f || bakes != wantBakes)
+                Fail("scale %s: the text is baked for %.3f after %d bake(s), wanted %.3f after %d", choices[stage_],
+                     fonts.ui->bakeScale, bakes, s * g_uiTheme.textScale, wantBakes);
+            if (std::fabs(width - width100_) > 0.05f)
+                Fail("scale %s: the sample text measures %.3f, at 100%% it was %.3f", choices[stage_], width, width100_);
+            if (demo_.Clicks() != clicksBefore_ + (click ? 1 : 0))
+                Fail("scale %s: the click on the skinned button did not count once", choices[stage_]);
+            if (std::strcmp(choices[stage_], "1") == 0 &&
+                (panel.width != panel100_.width || panel.height != panel100_.height || panel.x != panel100_.x || panel.y != panel100_.y))
+                Fail("scale %s: the panel did not get its size back after the small canvas", choices[stage_]);
+            LOG_INFO("scale check %s: scale %.3f, canvas %.0fx%.0f, text width %.2f, %d bake(s)", choices[stage_], s,
+                     canvas.x, canvas.y, width, bakes);
+
+            stageFrame_ = 0;
+            if (++stage_ >= static_cast<int>(std::size(choices)))
+            {
+                step_ = Step::Done;
+                window.RequestQuit(failed_ ? 1 : 0);
+            }
         }
 
         // resize: 960x540 as created, then 1280x720, then 800x600, then 360x240 (smaller
@@ -599,6 +687,11 @@ namespace
         }
 
         void Aim(const Rect2D& r) { OnPointerMove(static_cast<int>(r.x + r.width * 0.5f), static_cast<int>(r.y + r.height * 0.5f)); }
+        // The pointer is in real pixels, widget rectangles are in UI pixels.
+        void AimScaled(const Rect2D& r, float s)
+        {
+            OnPointerMove(static_cast<int>((r.x + r.width * 0.5f) * s), static_cast<int>((r.y + r.height * 0.5f) * s));
+        }
         void Press() { OnPointerButton(PointerButton::Left, true, g_in.x, g_in.y); }
         void Release() { OnPointerButton(PointerButton::Left, false, g_in.x, g_in.y); }
         void Check(std::function<bool()> test, std::string what)
@@ -876,6 +969,10 @@ namespace
         std::vector<std::function<void()>> inputSteps_;
         size_t inputIndex_ = 0;
         int    inputWait_ = 0;
+        int   bakesBefore_ = 0, clicksBefore_ = 0;   // scale script
+        float scaleBefore_ = 1.f, width100_ = 0.f;
+        Rect2D panel100_;
+        std::chrono::steady_clock::time_point settleUntil_{};
         int  presentedAtMinimize_ = 0, presentedAtRestore_ = 0;
     };
 
@@ -896,6 +993,8 @@ namespace
             else if (std::strcmp(a, "--skin-fields") == 0) o.skinFields = true;
             else if (StartsWith(a, "--skin="))      o.skin = a + 7;
             else if (StartsWith(a, "--skins="))     o.skinsFolder = a + 8;
+            else if (StartsWith(a, "--ui-scale="))  o.uiScale = a + 11;
+            else if (StartsWith(a, "--text="))      o.text = a + 7;
             else if (std::strcmp(a, "--switcher") == 0)   o.switcher = true;
             else if (std::strcmp(a, "--border-editor") == 0) o.borderEditor = true;
             else if (hello_platform::IsPlatformArg(a))    {}   // the platform's own words (-x11, -wayland), read by PrepareWindow
@@ -910,9 +1009,9 @@ namespace
             std::fprintf(stderr, "hello_gui: --backend must be gl or vk, not \"%s\"\n", o.backend.c_str());
             return false;
         }
-        if (!o.script.empty() && o.script != "resize" && o.script != "minimize" && o.script != "input")
+        if (!o.script.empty() && o.script != "resize" && o.script != "minimize" && o.script != "input" && o.script != "scale")
         {
-            std::fprintf(stderr, "hello_gui: --script must be resize, minimize or input, not \"%s\"\n", o.script.c_str());
+            std::fprintf(stderr, "hello_gui: --script must be resize, minimize, input or scale, not \"%s\"\n", o.script.c_str());
             return false;
         }
         if (!o.script.empty() && !o.shot.empty())
@@ -959,7 +1058,7 @@ namespace
             std::fputs(UISkin_FieldReference().c_str(), stdout);
             return 0;
         }
-        g_in.assumeFocused = options.script == "input";
+        g_in.assumeFocused = options.script == "input" || options.script == "scale";
 
         LogOpen(hello_platform::LogPath().c_str());
         Window_SetLogCallback(ModuleLog);
@@ -985,9 +1084,14 @@ namespace
         demoOptions.startSkin = options.skin;
         // A --shot run has no skin window unless it is asked for: the plain picture is the
         // one the README describes, and the same bytes as before the window existed.
-        demoOptions.showSwitcher = options.shot.empty() || options.switcher;
+        demoOptions.showSwitcher = (options.shot.empty() && options.script != "scale") || options.switcher;
         demoOptions.openModal = options.modal;
         demoOptions.borderEditor = options.borderEditor;
+        // Pictures and scripted checks must not depend on the monitor they run on.
+        const bool automatedRun = !options.shot.empty() || !options.script.empty();
+        demoOptions.uiScale = !options.uiScale.empty() ? options.uiScale : automatedRun ? "1" : "monitor";
+        if (!options.text.empty())
+            demoOptions.textLook = options.text;
 
         std::unique_ptr<IHelloBackend> backend =
             options.backend == "gl" ? CreateOpenGLBackend() : CreateVulkanBackend();
@@ -1007,6 +1111,16 @@ namespace
             LOG_ERROR("window creation failed");
             LogClose();
             return 1;
+        }
+        // The window module takes real pixels: the same window on a 150% monitor needs 1.5
+        // times as many. The scale is known only now that the window is on its monitor.
+        if (!automatedRun && window.DpiScale() > 1.01f)
+        {
+            std::string why;
+            if (hello_platform::GrowToStartSize(static_cast<int>(std::lround(config.clientWidth * window.DpiScale())),
+                                                static_cast<int>(std::lround(config.clientHeight * window.DpiScale())), &why)
+                != hello_platform::WindowOp::Done)
+                LOG_WARN("the window keeps its start size: %s", why.c_str());
         }
         const std::string windowSystem = hello_platform::DescribeWindowSystem();
         if (!windowSystem.empty())

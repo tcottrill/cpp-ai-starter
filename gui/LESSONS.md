@@ -92,3 +92,9 @@ Rules a maintainer must not relearn. Each has the symptom, the rule, and where i
 **Symptom.** A proof that disables one behaviour reports `expected named assertion did not fail`, though the named check would fail. The mutated program died on an assertion in a later, unrelated test (a const `json` index on a missing key), and its buffered output, with the named FAIL line, was lost.
 
 **Rule.** Tests that read data a mutated build may not produce (a file the editor should have written, a key that may be absent) test with `contains()` / `find()` first and report with `Check`, never index blindly. Run `run_suites.py` with proofs after adding tests to a suite that has them.
+
+## 17. Text looks worse in a new program than in the one it was tuned in
+
+**Symptom.** The same font code, the same font file, and the text is harder, thinner, unevenly spaced, or small on a high-DPI monitor.
+
+**Rule.** The look was in the first program's start-up code (bake quality, snap, kerning), not in the module. A setting tuned by eye belongs in the module as a default with a name (`UIFontQuality`), and every program, the first one included, reads it from there. Bake for the real pixel size (`UIFontQuality::scale`); never stretch a smaller bake.

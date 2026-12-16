@@ -326,6 +326,25 @@ void CanvasFromHost() {
         Check(Near(r.x,1010)&&Near(r.y,290)&&Near(r.width,690)&&Near(r.height,690),"style editor window keeps its 1920x1080 rect on the default canvas");
     }
 }
+// A window squeezed by a small canvas gets its own rectangle back when the canvas grows
+// again; one the user moved while the canvas was small keeps the new place.
+void CanvasShrinksAndGrows() {
+    const auto frame=[](Fixture& f,Vec2 canvas,int x=-100,int y=-100,bool press=false,bool down=false,bool release=false) {
+        f.ui.SetCanvasSize(canvas); f.Frame(x,y,press,down,release);
+        f.ui.BeginWindow("Squeezed",Rect2D(500,100,400,300),flags); f.ui.EndWindow(); f.ui.End();
+        return f.ui.WindowRect("Squeezed");
+    };
+    Fixture f;
+    auto r=frame(f,Vec2(1280,720));
+    Check(Near(r.x,500)&&Near(r.y,100)&&Near(r.width,400)&&Near(r.height,300),"window starts at its own rectangle");
+    frame(f,Vec2(320,180)); r=frame(f,Vec2(320,180));
+    Check(r.width<=320.1f&&r.height<=180.1f&&r.x<=320.f-64.f+.1f,"a small canvas squeezes the window");
+    r=frame(f,Vec2(1280,720));
+    Check(Near(r.x,500)&&Near(r.y,100)&&Near(r.width,400)&&Near(r.height,300),"the window gets its rectangle back when the canvas grows");
+    frame(f,Vec2(1280,720),700,110,true,true); frame(f,Vec2(1280,720),650,130,false,true); frame(f,Vec2(1280,720),650,130,false,false,true);
+    frame(f,Vec2(320,180)); r=frame(f,Vec2(1280,720));
+    Check(Near(r.x,450)&&Near(r.y,120),"a window the user moved comes back where the user put it");
+}
 }
 int main(int argc,char** argv) {
     winfont::SetDefaultBackend(new TestFontBackend());
@@ -334,5 +353,6 @@ int main(int argc,char** argv) {
     Movement(); Resize(); CollapseAndSize(); Cursors(); Stacking(); Persistence(); ScrollPopupAndLegacy(); AdditionalPersistence(); Robustness(); FocusTransfer(); Clipping(); InitialKeyboardOwner(); ConditionalPersistence(); LegacyOverrides();
     DocumentCanvas();
     CanvasFromHost();
+    CanvasShrinksAndGrows();
     std::printf("Window tests: %d checks, %d failures\n",checks,failures); return failures?1:0;
 }

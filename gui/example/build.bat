@@ -91,11 +91,15 @@ build\hello_gui.exe --backend=vk %VKVAL% --script=minimize
 if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: vk minimize & exit /b 1)
 build\hello_gui.exe --backend=vk %VKVAL% --script=input
 if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: vk input & exit /b 1)
+build\hello_gui.exe --backend=vk %VKVAL% --script=scale
+if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: vk scale & exit /b 1)
 build\hello_gui.exe --backend=gl --script=resize
 if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: gl resize & exit /b 1)
 build\hello_gui.exe --backend=gl --script=minimize
 if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: gl minimize & exit /b 1)
 build\hello_gui.exe --backend=gl --script=input
 if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: gl input & exit /b 1)
+build\hello_gui.exe --backend=gl --script=scale
+if not "%ERRORLEVEL%"=="0" (echo SELFTEST FAILED: gl scale & exit /b 1)
 echo Selftest passed (%VKNOTE%).
 exit /b 0

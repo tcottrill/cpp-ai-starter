@@ -27,6 +27,8 @@ public:
         std::string startSkin;    // a skin or theme to start with (--skin=); empty: hello-skin
         bool        showSwitcher = true;   // draw the "Skins" window (the --shot run leaves it out)
         bool        openModal = false;
+        std::string uiScale = "monitor";   // --ui-scale=: monitor, fit, or a number (1.5 = 150%)
+        std::string textLook = "smooth";   // --text=: a name of TextLooks()
         bool        borderEditor = false;  // --border-editor (test only): draw the style editor's skin art panel
     };
 
@@ -43,8 +45,27 @@ public:
     // Atlas, then fonts: both need the device or context still alive.
     void Shutdown();
 
+    // ---- UI scale and text ----
+    // Call once per loop, outside a frame, before the backend's BeginFrame: works out the
+    // UI scale (real pixels per UI pixel) for this client size and monitor scale, and bakes
+    // the fonts again at that scale when it changed, so a glyph is always rasterised at the
+    // size it has on the screen. While "fit window" follows a window being dragged the bake
+    // waits until the size has been still for a moment. Returns the UI scale.
+    float UpdateScale(int clientW, int clientH, float monitorScale, float dt);
+    // What a choice in the "UI scale" / "Text" lists does. False, and no change, for a
+    // word that is none of the choices. Scales are kept to 0.5 .. 4.
+    bool SetScaleChoice(const std::string& choice);
+    bool SetTextLook(const std::string& look);
+    // Ctrl+Plus and Ctrl+Minus (direction 1, -1) step through the fixed scales; Ctrl+0
+    // (direction 0) goes back to the monitor's scale.
+    void StepScale(int direction);
+    float UiScale() const { return uiScale_; }
+    int   FontBakes() const { return fontBakes_; }
+    // The size the design fits at 100%; "fit window" scales it to the client area.
+    static constexpr int kDesignW = 960, kDesignH = 540;
+
     // Reads the input sample, runs one frame of widgets. canvasW and canvasH
-    // are the canvas size in UI pixels (the client size here).
+    // are the canvas size in UI pixels (the client size divided by the UI scale).
     void Build(int canvasW, int canvasH, float dt);
 
     // Re-reads every skin file that changed on disk (the F5 key does this), logs how
@@ -127,7 +148,7 @@ public:
 
     // Where each widget was drawn last frame, and the values the widgets edit,
     // so the input script can aim the pointer and check what a click or a key did.
-    struct Rects { Rect2D open, skinned, check, name, skinCombo; };
+    struct Rects { Rect2D open, skinned, check, name, skinCombo, scaleCombo; };
     const Rects& WidgetRects() const { return rects_; }
     bool Checked() const { return checked_; }
     const std::string& Name() const { return name_; }
@@ -172,6 +193,20 @@ private:
     std::string       folderCheckRealFolder_;
     std::string       editorRealFolder_;   // the skins folder, while the editor check uses a scratch one
     ScreenTheme       checkTheme_;
+    // The UI scale and the text look.
+    enum class ScaleMode { Monitor, FitWindow, Fixed };
+    ScaleMode         scaleMode_ = ScaleMode::Monitor;
+    float             fixedScale_ = 1.f;
+    float             monitorScale_ = 1.f;
+    float             uiScale_ = 1.f;
+    float             seenScale_ = 0.f;      // the scale of the last call, and how long it has held
+    float             seenFor_ = 0.f;
+    int               textLook_ = 0;
+    UIFontQuality     bakedQuality_;
+    int               fontBakes_ = 0;
+    bool              resizablePanels_ = true;
+    UIFontQuality WantedQuality() const;
+    void DrawViewWindow(int canvasW);
     void RefreshSkinNames(bool keepListed);
     void UpdateStatus();
 

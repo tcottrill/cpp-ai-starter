@@ -45,16 +45,16 @@ namespace
         UITextureBackend* TextureBackend() override { return UITextureGL_Backend(); }
         void OnResize() override {}   // the default framebuffer follows the window by itself
 
-        bool BeginFrame(int canvasW, int canvasH) override
+        bool BeginFrame(int canvasW, int canvasH, int targetW, int targetH) override
         {
             if (!contextUp_ || canvasW <= 0 || canvasH <= 0)
                 return false;   // minimized: there is no framebuffer to draw into
-            width_ = canvasW;
-            height_ = canvasH;
+            width_ = targetW;
+            height_ = targetH;
 
             // The viewport is the real size of the target in pixels; the renderer
-            // never sets it. Here canvas and target are the same size.
-            glViewport(0, 0, canvasW, canvasH);
+            // never sets it. The canvas is this size divided by the UI scale.
+            glViewport(0, 0, targetW, targetH);
             glEnable(GL_FRAMEBUFFER_SRGB);   // colours are linear; the framebuffer encodes
             glDisable(GL_SCISSOR_TEST);
             glClearColor(0.012f, 0.016f, 0.028f, 1.0f);
@@ -62,20 +62,20 @@ namespace
 
             fontBackend_->OnFrameBegin();     // once per frame, before any text
             renderer_.SetScreenSize(canvasW, canvasH);
-            renderer_.SetFramebufferScale(1.f, 1.f);
-            fontBackend_->SetFramebufferScale(1.f, 1.f);
+            const float sx = static_cast<float>(targetW) / static_cast<float>(canvasW);
+            const float sy = static_cast<float>(targetH) / static_cast<float>(canvasH);
+            renderer_.SetFramebufferScale(sx, sy);
+            fontBackend_->SetFramebufferScale(sx, sy);
             frameOpen_ = true;
             return true;
         }
 
         void Render(UIDrawList& list, UIFontSet& fonts, const GameTextStyles& styles,
-                    int canvasW, int canvasH) override
+                    float spanW, float spanH) override
         {
             if (!frameOpen_)
                 return;
-            renderer_.Render(list, fonts, styles,
-                             aae::math::ortho(0.f, static_cast<float>(canvasW),
-                                              static_cast<float>(canvasH), 0.f, -1.f, 1.f));
+            renderer_.Render(list, fonts, styles, aae::math::ortho(0.f, spanW, spanH, 0.f, -1.f, 1.f));
         }
 
         bool EndFrame(HelloImage* shot) override

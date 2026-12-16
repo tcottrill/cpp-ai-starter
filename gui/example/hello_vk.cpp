@@ -82,7 +82,7 @@ namespace
                 VK_RequestSwapchainRecreate(ctx_);
         }
 
-        bool BeginFrame(int canvasW, int canvasH) override
+        bool BeginFrame(int canvasW, int canvasH, int targetW, int targetH) override
         {
             if (!deviceUp_ || ctx_.deviceLost)
                 return false;
@@ -110,20 +110,20 @@ namespace
             // The canvas size, not the swapchain size; the scale below carries the ratio.
             renderer_.SetScreenSize(canvasW, canvasH);
             fontBackend_->SetScreenSize(canvasW, canvasH);
-            renderer_.SetFramebufferScale(1.f, 1.f);
-            fontBackend_->SetFramebufferScale(1.f, 1.f);
+            const float sx = static_cast<float>(targetW) / static_cast<float>(canvasW);
+            const float sy = static_cast<float>(targetH) / static_cast<float>(canvasH);
+            renderer_.SetFramebufferScale(sx, sy);
+            fontBackend_->SetFramebufferScale(sx, sy);
             frameOpen_ = true;
             return true;
         }
 
         void Render(UIDrawList& list, UIFontSet& fonts, const GameTextStyles& styles,
-                    int canvasW, int canvasH) override
+                    float spanW, float spanH) override
         {
             if (!frameOpen_)
                 return;
-            renderer_.Render(list, fonts, styles,
-                             aae::math::ortho(0.f, static_cast<float>(canvasW),
-                                              static_cast<float>(canvasH), 0.f, -1.f, 1.f));
+            renderer_.Render(list, fonts, styles, aae::math::ortho(0.f, spanW, spanH, 0.f, -1.f, 1.f));
         }
 
         bool EndFrame(HelloImage* shot) override

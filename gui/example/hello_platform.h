@@ -98,6 +98,11 @@ namespace hello_platform
 
     WindowOp ResizeClient(int clientW, int clientH, std::string* reasonOut);
 
+    // The same for the window's first size, which depends on the DPI scale of the monitor
+    // it opened on: no larger than that monitor's work area, and centred where the platform
+    // lets a program place its window.
+    WindowOp GrowToStartSize(int clientW, int clientH, std::string* reasonOut);
+
     // How long after ResizeClient() the window may still have its old size
     // before it is taken to have refused: 0 on Windows (SetWindowPos is
     // synchronous); on Linux the resize is a request that the window manager or
