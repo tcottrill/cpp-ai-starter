@@ -60,6 +60,12 @@ struct WindowConfig {
 };
 
 // -----------------------------------------------------------------------------
+// PointerShape - the standard pointers a program can ask for over its client
+// area. Not named CursorShape: X11/X.h defines that word as a macro.
+// -----------------------------------------------------------------------------
+enum class PointerShape { Arrow, TextBeam, ResizeH, ResizeV, Move, ResizeNWSE, ResizeNESW };
+
+// -----------------------------------------------------------------------------
 // WindowState - what is true right now. Owned and updated by the window; the
 // program reads it through ISystemWindow::State().
 // -----------------------------------------------------------------------------
@@ -195,6 +201,13 @@ public:
 	// Premultiplied ARGB, physical pixels, top row first. nullptr restores the
 	// platform's default pointer. The window copies the pixels.
 	virtual void SetCursorImage(const uint32_t* argb, int w, int h, int hotX, int hotY) = 0;
+
+	// The standard pointer shown over the client area, from the user's own
+	// cursor theme. May be called every frame, also several times: Windows
+	// shows it at once, Linux shows the last one asked for at the next
+	// PumpEvents. A hidden cursor stays hidden and a SetCursorImage image wins;
+	// the shape is remembered and shown when they end. Arrow is the start.
+	virtual void SetCursorShape(PointerShape shape) = 0;
 
 	virtual void RequestQuit(int exitCode) = 0;
 	virtual int  ExitCode() const = 0;

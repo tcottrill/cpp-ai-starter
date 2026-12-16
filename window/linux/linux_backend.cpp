@@ -137,9 +137,22 @@ public:
 		m_backend->Destroy();
 		m_backend.reset();
 		g_active = LinuxBackend::Auto;
+		m_shape = m_sentShape = PointerShape::Arrow;
 	}
 
-	bool PumpEvents() override { return m_backend ? m_backend->PumpEvents() : false; }
+	bool PumpEvents() override
+	{
+		if (!m_backend)
+			return false;
+		// The last shape asked for since the previous pump, and only when it
+		// changed: a GUI sets the arrow and then the real shape in every frame,
+		// and sending both would make the pointer flicker.
+		if (m_shape != m_sentShape) {
+			m_sentShape = m_shape;
+			m_backend->SetCursorShape(m_shape);
+		}
+		return m_backend->PumpEvents();
+	}
 
 	const WindowState& State() const override
 	{
@@ -168,6 +181,7 @@ public:
 	{
 		if (m_backend) m_backend->SetCursorImage(argb, w, h, hotX, hotY);
 	}
+	void SetCursorShape(PointerShape shape) override { if (m_backend) m_shape = shape; }   // sent by PumpEvents
 
 	void RequestQuit(int exitCode) override
 	{
@@ -184,6 +198,8 @@ public:
 private:
 	std::unique_ptr<LinuxBackendWindow> m_backend;
 	int m_exitCode = 0;
+	PointerShape m_shape = PointerShape::Arrow;       // asked for
+	PointerShape m_sentShape = PointerShape::Arrow;   // what the backend was last told
 };
 
 LinuxSystemWindow& TheWindow()

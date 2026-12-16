@@ -1028,6 +1028,13 @@ void X11Window::SetCursorImage(const uint32_t* argb, int w, int h, int hotX, int
 	m_cursor.SetImage(argb, w, h, hotX, hotY);
 }
 
+void X11Window::SetCursorShape(PointerShape shape)
+{
+	if (!m_dpy)
+		return;
+	m_cursor.SetShape(shape);
+}
+
 void X11Window::SetMousePos(int x, int y)
 {
 	if (!m_dpy || !m_win)

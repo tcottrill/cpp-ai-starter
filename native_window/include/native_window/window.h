@@ -69,7 +69,8 @@ enum class CursorShape {
   ResizeNWSE,
   ResizeNESW,
   Wait,
-  Forbidden
+  Forbidden,
+  Move
 };
 enum class CaptureMode { None, Confined, Locked };
 enum class CaptureState { Inactive, Pending, Active, Revoked };

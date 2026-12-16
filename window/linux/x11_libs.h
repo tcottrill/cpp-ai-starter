@@ -42,6 +42,7 @@ struct X11Libs {
 	void* (*XcursorImageCreate)(int width, int height) = nullptr;
 	void  (*XcursorImageDestroy)(void* image) = nullptr;
 	Cursor (*XcursorImageLoadCursor)(Display*, const void* image) = nullptr;
+	Cursor (*XcursorLibraryLoadCursor)(Display*, const char* name) = nullptr;   // may be missing: not part of `xcursor`
 
 	// XRandR: the library handle, the version query and the monitor functions.
 	// The result structs (XRRScreenResources, XRROutputInfo, XRRCrtcInfo) are

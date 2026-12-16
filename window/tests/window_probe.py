@@ -140,6 +140,8 @@ def host_mode(exe):
                    {'frames': '80', 'minimized': '1'})
     ok &= run_host(exe, 'cursor-hidden', ['--scenario=cursor-hidden'],
                    {'scenario_result': 'PASS'})
+    ok &= run_host(exe, 'cursor-shape', ['--scenario=cursor-shape'],
+                   {'scenario_result': 'PASS'})
     ok &= run_host(exe, 'cursor-image', ['--scenario=cursor-image'],
                    {'scenario_result': 'PASS'})
     # These two move the real pointer and press real keys; they need the

@@ -137,6 +137,21 @@ int main()
     Check(p->GetClipboardText(clip) && clip == "linux clip \xCE\xBB", "clipboard get returns the text that was set");
     p->SetMouseCursor(UIMouseCursor::TextBeam);   // must be harmless
     Check(p->DoubleClickSeconds() == 0.5f, "double-click time is 0.5 seconds");
+
+    // With a cursor function: the shapes reach it, everything else is as before.
+    static UIMouseCursor lastCursor;
+    static int cursorCalls;
+    lastCursor = UIMouseCursor::Arrow;
+    cursorCalls = 0;
+    UIPlatformLinux_Install([](UIMouseCursor cursor) { lastCursor = cursor; ++cursorCalls; });
+    p = UIPlatform_Get();
+    p->SetMouseCursor(UIMouseCursor::ResizeNWSE);
+    Check(cursorCalls == 1 && lastCursor == UIMouseCursor::ResizeNWSE, "the host's cursor function gets the shape");
+    Check(p->GetClipboardText(clip) && clip == "linux clip \xCE\xBB" && p->DoubleClickSeconds() == 0.5f,
+          "with a cursor function the clipboard text and the double-click time are kept");
+    UIPlatformLinux_Install();
+    UIPlatform_Get()->SetMouseCursor(UIMouseCursor::Move);
+    Check(cursorCalls == 1, "installing without a function ends the cursor calls");
     UIPlatform_Set(nullptr);
 
     for (const char* f : { "tex_test_rgba.png", "tex_test_grey.png", "tex_test_ga.png", "tex_test_notpng.png" })

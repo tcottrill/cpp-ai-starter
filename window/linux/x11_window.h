@@ -54,6 +54,7 @@ public:
 	void SetMousePos(int x, int y) override;
 	void GetMousePos(int* x, int* y) const override;
 	void SetCursorImage(const uint32_t* argb, int w, int h, int hotX, int hotY) override;
+	void SetCursorShape(PointerShape shape) override;
 
 	void RequestQuit(int exitCode) override;
 	int  ExitCode() const override { return m_exitCode; }

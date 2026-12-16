@@ -6,16 +6,21 @@
 //
 // What it gives: the portable behaviour of UIPlatform and nothing more. The
 // clipboard is in memory (copy and paste work inside the program only), the
-// mouse cursor is not changed, and the double-click time is 0.5 seconds.
+// double-click time is 0.5 seconds, and the mouse cursor is changed through the
+// function the host gives (none: it is not changed).
 //
-// What it does not give: the system clipboard and the cursor shapes. The
-// shared window module has no calls for either yet; when it has, this file is
-// where they are wired in.
+// What it does not give: the system clipboard. The shared window module has no
+// call for it yet; when it has, this file is where it is wired in.
+//
+// setCursor is called several times a frame (the arrow first, then what the
+// widget under the pointer wants), so it must only note the shape and show the
+// last one once per frame. The shared window module's SetCursorShape does that;
+// example/hello_linux.cpp has the mapping. This file names no window module.
 //
 // UIPlatformLinux_Install() installs that platform through UIPlatform_Set. It
 // is a named call so a host's start-up reads the same on each system
 // (UIPlatformWin32_Install on Windows, this on Linux). It REPLACES any
-// platform installed before it (it is UIPlatform_Set(nullptr)), so call it
+// platform installed before it, so call it
 // first, or not at all when the host installs its own UIPlatform. Nothing
 // needs to be shut down. Calling it again resets the platform to the default
 // (the in-memory clipboard text is kept) and drops anything installed in between.
@@ -24,4 +29,6 @@
 
 #pragma once
 
-void UIPlatformLinux_Install();
+#include "ui_platform.h"
+
+void UIPlatformLinux_Install(void (*setCursor)(UIMouseCursor) = nullptr);

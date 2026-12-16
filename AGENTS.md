@@ -597,7 +597,7 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 
 **Entry points.**
 
-- `sys_window.h`: the contract. `ISystemWindow` (`GetSystemWindow()`, `Create(config, &events)`, `PumpEvents()`, `State()`, `Presentation()`, `RequestQuit(code)`, `SetCursorImage`, `SetMousePos`, `Destroy()`, `ExitCode()`), `IPresentSurface` (`SwapBuffers`, `GetDrawableSize`, `RequiredVkInstanceExtensions`, `CreateVkSurface`, `QueryDisplayHdr`), `IWindowEvents` (`OnResize`, `OnModalFrame`, `OnKeyDown/OnKeyUp`, `OnTextInput`, `OnPointer*`, `OnDpiChanged`), `WindowConfig`, `WindowState`, `Window_SetLogCallback`.
+- `sys_window.h`: the contract. `ISystemWindow` (`GetSystemWindow()`, `Create(config, &events)`, `PumpEvents()`, `State()`, `Presentation()`, `RequestQuit(code)`, `SetCursorImage`, `SetCursorShape(PointerShape)`, `SetMousePos`, `Destroy()`, `ExitCode()`), `IPresentSurface` (`SwapBuffers`, `GetDrawableSize`, `RequiredVkInstanceExtensions`, `CreateVkSurface`, `QueryDisplayHdr`), `IWindowEvents` (`OnResize`, `OnModalFrame`, `OnKeyDown/OnKeyUp`, `OnTextInput`, `OnPointer*`, `OnDpiChanged`), `WindowConfig`, `WindowState`, `Window_SetLogCallback`.
 - `window_keys.h`: `WKEY_*` (the Windows virtual-key values on every platform). Compare with `WKEY_*`, never `VK_*`.
 - `window_args.h`: `WindowArgs_Apply(config, argc, argv)` for `-fullscreen`, `-windowed`, `-width N`, `-height N`, `-nocenter`, `-aspectwindow`, `-aspect N:M`, `-monitor N`, `-monitorid ID`, `-clip`, `-noclip`, `-disableNC`.
 - `window_layout.h` (pure rect math), `display_refresh.h`.

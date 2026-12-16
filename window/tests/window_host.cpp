@@ -14,6 +14,7 @@
 //     focus-loss-releases    hold a key down, take the foreground away, check
 //                            OnKeyUp arrives before OnFocusChanged(false)
 //     cursor-image           SetCursorImage with an image, then nullptr
+//     cursor-shape           SetCursorShape: every shape, an image over it, back to the arrow
 //     cursor-hidden          WindowConfig::cursorVisible = false hides the cursor
 //
 // On exit writes one line to window_host_result.txt beside the exe. A scenario
@@ -378,6 +379,51 @@ void StepCursorImage()
 	}
 }
 
+void StepCursorShape()
+{
+	ISystemWindow& win = GetSystemWindow();
+	HWND hwnd = static_cast<HWND>(win.NativeHandle());
+	static const struct { PointerShape shape; LPCTSTR id; const char* name; } shapes[] = {
+		{ PointerShape::TextBeam, IDC_IBEAM, "text" },       { PointerShape::ResizeH, IDC_SIZEWE, "h" },
+		{ PointerShape::ResizeV, IDC_SIZENS, "v" },          { PointerShape::Move, IDC_SIZEALL, "move" },
+		{ PointerShape::ResizeNWSE, IDC_SIZENWSE, "nwse" },  { PointerShape::ResizeNESW, IDC_SIZENESW, "nesw" },
+	};
+	constexpr int kCount = static_cast<int>(sizeof(shapes) / sizeof(shapes[0]));
+	const auto shown = [] { CURSORINFO ci = { sizeof(ci) }; GetCursorInfo(&ci); return ci.hCursor; };
+	if (g_step == 0) {
+		SaveCursor();
+		const POINT c = ClientCenterOnScreen(hwnd);
+		if (WindowFromPoint(c) != hwnd) { Finish("PASS", "api_only_the_pointer_could_not_be_put_over_the_window"); return; }
+		SetCursorPos(c.x, c.y);
+		Enter(1);
+		return;
+	}
+	if (!Waited(100)) return;
+	if (g_step >= 2 && g_step < 2 + kCount && shown() != LoadCursor(nullptr, shapes[g_step - 2].id)) {
+		Fail(std::string("shape_not_shown_") + shapes[g_step - 2].name);
+		return;
+	}
+	if (g_step <= kCount) {
+		win.SetCursorShape(PointerShape::Arrow);   // what a GUI does each frame; the last one counts
+		win.SetCursorShape(shapes[g_step - 1].shape);
+	} else if (g_step == kCount + 1) {
+		const std::vector<uint32_t> px = TestCursorPixels();
+		win.SetCursorImage(px.data(), 16, 16, 8, 8);
+		win.SetCursorShape(PointerShape::TextBeam);
+	} else if (g_step == kCount + 2) {
+		if (shown() == LoadCursor(nullptr, IDC_IBEAM)) { Fail("the_image_did_not_win"); return; }
+		win.SetCursorImage(nullptr, 0, 0, 0, 0);
+	} else if (g_step == kCount + 3) {
+		if (shown() != LoadCursor(nullptr, IDC_IBEAM)) { Fail("the_shape_did_not_return_after_the_image"); return; }
+		win.SetCursorShape(PointerShape::Arrow);
+	} else {
+		if (shown() != LoadCursor(nullptr, IDC_ARROW)) { Fail("the_arrow_did_not_return"); return; }
+		Finish("PASS", "every_shape_shown_image_wins_arrow_restored");
+		return;
+	}
+	Enter(g_step + 1);
+}
+
 void StepCursorHidden()
 {
 	// ShowCursor(FALSE) hides the pointer only while it is over a window of this
@@ -423,6 +469,7 @@ void StepScenario()
 	if (g_scenario == "input") StepInput();
 	else if (g_scenario == "focus-loss-releases") StepFocusLoss();
 	else if (g_scenario == "cursor-image") StepCursorImage();
+	else if (g_scenario == "cursor-shape") StepCursorShape();
 	else if (g_scenario == "cursor-hidden") StepCursorHidden();
 	else Fail("unknown_scenario");
 }

@@ -16,6 +16,8 @@
 // ===========================================================================
 #include <cstdint>
 
+#include "sys_window.h"   // PointerShape
+
 struct _XDisplay;
 struct X11Libs;
 
@@ -38,6 +40,10 @@ public:
 
 	// Premultiplied ARGB, top row first, copied. nullptr restores the default.
 	void SetImage(const uint32_t* argb, int w, int h, int hotX, int hotY);
+
+	// The standard pointer shown when the cursor is visible and no image is set.
+	// Never touches the hide levers.
+	void SetShape(PointerShape shape);
 
 	// EnterNotify: re-sends the cursor unconditionally.
 	void OnEnter();
@@ -66,6 +72,7 @@ public:
 private:
 	bool Confined() const;
 	void ApplyLevers();
+	void DefineVisibleCursor();
 	void ApplyXfixes(bool hide);
 	void ApplyRootCursor(bool hide);
 	void Update();
@@ -78,6 +85,10 @@ private:
 
 	unsigned long m_blank = 0;      // 1x1 transparent, created once (see Init)
 	unsigned long m_image = 0;      // the program's cursor image, 0 = default pointer
+
+	static constexpr int kShapes = static_cast<int>(PointerShape::ResizeNESW) + 1;
+	unsigned long m_shapeCursors[kShapes] = {};   // made on first use, freed in Shutdown
+	unsigned long m_shape = 0;      // the one in use, 0 = default pointer
 
 	bool m_visible = true;          // what the program asked for
 	bool m_clipEnabled = false;

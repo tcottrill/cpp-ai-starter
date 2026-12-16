@@ -33,6 +33,7 @@ bool g_keyHeld[256] = {};
 bool g_buttonHeld[5] = {};
 bool g_pointerInside = false;     // between the first WM_MOUSEMOVE and WM_MOUSELEAVE
 HCURSOR g_customCursor = nullptr; // from SetCursorImage; ours to destroy
+PointerShape g_pointerShape = PointerShape::Arrow;   // from SetCursorShape
 
 // ---------------------------------------------------------------------------
 // State. One window per process.
@@ -164,6 +165,35 @@ void RecordClientSize(HWND hwnd)
 }
 
 // ---------------------------------------------------------------------------
+// The system's cursor for a shape; nullptr for the arrow, which is the window
+// class's own cursor. System cursors are shared: never destroyed.
+HCURSOR ShapeCursor(PointerShape shape)
+{
+	switch (shape) {
+	case PointerShape::TextBeam:   return LoadCursor(nullptr, IDC_IBEAM);
+	case PointerShape::ResizeH:    return LoadCursor(nullptr, IDC_SIZEWE);
+	case PointerShape::ResizeV:    return LoadCursor(nullptr, IDC_SIZENS);
+	case PointerShape::Move:       return LoadCursor(nullptr, IDC_SIZEALL);
+	case PointerShape::ResizeNWSE: return LoadCursor(nullptr, IDC_SIZENWSE);
+	case PointerShape::ResizeNESW: return LoadCursor(nullptr, IDC_SIZENESW);
+	case PointerShape::Arrow:      break;
+	}
+	return nullptr;
+}
+
+// Shows a changed image or shape now if the pointer is over the client area:
+// the system only asks again when the pointer next moves.
+void RefreshCursor()
+{
+	if (!g_hWnd)
+		return;
+	POINT p{};
+	RECT client{};
+	if (GetCursorPos(&p) && WindowFromPoint(p) == g_hWnd && ScreenToClient(g_hWnd, &p) &&
+	    GetClientRect(g_hWnd, &client) && PtInRect(&client, p))
+		SendMessage(g_hWnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(g_hWnd), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+}
+
 // Cursor confinement. The cursor is clipped to the client area only while the
 // program asked for it, the run allows it, and the window really is the
 // active, visible, focused window.
@@ -560,12 +590,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 		return 0;
 
 	case WM_SETCURSOR:
-		// The program's own image over the client area; everywhere else (the
+		// The program's own image or shape over the client area; everywhere else (the
 		// frame, the resize borders) the system's cursors. A message hook that
 		// handled the message got here first and returned.
 		if (g_customCursor && LOWORD(lParam) == HTCLIENT) {
 			SetCursor(g_customCursor);
 			return TRUE;
+		}
+		if (LOWORD(lParam) == HTCLIENT) {
+			if (HCURSOR shape = ShapeCursor(g_pointerShape)) {
+				SetCursor(shape);
+				return TRUE;
+			}
 		}
 		break;
 
@@ -804,6 +840,7 @@ void Win32Window::Destroy()
 		DestroyIcon(g_customCursor);
 		g_customCursor = nullptr;
 	}
+	g_pointerShape = PointerShape::Arrow;
 	std::fill(std::begin(g_keyHeld), std::end(g_keyHeld), false);
 	std::fill(std::begin(g_buttonHeld), std::end(g_buttonHeld), false);
 	g_pointerInside = false;
@@ -936,16 +973,18 @@ void Win32Window::SetCursorImage(const uint32_t* argb, int w, int h, int hotX, i
 	HCURSOR old = g_customCursor;
 	g_customCursor = created;
 
-	// Show the change now if the pointer is over the client area: the system
-	// only asks again when the pointer next moves.
-	if (g_hWnd) {
-		POINT p{};
-		if (GetCursorPos(&p) && WindowFromPoint(p) == g_hWnd) {
-			SendMessage(g_hWnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(g_hWnd), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
-		}
-	}
+	RefreshCursor();
 	if (old)
 		DestroyIcon(old);
+}
+
+void Win32Window::SetCursorShape(PointerShape shape)
+{
+	if (shape == g_pointerShape)
+		return;
+	g_pointerShape = shape;
+	if (!g_customCursor)
+		RefreshCursor();
 }
 
 void Win32Window::RequestQuit(int exitCode)

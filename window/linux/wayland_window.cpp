@@ -108,6 +108,7 @@ struct WaylandWindow::Impl {
 	// cursor is shown anyway while the window is unfocused. clipEnabled is what
 	// EnableCursorClip last set; the confine is wanted only while focused.
 	bool cursorVisible = true;
+	nw::CursorShape cursorShape = nw::CursorShape::Arrow;   // SetCursorShape
 	bool clipEnabled = false;
 	bool clipAllowed = true;
 
@@ -404,6 +405,7 @@ bool WaylandWindow::Create(const WindowConfig& config, IWindowEvents* events)
 	s.state.windowedRect = SysRect{ 0, 0, s.state.clientWidth, s.state.clientHeight };
 
 	s.cursorVisible = config.cursorVisible;
+	s.cursorShape = nw::CursorShape::Arrow;
 	s.clipAllowed = config.cursorClipAllowed;
 	s.clipEnabled = config.cursorClip && config.cursorClipAllowed;
 	s.cursorShown = -1;
@@ -925,7 +927,7 @@ void WaylandWindow::ApplyCursorVisibility()
 	if (v == s.cursorShown)
 		return;
 	s.cursorShown = v;
-	s.win->setCursor(nw::CursorShape::Arrow, shown);
+	s.win->setCursor(s.cursorShape, shown);
 }
 
 // Confined means clip enabled, allowed and focused, and nothing else. Requests
@@ -1029,6 +1031,29 @@ void WaylandWindow::GetMousePos(int* x, int* y) const
 	const double scale = m_impl->state.dpiScale;
 	if (x) *x = static_cast<int>(std::lround(m_impl->ptrX * scale));
 	if (y) *y = static_cast<int>(std::lround(m_impl->ptrY * scale));
+}
+
+// Goes through ApplyCursorVisibility, so the shape never shows a hidden cursor.
+// A custom image wins inside the library.
+void WaylandWindow::SetCursorShape(PointerShape shape)
+{
+	if (!m_impl || !m_impl->win)
+		return;
+	nw::CursorShape wanted = nw::CursorShape::Arrow;
+	switch (shape) {
+	case PointerShape::Arrow:      break;
+	case PointerShape::TextBeam:   wanted = nw::CursorShape::Text; break;
+	case PointerShape::ResizeH:    wanted = nw::CursorShape::ResizeHorizontal; break;
+	case PointerShape::ResizeV:    wanted = nw::CursorShape::ResizeVertical; break;
+	case PointerShape::Move:       wanted = nw::CursorShape::Move; break;
+	case PointerShape::ResizeNWSE: wanted = nw::CursorShape::ResizeNWSE; break;
+	case PointerShape::ResizeNESW: wanted = nw::CursorShape::ResizeNESW; break;
+	}
+	if (wanted == m_impl->cursorShape)
+		return;
+	m_impl->cursorShape = wanted;
+	m_impl->cursorShown = -1;   // the library must be told again
+	ApplyCursorVisibility();
 }
 
 void WaylandWindow::SetCursorImage(const uint32_t* argb, int w, int h, int hotX, int hotY)

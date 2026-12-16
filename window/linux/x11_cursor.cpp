@@ -12,6 +12,7 @@
 #include "x11_cursor.h"
 
 #include <X11/Xlib.h>
+#include <X11/cursorfont.h>
 
 #include <algorithm>
 #include <cstring>
@@ -47,6 +48,32 @@ Cursor MakeBlankCursor(Display* dpy, Window drawable)
 	Cursor c = XCreatePixmapCursor(dpy, pm, pm, &black, &black, 0, 0);
 	XFreePixmap(dpy, pm);
 	return c;
+}
+
+// A shape's cursor: from the user's cursor theme when libXcursor is there (the
+// first name is the CSS one, the others what older themes call it), else from
+// the X server's own cursor font. 0 for the arrow: the default pointer.
+Cursor MakeShapeCursor(Display* dpy, const X11Libs* libs, PointerShape shape)
+{
+	struct Entry { PointerShape shape; const char* names[4]; unsigned fontGlyph; };
+	static const Entry entries[] = {
+		{ PointerShape::TextBeam,   { "text", "xterm", "ibeam", nullptr },                      XC_xterm },
+		{ PointerShape::ResizeH,    { "ew-resize", "sb_h_double_arrow", "size_hor", nullptr },  XC_sb_h_double_arrow },
+		{ PointerShape::ResizeV,    { "ns-resize", "sb_v_double_arrow", "size_ver", nullptr },  XC_sb_v_double_arrow },
+		{ PointerShape::Move,       { "move", "fleur", "size_all", nullptr },                   XC_fleur },
+		{ PointerShape::ResizeNWSE, { "nwse-resize", "size_fdiag", "bd_double_arrow", nullptr }, XC_bottom_right_corner },
+		{ PointerShape::ResizeNESW, { "nesw-resize", "size_bdiag", "fd_double_arrow", nullptr }, XC_bottom_left_corner },
+	};
+	for (const Entry& e : entries) {
+		if (e.shape != shape)
+			continue;
+		if (libs && libs->xcursor && libs->XcursorLibraryLoadCursor)
+			for (int i = 0; e.names[i]; ++i)
+				if (Cursor c = libs->XcursorLibraryLoadCursor(dpy, e.names[i]))
+					return c;
+		return XCreateFontCursor(dpy, e.fontGlyph);
+	}
+	return 0;
 }
 
 // Both grab and active-grab-change use this mask: the window still gets its
@@ -156,6 +183,15 @@ void X11Cursor::ApplyRootCursor(bool hide)
 	m_rootCursorSet = hide;
 }
 
+// What a visible cursor looks like: the program's image, else its shape, else
+// the default pointer.
+void X11Cursor::DefineVisibleCursor()
+{
+	if (m_image)      XDefineCursor(m_dpy, m_win, m_image);
+	else if (m_shape) XDefineCursor(m_dpy, m_win, m_shape);
+	else              XUndefineCursor(m_dpy, m_win);
+}
+
 // Issues the cursor attribute UNCONDITIONALLY, unlike the state-guarded setters,
 // which early-out when the state already matches. The priming retry needs to
 // re-send a request the server has already been given, so it cannot go through
@@ -168,9 +204,8 @@ void X11Cursor::ApplyLevers()
 	if (!m_dpy || !m_win)
 		return;
 	const bool hide = Hidden();
-	if (hide)         XDefineCursor(m_dpy, m_win, m_blank);
-	else if (m_image) XDefineCursor(m_dpy, m_win, m_image);
-	else              XUndefineCursor(m_dpy, m_win);
+	if (hide) XDefineCursor(m_dpy, m_win, m_blank);
+	else      DefineVisibleCursor();
 	ApplyRootCursor(hide);
 	ApplyXfixes(hide);
 	XFlush(m_dpy);
@@ -451,6 +486,27 @@ void X11Cursor::SetImage(const uint32_t* argb, int w, int h, int hotX, int hotY)
 		XFreeCursor(m_dpy, old);
 }
 
+// Only the visible cursor is defined here, with no lever and no priming: a
+// hidden cursor just remembers the shape, and ApplyLevers shows it later.
+void X11Cursor::SetShape(PointerShape shape)
+{
+	if (!m_dpy || !m_win)
+		return;
+	const int i = static_cast<int>(shape);
+	if (i < 0 || i >= kShapes)
+		return;
+	if (shape != PointerShape::Arrow && !m_shapeCursors[i])
+		m_shapeCursors[i] = MakeShapeCursor(m_dpy, m_libs, shape);
+	const unsigned long wanted = m_shapeCursors[i];   // the arrow's stays 0
+	if (wanted == m_shape)
+		return;
+	m_shape = wanted;
+	if (!Hidden()) {
+		DefineVisibleCursor();
+		XFlush(m_dpy);
+	}
+}
+
 void X11Cursor::Shutdown()
 {
 	if (!m_dpy)
@@ -471,6 +527,11 @@ void X11Cursor::Shutdown()
 	XFlush(m_dpy);
 	if (m_blank) XFreeCursor(m_dpy, m_blank);
 	if (m_image) XFreeCursor(m_dpy, m_image);
+	for (unsigned long& c : m_shapeCursors) {
+		if (c) XFreeCursor(m_dpy, c);
+		c = 0;
+	}
+	m_shape = 0;
 	m_blank = 0;
 	m_image = 0;
 	m_win = 0;

@@ -27,6 +27,8 @@ Master copy: `shared\window\`. Programs vendor a copy.
   reported down is reported up first. `OnPointerRelative` (unaccelerated
   motion) is part of the contract but Win32 never sends it: use raw input
   through the message hook.
+- The standard pointers (`SetCursorShape`: arrow, text beam, resize in four
+  directions, move), taken from the user's cursor theme.
 - A custom cursor image (`SetCursorImage`, premultiplied ARGB, real system
   cursor) and a starting cursor state (`WindowConfig::cursorVisible`).
 - OpenGL swap and Vulkan surface creation without the caller naming a
@@ -166,7 +168,8 @@ What differs from Windows, or is only true on Linux:
    events; a program that already reads input through a message hook can
    ignore them. To show your own pointer image call
    `GetSystemWindow().SetCursorImage(argb, w, h, hotX, hotY)` (nullptr
-   restores the default); a program that answers `WM_SETCURSOR` in its hook
+   restores the default), and for a standard pointer `SetCursorShape(PointerShape::...)`
+   (an image wins over it); a program that answers `WM_SETCURSOR` in its hook
    keeps doing so, the hook runs first.
 4. Add one entry file per OS. On Windows: `wWinMain` calls
    `Win32_BuildUtf8Args` and then `AppMain`. On Linux: a plain `main(argc,

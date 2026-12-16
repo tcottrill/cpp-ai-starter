@@ -1121,6 +1121,7 @@ struct SeenCursor {
 	int  w = 0, h = 0, xhot = 0, yhot = 0;
 	bool transparent = false;
 	unsigned long hotPixel = 0;
+	unsigned long long hash = 0;   // of size, hotspot and pixels
 };
 
 SeenCursor ReadCursor()
@@ -1141,6 +1142,11 @@ SeenCursor ReadCursor()
 			s.transparent = false;
 	if (im->xhot < im->width && im->yhot < im->height)
 		s.hotPixel = im->pixels[im->yhot * im->width + im->xhot] & 0xFFFFFFFFul;   // a CARD32 in an unsigned long, sign-extended by Xlib
+	const auto mix = [&s](unsigned long long v) { s.hash = (s.hash ^ v) * 1099511628211ull; };
+	s.hash = 1469598103934665603ull;
+	mix(im->width); mix(im->height); mix(im->xhot); mix(im->yhot);
+	for (int i = 0; i < im->width * im->height; ++i)
+		mix(im->pixels[i] & 0xFFFFFFFFul);
 	XFree(im);
 	return s;
 }
@@ -1702,6 +1708,30 @@ void ScenarioImage()
 	PumpFrames(3);
 	c = ReadCursor();
 	Check(c.ok && !c.transparent && c.hotPixel != 0xFFFF0000ul, "nullptr restores the default pointer (not the red image)");
+
+	// The shapes. A theme decides what they look like, so each is only required to
+	// differ from the arrow; the last one asked for in a frame counts.
+	const SeenCursor arrow = ReadCursor();
+	const PointerShape shapes[] = { PointerShape::TextBeam, PointerShape::ResizeH, PointerShape::ResizeV,
+	                                PointerShape::Move, PointerShape::ResizeNWSE, PointerShape::ResizeNESW };
+	for (PointerShape shape : shapes) {
+		win.SetCursorShape(PointerShape::Arrow);
+		win.SetCursorShape(shape);
+		PumpFrames(3);
+		c = ReadCursor();
+		Check(c.ok && !c.transparent && c.hash != arrow.hash, "shape %d is shown and is not the arrow (%dx%d)", static_cast<int>(shape), c.w, c.h);
+	}
+	const unsigned long long nesw = c.hash;
+	FocusedStep([&] { win.SetCursorVisible(false); win.SetCursorShape(PointerShape::TextBeam); PumpFrames(3); c = ReadCursor(); });
+	Check(c.ok && c.transparent, "a shape set while the cursor is hidden does not show it");
+	win.SetCursorVisible(true);
+	PumpFrames(3);
+	c = ReadCursor();
+	Check(c.ok && !c.transparent && c.hash != arrow.hash && c.hash != nesw, "showing again shows the shape set meanwhile");
+	win.SetCursorShape(PointerShape::Arrow);
+	PumpFrames(3);
+	c = ReadCursor();
+	Check(c.ok && c.hash == arrow.hash, "PointerShape::Arrow is the default pointer again");
 }
 
 // ===========================================================================
@@ -2483,6 +2513,13 @@ void ScenarioWlCursor()
 		static uint32_t big[300 * 300];
 		win.SetCursorImage(big, 300, 300, 0, 0);
 		Check(CountLogLines("cursor image", "not accepted") == 1, "a 300x300 image is refused with one log line (256 is the limit)");
+		// Nobody but the compositor can see the shape; this runs every request.
+		for (PointerShape shape : { PointerShape::TextBeam, PointerShape::ResizeH, PointerShape::ResizeV, PointerShape::Move,
+		                            PointerShape::ResizeNWSE, PointerShape::ResizeNESW, PointerShape::Arrow }) {
+			win.SetCursorShape(shape);
+			PumpFor(20);
+		}
+		Check(win.PumpEvents(), "the connection is still alive after every cursor shape");
 		win.SetMousePos(10, 10);
 		win.SetMousePos(20, 20);
 		Check(CountLogLines("SetMousePos is not supported") == 1, "SetMousePos is a no-op with one log line");

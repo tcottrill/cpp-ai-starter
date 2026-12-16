@@ -142,6 +142,7 @@ void LoadXcursor(X11Libs& l)
 	Sym(lib, l.XcursorImageCreate, "XcursorImageCreate");
 	Sym(lib, l.XcursorImageDestroy, "XcursorImageDestroy");
 	Sym(lib, l.XcursorImageLoadCursor, "XcursorImageLoadCursor");
+	Sym(lib, l.XcursorLibraryLoadCursor, "XcursorLibraryLoadCursor");
 	if (!l.XcursorImageCreate || !l.XcursorImageDestroy || !l.XcursorImageLoadCursor) {
 		NotAvailable("Xcursor", "library present but a symbol is missing");
 		return;

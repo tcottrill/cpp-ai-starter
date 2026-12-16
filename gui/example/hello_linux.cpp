@@ -8,8 +8,8 @@
 // header here; the X11 calls are in hello_linux_x11.cpp.
 //
 // Not available on Linux, and said so rather than faked: the system clipboard
-// and cursor shapes (the window module has neither; ui_platform_linux keeps
-// the clipboard in memory), and minimizing on Wayland (a Wayland client has no
+// (the window module has no call for it; ui_platform_linux keeps the clipboard
+// in memory), and minimizing on Wayland (a Wayland client has no
 // way to minimize itself through the window module).
 #include "gui_gl_loader.h"   // the generated loader; must precede any other GL header
 
@@ -28,12 +28,14 @@
 #include "linux/linux_private.h"
 #include "sys_window.h"
 #include "ui_key_mods.h"
+#include "ui_platform.h"
 #include "ui_platform_linux.h"
 #include "window_keys.h"
 
 namespace
 {
     bool g_held[256] = {};
+    UIMouseCursor g_cursor = UIMouseCursor::Arrow;   // what the gui last asked for
 
     bool IsFile(const std::string& path)
     {
@@ -231,10 +233,26 @@ namespace hello_platform
 
     void InstallPlatform()
     {
-        UIPlatformLinux_Install();   // an in-memory clipboard; no cursor shapes
+        // An in-memory clipboard, and the window module's cursor shapes. The module shows
+        // the last shape of a frame at its next PumpEvents.
+        UIPlatformLinux_Install([](UIMouseCursor cursor) {
+            g_cursor = cursor;
+            PointerShape shape = PointerShape::Arrow;
+            switch (cursor)
+            {
+            case UIMouseCursor::Arrow:      break;
+            case UIMouseCursor::TextBeam:   shape = PointerShape::TextBeam; break;
+            case UIMouseCursor::ResizeH:    shape = PointerShape::ResizeH; break;
+            case UIMouseCursor::ResizeV:    shape = PointerShape::ResizeV; break;
+            case UIMouseCursor::Move:       shape = PointerShape::Move; break;
+            case UIMouseCursor::ResizeNWSE: shape = PointerShape::ResizeNWSE; break;
+            case UIMouseCursor::ResizeNESW: shape = PointerShape::ResizeNESW; break;
+            }
+            GetSystemWindow().SetCursorShape(shape);
+        });
     }
 
-    void RemovePlatform() {}
+    void RemovePlatform() { UIPlatformLinux_Install(); }   // no cursor calls after the window is gone
 
     // ---- keyboard ----------------------------------------------------------------
     void NoteKey(uint32_t key, bool down)
@@ -296,11 +314,11 @@ namespace hello_platform
     }
 
     // ---- scripted checks ---------------------------------------------------------
-    int CursorAfterSetCursor(std::string* reasonOut)
+    // What the gui last asked the window module for. What the compositor then shows is
+    // not readable on Wayland; the window module's own X11 test reads it from the server.
+    int CursorAfterSetCursor(std::string*)
     {
-        if (reasonOut)
-            *reasonOut = "the window module has no cursor shapes on Linux";
-        return -1;
+        return g_cursor == UIMouseCursor::Arrow ? 1 : g_cursor == UIMouseCursor::TextBeam ? 2 : 0;
     }
 
     WindowOp ResizeClient(int clientW, int clientH, std::string* reasonOut)

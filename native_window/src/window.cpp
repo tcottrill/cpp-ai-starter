@@ -620,7 +620,11 @@ void Seat::applyCursor() {
       WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NWSE_RESIZE,
       WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NESW_RESIZE,
       WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT,
-      WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED};
+      WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED,
+      WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE};
+  static_assert(sizeof(shapes) / sizeof(shapes[0]) ==
+                    std::size_t(CursorShape::Move) + 1,
+                "one protocol shape per CursorShape");
   if (!w.cursorPixels.empty() && pointerPart < 0) {
     // Custom image: same cursor-surface path as the themed fallback, and it
     // takes precedence over the cursor-shape protocol.
@@ -665,7 +669,11 @@ void Seat::applyCursor() {
                                 "size_fdiag",
                                 "size_bdiag",
                                 "watch",
-                                "not-allowed"};
+                                "not-allowed",
+                                "fleur"};
+  static_assert(sizeof(names) / sizeof(names[0]) ==
+                    std::size_t(CursorShape::Move) + 1,
+                "one theme name per CursorShape");
   auto *cursor = wl_cursor_theme_get_cursor(cursorTheme, names[int(shape)]);
   if (!cursor)
     cursor = wl_cursor_theme_get_cursor(cursorTheme, "left_ptr");
@@ -1783,7 +1791,7 @@ RequestResult Window::setTitle(const std::string &title) {
 RequestResult Window::setCursor(CursorShape shape, bool visible) {
   if (!impl_->core->alive)
     return RequestResult::Failed;
-  if (int(shape) < 0 || int(shape) > int(CursorShape::Forbidden))
+  if (int(shape) < 0 || int(shape) > int(CursorShape::Move))
     return RequestResult::Invalid;
   impl_->cursor = shape;
   impl_->cursorVisible = visible;
