@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +60,9 @@ struct AtlasOwner
     AtlasDef def;
     std::string key, display;
     bool queued = false;   // waiting for a texture backend
+    // Modification times of the image and regions files when the atlas was registered
+    // (UISkin_ReloadChanged compares them to notice edited art).
+    fs::file_time_type imageTime{}, regionsTime{};
 };
 
 struct Pending
@@ -400,7 +404,7 @@ bool ReadSkin(const std::string& openPath, const std::string& display, SkinData&
 enum class AtlasResult { Registered, Left, Queued, Failed };
 
 AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std::string& display, UISkinMessages* out,
-                          bool allowQueue)
+                          bool allowQueue, bool force = false)
 {
     auto& owners = Owners();
     const auto owner = owners.find(def.name);
@@ -411,7 +415,7 @@ AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std
                "' is already registered by the program, not by a skin; the skin's files for it are not loaded");
         return AtlasResult::Left;
     }
-    if (owner != owners.end() && SameAtlas(owner->second.def, def) && (live || owner->second.queued))
+    if (!force && owner != owners.end() && SameAtlas(owner->second.def, def) && (live || owner->second.queued))
         return AtlasResult::Left;
 
     // A regular file: a pipe or a device would block the read for ever.
@@ -426,6 +430,10 @@ AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std
         Report(out, false, display, "atlases", "atlas '" + def.name + "': regions file not found: " + def.regions);
         return AtlasResult::Failed;
     }
+    // Read before the registration: a file that changes during it is noticed at the next reload.
+    std::error_code timeError;
+    const fs::file_time_type imageTime = fs::last_write_time(PathOf(def.image), timeError);
+    const fs::file_time_type regionsTime = fs::last_write_time(PathOf(def.regions), timeError);
 
     if (!UIAtlas_HasTextureBackend())
     {
@@ -438,6 +446,8 @@ AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std
         entry.key = key;
         entry.display = display;
         entry.queued = true;
+        entry.imageTime = imageTime;
+        entry.regionsTime = regionsTime;
         owners[def.name] = entry;
         return AtlasResult::Queued;
     }
@@ -457,8 +467,62 @@ AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std
     entry.def = def;
     entry.key = key;
     entry.display = display;
+    entry.imageTime = imageTime;
+    entry.regionsTime = regionsTime;
     owners[def.name] = entry;
     return AtlasResult::Registered;
+}
+
+// True when `skin` draws with the atlas: it lists it, or an skin slot (its own or inherited) names it.
+bool UsesAtlas(const LoadedSkin& skin, const std::string& atlas)
+{
+    for (const auto& a : skin.data.atlases)
+        if (a.name == atlas) return true;
+    for (const auto& field : UIThemeFields())
+        if (EndsWith(field.name, ".atlas") && field.type == "string" && field.read(skin.theme).get<std::string>() == atlas)
+            return true;
+    return false;
+}
+
+// Art reload: when the image or the regions file of a registered atlas changed on disk, registers
+// the atlas again (the cache destroys the old texture and regions and builds new ones; widgets look
+// a region up by name every time they draw, so none holds an old id; the Vulkan texture backend
+// frees the old image only after the frames in flight). The new regions file is read first: if it
+// is not JSON (an editor half way through a write), the registered atlas is left as it is, a
+// warning is given, and the change is not looked at again until the file changes again. Returns
+// true when the atlas was registered again; `failed` is set when it was torn down and the new files
+// did not register (the owner entry is gone then and the slots fall back to colour).
+bool ReloadAtlasArt(const std::string& name, UISkinMessages* out, bool& failed)
+{
+    failed = false;
+    auto& owners = Owners();
+    const auto found = owners.find(name);
+    if (found == owners.end() || found->second.queued || !UIAtlas_IsRegistered(name) || !UIAtlas_HasTextureBackend()) return false;
+    AtlasOwner& owner = found->second;
+    std::error_code imageError, regionsError;
+    const fs::file_time_type imageTime = fs::last_write_time(PathOf(owner.def.image), imageError);
+    const fs::file_time_type regionsTime = fs::last_write_time(PathOf(owner.def.regions), regionsError);
+    if (imageError || regionsError) return false;   // a file that is gone: the registered art stays
+    if (imageTime == owner.imageTime && regionsTime == owner.regionsTime) return false;
+    owner.imageTime = imageTime;     // a problem is reported once, not at every call
+    owner.regionsTime = regionsTime;
+
+    {
+        std::ifstream in(PathOf(owner.def.regions), std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const Json parsed = Json::parse(text, nullptr, false, true);
+        if (!in || parsed.is_discarded() || !parsed.is_object())
+        {
+            Report(out, false, owner.display, "atlases", "atlas '" + name + "': the changed regions file cannot be read as JSON; "
+                   "the registered art stays until the file changes again");
+            return false;
+        }
+    }
+    const AtlasDef def = owner.def;
+    const std::string key = owner.key, display = owner.display;
+    const AtlasResult result = RegisterAtlas(def, key, display, out, false, true);
+    failed = result == AtlasResult::Failed;
+    return result == AtlasResult::Registered;
 }
 
 // Warns for every enabled skin slot whose atlas or region is missing. Slots whose
@@ -669,17 +733,15 @@ void RebuildDependents(std::set<std::string>& reloaded, UISkinMessages* out)
 
 // ---- Writing --------------------------------------------------------------------
 
-// The fewest digits (up to 9 significant) that read back as the same float.
+// The shortest text that reads back as the same float. std::to_chars does not look at the C
+// locale (printf and strtod would write "0,5" under a comma-decimal setlocale, which is two
+// numbers inside an array).
 std::string FloatText(double value)
 {
     const float f = static_cast<float>(value);
-    char buffer[48];
-    for (int digits = 1; digits <= 9; ++digits)
-    {
-        std::snprintf(buffer, sizeof buffer, "%.*g", digits, static_cast<double>(f));
-        if (static_cast<float>(std::strtod(buffer, nullptr)) == f) break;
-    }
-    return buffer;
+    char buffer[64];
+    const std::to_chars_result result = std::to_chars(buffer, buffer + sizeof buffer, f);
+    return std::string(buffer, result.ptr);
 }
 
 std::string Quote(const std::string& s)
@@ -986,27 +1048,55 @@ int UISkin_ReloadChanged(UISkinMessages* messages)
         const fs::file_time_type t = fs::last_write_time(PathOf(kv.second.data.key), ec);
         if (!ec && t != kv.second.time) changed.push_back(kv.first);
     }
-    if (changed.empty()) return 0;
-    std::stable_sort(changed.begin(), changed.end(), [](const std::string& a, const std::string& b) { return Depth(a) < Depth(b); });
-
     std::set<std::string> reloaded;
-    for (const auto& name : changed)
+    if (!changed.empty())
     {
-        const std::string key = skins[name].data.key, display = skins[name].data.display;
-        SkinData d;
-        fs::file_time_type time;
-        const bool read = ReadSkin(key, display, d, time, messages);
-        skins[name].time = time;   // an error is reported once, not at every call
-        if (!read) continue;
-        if (d.name != name)
+        std::stable_sort(changed.begin(), changed.end(), [](const std::string& a, const std::string& b) { return Depth(a) < Depth(b); });
+        for (const auto& name : changed)
         {
-            Report(messages, true, display, "name", "a reloaded file cannot change the skin's name (it was '" + name + "', it is '" + d.name + "')");
-            continue;
+            const std::string key = skins[name].data.key, display = skins[name].data.display;
+            SkinData d;
+            fs::file_time_type time;
+            const bool read = ReadSkin(key, display, d, time, messages);
+            skins[name].time = time;   // an error is reported once, not at every call
+            if (!read) continue;
+            if (d.name != name)
+            {
+                Report(messages, true, display, "name", "a reloaded file cannot change the skin's name (it was '" + name + "', it is '" + d.name + "')");
+                continue;
+            }
+            if (Install(d, time, messages)) reloaded.insert(name);
         }
-        if (Install(d, time, messages)) reloaded.insert(name);
+        RebuildDependents(reloaded, messages);
     }
 
-    RebuildDependents(reloaded, messages);
+    // Art: an image or regions file that changed under the same paths. Every skin that uses such an
+    // atlas counts as reloaded.
+    std::vector<std::string> atlasNames;
+    for (const auto& kv : Owners()) atlasNames.push_back(kv.first);
+    std::set<std::string> artReloaded, artFailed;
+    for (const auto& atlas : atlasNames)
+    {
+        bool failed = false;
+        if (ReloadAtlasArt(atlas, messages, failed)) artReloaded.insert(atlas);
+        if (failed) artFailed.insert(atlas);
+    }
+    if (!artReloaded.empty() || !artFailed.empty())
+    {
+        std::set<std::string> touched = artReloaded;
+        touched.insert(artFailed.begin(), artFailed.end());
+        for (const auto& kv : Skins())
+        {
+            bool uses = false;
+            for (const auto& atlas : artReloaded) uses = uses || UsesAtlas(kv.second, atlas);
+            bool affected = uses;
+            for (const auto& atlas : artFailed) affected = affected || UsesAtlas(kv.second, atlas);
+            if (!affected) continue;
+            CheckSlots(kv.second, &touched, artFailed, messages);   // a region the new regions file no longer has
+            if (uses) reloaded.insert(kv.first);
+        }
+        if (reloaded.count(g_screenTheme.name)) SetActiveScreenTheme(g_screenTheme.name);
+    }
     return static_cast<int>(reloaded.size());
 }
 

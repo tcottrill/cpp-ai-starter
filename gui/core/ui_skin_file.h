@@ -72,11 +72,24 @@
 // names the field or member, and the destination file is not touched.
 //
 // Reload. UISkin_ReloadChanged is called by the host (there is no watcher
-// thread). It compares the modification time of every loaded skin file.
+// thread). It compares the modification time of every loaded skin file and of
+// the image and regions file of every registered atlas: an edited atlas is
+// registered again (the old texture and regions are replaced) and every skin
+// that uses it counts as reloaded.
 // UISkin_LoadFile and UISkin_LoadFolder of a file that is already loaded act as a
 // reload of it: on success the skins based on it are rebuilt and, when the active
 // theme is that skin or one of them, it is re-activated; on an error the last good
 // version stays.
+//
+// Paths. Every path string of this API is UTF-8 (std::filesystem::u8path inside),
+// so a skin file or folder with any Unicode name loads on Windows whatever the
+// code page. The atlas image and regions files are handed on as plain strings to
+// UIAtlas_Register and the texture backend, which read them in the system's
+// narrow encoding: keep atlas file names, and the folder they are in, ASCII on
+// Windows. A skin's atlas paths must be relative (no drive letter, no leading
+// slash, no UNC path, no device name; ".." is allowed); the loader refuses
+// others, and UISkin_SaveFile refuses to write one. The program is single
+// threaded as far as this API goes: call it from one thread.
 //
 // ASCII-only comments.
 #include "screen_theme.h"

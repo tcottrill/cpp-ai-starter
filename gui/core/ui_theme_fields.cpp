@@ -19,6 +19,14 @@ static_assert(sizeof(UITooltipTheme) == 312, "UITooltipTheme changed: update the
 static_assert(sizeof(UIOverlayTheme) == 32 && sizeof(UIAnimationTheme) == 12 && sizeof(UILayoutTheme) == 32,
               "UIOverlayTheme, UIAnimationTheme or UILayoutTheme changed: update the field table and ScreenTheme_FirstDifference");
 static_assert(sizeof(UITheme) == 2176, "UITheme changed: update the field table and ScreenTheme_FirstDifference");
+#if defined(_MSC_VER) && defined(_WIN64) && _ITERATOR_DEBUG_LEVEL == 0
+// UIChromeSkin and ScreenTheme hold std::string, so their size depends on the compiler and the
+// standard library: checked on one ABI only (MSVC x64 without iterator debugging), which is enough
+// for a tripwire. A new member of either must ALSO go into the field table, ScreenTheme_FirstDifference
+// and the completeness test (ui_theme_fields_test.cpp), then this number is updated.
+static_assert(sizeof(UIChromeSkin) == 224, "UIChromeSkin changed: add the member to the field table, ScreenTheme_FirstDifference and the completeness test, then update the number");
+static_assert(sizeof(ScreenTheme) == 6256, "ScreenTheme changed: add the member to the field table, ScreenTheme_FirstDifference and the completeness test, then update the number");
+#endif
 
 namespace {
 
@@ -28,6 +36,28 @@ namespace {
 float Encode(float v)
 {
     return v <= .0031308f ? 12.92f * v : 1.055f * std::pow(v, 1.f / 2.4f) - .055f;
+}
+
+// The sRGB float to write for the linear member `v`: the plain encode, unless a neighbour within
+// 4 ulps decodes (with the very function a load uses) to exactly `v`. Then load(save(theme)) gives
+// back the same member and a second save writes the same digits. Linear 0 and 1 are written as 0
+// and 1 (the plain encode of 1 is 0.99999994). When no float decodes to `v` exactly (a value that
+// is not the image of any float, from code) the plain encode is used. Neighbours are tried closest
+// first, below before above.
+float EncodeExact(float v)
+{
+    if ((v == 0.f || v == 1.f) && Srgb_ChannelToLinear(v) == v) return v;
+    const float plain = Encode(v);
+    if (!std::isfinite(plain) || Srgb_ChannelToLinear(plain) == v) return plain;
+    float down = plain, up = plain;
+    for (int step = 0; step < 4; ++step)
+    {
+        down = std::nextafter(down, -INFINITY);
+        up = std::nextafter(up, INFINITY);
+        if (Srgb_ChannelToLinear(down) == v) return down;
+        if (Srgb_ChannelToLinear(up) == v) return up;
+    }
+    return plain;
 }
 
 int HexDigit(char c)
@@ -86,7 +116,7 @@ void Color(std::vector<UIThemeField>& out, const std::string& name, Access acces
         [access](const ScreenTheme& t) -> Json
         {
             auto v = access(const_cast<ScreenTheme&>(t));
-            return Json::array({ Encode(v.x), Encode(v.y), Encode(v.z), v.w });
+            return Json::array({ EncodeExact(v.x), EncodeExact(v.y), EncodeExact(v.z), v.w });
         },
         [access](ScreenTheme& t, const Json& j)
         {

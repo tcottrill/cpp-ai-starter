@@ -885,6 +885,8 @@ SKIN_FILE_MUTATIONS = {
                     'the same atlas named by a second skin is loaded once'),
     'atlas-path-absolute': ("if (text[0] == '/' || text[0] == '\\\\')", "if (false)",
                             'an absolute image path is refused'),
+    'art-reload': ('if (imageTime == owner.imageTime && regionsTime == owner.regionsTime) return false;', 'return false;',
+                   'a changed regions file: the atlas is registered again, the border is the new one, both skins that use it count'),
     'save-atlas-relative': ('const std::string problem = RelativePathProblem(*p);', 'const std::string problem;',
                             'saving an absolute atlas path is refused with a message, nothing written'),
 }

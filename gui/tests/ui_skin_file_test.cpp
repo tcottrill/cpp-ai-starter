@@ -9,8 +9,10 @@
 #include "ui_style_editor.h"
 
 #include <chrono>
+#include <clocale>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -36,7 +38,7 @@ static void Check(bool ok, const char* name)
 
 struct FakeBackend : UITextureBackend
 {
-    int loadCalls = 0;
+    int loadCalls = 0, destroyCalls = 0;
     bool throwOnLoad = false;
     std::vector<std::string> paths;
     UITextureId next = 100;
@@ -50,7 +52,7 @@ struct FakeBackend : UITextureBackend
         outH = 32;
         return true;
     }
-    void Destroy(UITextureId) override {}
+    void Destroy(UITextureId) override { ++destroyCalls; }
     bool FlippedV() const override { return false; }
 };
 
@@ -516,6 +518,25 @@ int main()
             const ScreenTheme loaded = MakeScreenThemeByName(original.name);
             Check(ScreenTheme_FirstDifference(loaded, original, 1e-6f).empty(),
                   (std::string("every member of '") + name + "' comes back from its file within 1e-6 (first difference: '" + ScreenTheme_FirstDifference(loaded, original, 1e-6f) + "')").c_str());
+            // Exactness: every colour is written as the sRGB float that decodes to exactly the member, so a
+            // theme comes back with tolerance 0, and a second save writes the very same bytes.
+            const std::string exact = ScreenTheme_FirstDifference(loaded, original, 0.0f);
+            Check(exact.empty(), (std::string("'") + name + "' comes back from its file EXACTLY, tolerance 0 (first difference: '" + exact + "')").c_str());
+            int inexactChannels = 0, colourChannels = 0;
+            for (const auto& field : UIThemeFields())
+                if (field.type == "color")
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        ++colourChannels;
+                        if (field.read(original)[i] != field.read(loaded)[i]) ++inexactChannels;
+                    }
+            std::printf("  '%s': %d of %d colour channels are written differently after a save and a load\n", name, inexactChannels, colourChannels);
+            auto slurp = [](const fs::path& p) { std::ifstream f(p, std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+            const std::string firstFile = slurp(file);
+            std::string again;
+            Check(UISkin_SaveFile(Str(file), loaded, "default", {}, &again) && slurp(file) == firstFile,
+                  (std::string("save, load, save of '") + name + "' gives byte-identical files (" + again + ")").c_str());
+            UISkin_ReloadChanged();   // the second save touched the file: take its new time, so the reload tests below start quiet
             for (const auto& field : UIThemeFields())
             {
                 const Json a = field.read(original), b = field.read(loaded);
@@ -792,6 +813,108 @@ int main()
             Check(UISkin_SaveFile(Str(file), theme, "default", { { "t_rel", "../art/art.png", "../art/art.json", false } }, &error) && fs::exists(file),
                   "saving a relative atlas path with .. works");
         }
+    }
+
+    // Colour text: linear 1 is written as 1; numbers do not depend on the C locale.
+    {
+        ScreenTheme white = MakeDefaultScreenTheme();
+        white.name = "t_white";
+        white.colors.button.colors.normalFill = Vec4(1.f, 1.f, 1.f, 1.f);
+        const fs::path file = g_root / "colour" / "white.skin.json";
+        std::string error;
+        Check(UISkin_SaveFile(Str(file), white, "default", {}, &error), "a theme with a white colour is saved");
+        std::ifstream in(file, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        Check(HasText(text, "\"button.normalFill\": [1,1,1,1]"), "linear 1 is written as 1");
+
+        // A comma-decimal locale, when the platform has one: files and the field reference keep their dots.
+        const std::string plainReference = UISkin_FieldReference();
+        const char* current = std::setlocale(LC_ALL, nullptr);
+        const std::string previous = current ? current : "C";
+        const char* got = std::setlocale(LC_ALL, "de_DE.UTF-8");
+        if (!got) got = std::setlocale(LC_ALL, "German");
+        char probe[32];
+        std::snprintf(probe, sizeof probe, "%g", 0.5);
+        if (!got || !std::strchr(probe, ','))
+            std::printf("NOTE: no comma-decimal locale available here; the locale check is skipped\n");
+        else
+        {
+            ScreenTheme frac = MakeDefaultScreenTheme();
+            UIThemeFields_Apply(frac, Json::parse(R"({ "row.height": 33.5, "text.scale": 1.25, "button.normalFill": [0.1, 0.25, 0.5, 0.75] })"));
+            frac.name = "t_locale";
+            const fs::path lfile = g_root / "colour" / "locale.skin.json";
+            std::string lerror;
+            const bool saved = UISkin_SaveFile(Str(lfile), frac, "default", {}, &lerror);
+            const bool loadedBack = saved && UISkin_LoadFile(Str(lfile)) && ScreenTheme_FirstDifference(MakeScreenThemeByName("t_locale"), frac, 0.0f).empty();
+            const std::string reference = UISkin_FieldReference();
+            std::ifstream lin(lfile, std::ios::binary);
+            const std::string ltext((std::istreambuf_iterator<char>(lin)), std::istreambuf_iterator<char>());
+            std::setlocale(LC_ALL, previous.c_str());
+            Check(saved && loadedBack && HasText(ltext, "33.5") && HasText(ltext, "1.25") && !HasText(ltext, "33,5") && reference == plainReference,
+                  "a comma-decimal locale (de_DE / German): a theme with fractional values saves and loads, the texts keep their dots, the field reference is unchanged");
+        }
+        std::setlocale(LC_ALL, previous.c_str());
+    }
+
+    // Art reload: an edited image or regions file under the same paths is registered again.
+    {
+        const fs::path dir = g_root / "artreload";
+        auto atlasJson = [](int border, bool withA)
+        {
+            return std::string("{\"frames\":[") + (withA ? std::string("{\"filename\":\"a\",\"frame\":{\"x\":0,\"y\":0,\"w\":32,\"h\":8},\"border\":[") +
+                   std::to_string(border) + ",2,3,4]}," : std::string()) +
+                   "{\"filename\":\"b\",\"frame\":{\"x\":32,\"y\":8,\"w\":32,\"h\":8}}],\"meta\":{\"size\":{\"w\":64,\"h\":32}}}";
+        };
+        WriteFile(dir / "art.png", "one");
+        WriteFile(dir / "art.json", atlasJson(1, true));
+        const std::string atlas = "[ { \"name\": \"t_ar_atlas\", \"image\": \"art.png\", \"regions\": \"art.json\" } ]";
+        const std::string style = "{ \"button.skin.enabled\": true, \"button.skin.atlas\": \"t_ar_atlas\", \"button.skin.region\": \"a\" }";
+        WriteFile(dir / "ar.skin.json", SkinText("t_ar", "", atlas, style));
+        WriteFile(dir / "ard.skin.json", SkinText("t_ard", "t_ar", "", "{ \"row.gap\": 5 }"));
+        UISkinMessages m;
+        Check(UISkin_LoadFile(Str(dir / "ar.skin.json"), &m) && UISkin_LoadFile(Str(dir / "ard.skin.json"), &m) && m.empty(), "a skin with art and a skin based on it load");
+        UIAtlasRegion region;
+        Check(UIAtlas_FindRegion("t_ar_atlas", "a", region) && region.border[0] == 1, "the region has the border of the regions file");
+        UISkin_ReloadChanged();   // flushes the one-time errors of the broken files earlier blocks left behind
+        Check(UISkin_ReloadChanged(&m) == 0 && m.empty(), "nothing changed: nothing reloaded, art included");
+
+        SetActiveScreenTheme("t_ard");
+        int loads = be.loadCalls, destroys = be.destroyCalls;
+        WriteFile(dir / "art.json", atlasJson(9, true));
+        Touch(dir / "art.json");
+        Check(UISkin_ReloadChanged(&m) == 2 && m.empty() && be.loadCalls == loads + 1 && be.destroyCalls == destroys + 1 &&
+              UIAtlas_FindRegion("t_ar_atlas", "a", region) && region.border[0] == 9,
+              "a changed regions file: the atlas is registered again, the border is the new one, both skins that use it count");
+        Check(g_screenTheme.name == "t_ard", "the active theme stays active");
+        Check(UISkin_ReloadChanged(&m) == 0 && m.empty(), "the same art is not reloaded twice");
+
+        loads = be.loadCalls;
+        UIAtlasRegion before = region;
+        WriteFile(dir / "art.png", "two");
+        Touch(dir / "art.png");
+        Check(UISkin_ReloadChanged(&m) == 2 && be.loadCalls == loads + 1 && UIAtlas_FindRegion("t_ar_atlas", "a", region) && region.texture != before.texture,
+              "a changed image: the texture is loaded again and the region has the new texture id");
+
+        // A regions file that is not JSON (an editor half way through a write): the art stays, one warning.
+        WriteFile(dir / "art.json", "this is not json");
+        Touch(dir / "art.json");
+        m.clear();
+        loads = be.loadCalls;
+        Check(UISkin_ReloadChanged(&m) == 0 && Warnings(m) == 1 && Errors(m) == 0 && be.loadCalls == loads &&
+              UIAtlas_FindRegion("t_ar_atlas", "a", region) && region.border[0] == 9, "a regions file that cannot be read: a warning, the registered art stays");
+        m.clear();
+        Check(UISkin_ReloadChanged(&m) == 0 && m.empty(), "and it is not reported again");
+
+        // A region the new file no longer has: the skin slot warns.
+        WriteFile(dir / "art.json", atlasJson(0, false));
+        Touch(dir / "art.json");
+        m.clear();
+        bool named = false;
+        for (const auto& x : m) named = named || HasText(x.text, "region 'a'");
+        const int count = UISkin_ReloadChanged(&m);
+        for (const auto& x : m) named = named || HasText(x.text, "region 'a'");
+        Check(count == 2 && named && !UIAtlas_FindRegion("t_ar_atlas", "a", region), "an atlas that lost a region: both skins reload and the slot warns naming the region");
+        SetActiveScreenTheme("default");
     }
 
     // Removed field name: slider.thumbInset is now slider.thumbCenterInset, no alias.
