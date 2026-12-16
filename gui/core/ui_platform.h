@@ -2,7 +2,7 @@
 #pragma once
 #include <string>
 
-enum class UIMouseCursor { Arrow, TextBeam, ResizeH, ResizeV, Move };
+enum class UIMouseCursor { Arrow, TextBeam, ResizeH, ResizeV, Move, ResizeNWSE, ResizeNESW };
 class UIPlatform
 {
 public:

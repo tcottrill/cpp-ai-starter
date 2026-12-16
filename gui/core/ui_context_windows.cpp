@@ -11,6 +11,8 @@
 namespace
 {
 constexpr float resizeZone = 6.f;
+constexpr float cornerReach = 24.f;    // an edge this close to a corner resizes both ways
+constexpr float cornerInside = 14.f;   // and so does this square inside the bottom right corner
 
 bool Contains(const Rect2D& rect, float x, float y)
 {
@@ -73,6 +75,24 @@ int Edges(const UIContextImpl::Window& window, float x, float y)
         edges |= 4;
     if (std::abs(y - (r.y + r.height)) <= resizeZone)
         edges |= 8;
+    // A corner is a bigger target than the crossing of two thin edges.
+    const float reachX = std::min(cornerReach, r.width / 3.f), reachY = std::min(cornerReach, r.height / 3.f);
+    if (edges & 12)
+    {
+        if (x <= r.x + reachX)
+            edges |= 1;
+        else if (x >= r.x + r.width - reachX)
+            edges |= 2;
+    }
+    if (edges & 3)
+    {
+        if (y <= r.y + reachY)
+            edges |= 4;
+        else if (y >= r.y + r.height - reachY)
+            edges |= 8;
+    }
+    if (!edges && x >= r.x + r.width - cornerInside && y >= r.y + r.height - cornerInside)
+        edges = 2 | 8;
     return edges;
 }
 
@@ -260,10 +280,11 @@ void UIContextImpl::PrepareWindows()
     const bool overTitle = title > 0.f && Contains(Rect2D(window->rect.x, window->rect.y, window->rect.width, title), x, y) && !((window->flags&UIWindow_CloseButton)&&x>=window->rect.x+window->rect.width-32);
     if (edges)
     {
-        bool horizontal = (edges & 3) != 0;
-        if ((edges & 3) && (edges & 12) && draggingWindow)
-            horizontal = std::abs(x - dragMouse.x) >= std::abs(y - dragMouse.y);
-        UIPlatform_Get()->SetMouseCursor(horizontal ? UIMouseCursor::ResizeH : UIMouseCursor::ResizeV);
+        const bool horizontal = (edges & 3) != 0;
+        if (horizontal && (edges & 12))
+            UIPlatform_Get()->SetMouseCursor(edges == (1 | 4) || edges == (2 | 8) ? UIMouseCursor::ResizeNWSE : UIMouseCursor::ResizeNESW);
+        else
+            UIPlatform_Get()->SetMouseCursor(horizontal ? UIMouseCursor::ResizeH : UIMouseCursor::ResizeV);
     }
     else if (draggingWindow || (overTitle && (window->flags & UIWindow_Movable)))
         UIPlatform_Get()->SetMouseCursor(UIMouseCursor::Move);

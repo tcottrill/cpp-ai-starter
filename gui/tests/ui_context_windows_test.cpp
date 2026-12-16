@@ -121,7 +121,15 @@ void Cursors() {
     Platform p; UIPlatform_Set(&p); Fixture f; f.Frame(); f.Window(); f.End();
     f.Frame(200,115); f.Window(); f.End(); Check(p.cursor==UIMouseCursor::Move,"title cursor request");
     f.Frame(100,200); f.Window(); f.End(); Check(p.cursor==UIMouseCursor::ResizeH,"horizontal resize cursor request");
-    f.Frame(200,350); f.Window(); f.End(); Check(p.cursor==UIMouseCursor::ResizeV,"vertical resize cursor request"); UIPlatform_Set(nullptr);
+    f.Frame(200,350); f.Window(); f.End(); Check(p.cursor==UIMouseCursor::ResizeV,"vertical resize cursor request");
+    const auto at=[&](int x,int y) { f.Frame(x,y); f.Window(); f.End(); return p.cursor; };
+    Check(at(400,350)==UIMouseCursor::ResizeNWSE&&at(100,100)==UIMouseCursor::ResizeNWSE,"diagonal cursor at the bottom right and top left corners");
+    Check(at(400,100)==UIMouseCursor::ResizeNESW&&at(100,350)==UIMouseCursor::ResizeNESW,"diagonal cursor at the top right and bottom left corners");
+    Check(at(380,350)==UIMouseCursor::ResizeNWSE&&at(400,330)==UIMouseCursor::ResizeNWSE&&at(388,338)==UIMouseCursor::ResizeNWSE,"the corner reaches along both edges and inside");
+    Check(at(370,350)==UIMouseCursor::ResizeV&&at(400,320)==UIMouseCursor::ResizeH,"beyond the corner an edge resizes one way");
+    f.Frame(388,338,true,true); f.Window(); f.End(); f.Frame(418,358,false,true); f.Window(); f.End();
+    auto r=f.ui.WindowRect("Window"); Check(Near(r.width,330)&&Near(r.height,270)&&p.cursor==UIMouseCursor::ResizeNWSE,"dragging inside the corner resizes both axes");
+    UIPlatform_Set(nullptr);
 }
 void Stacking() {
     Fixture f; UIId a=0,b=0; bool ac=false,bc=false;

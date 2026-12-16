@@ -783,6 +783,7 @@ WINDOWS_MUTATIONS = {
                    'draw.PushStack(UIDrawLayer::Content);', 'click to front overrides submission order'),
     'cursor-move': ('ui_context_windows', 'SetMouseCursor(UIMouseCursor::Move);', 'SetMouseCursor(UIMouseCursor::Arrow);',
                     'title cursor request'),
+    'corner-cursor': ('ui_context_windows', 'if (horizontal && (edges & 12))', 'if (false)', 'diagonal cursor at the bottom right and top left corners'),
     'cursor-resize': ('ui_context_windows', 'SetMouseCursor(horizontal ? UIMouseCursor::ResizeH : UIMouseCursor::ResizeV);',
                       'SetMouseCursor(UIMouseCursor::Arrow);', 'horizontal resize cursor request'),
     'no-title': ('ui_context_windows', 'return window.flags & UIWindow_NoTitleBar ? 0.f : theme.panel.titleHeight;',

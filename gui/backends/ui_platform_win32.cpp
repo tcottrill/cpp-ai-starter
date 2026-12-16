@@ -129,6 +129,10 @@ HCURSOR UIPlatformWin32_Cursor(HCURSOR gameCursor)
         return LoadCursor(nullptr, IDC_SIZEWE);
     case UIMouseCursor::ResizeV:
         return LoadCursor(nullptr, IDC_SIZENS);
+    case UIMouseCursor::ResizeNWSE:
+        return LoadCursor(nullptr, IDC_SIZENWSE);
+    case UIMouseCursor::ResizeNESW:
+        return LoadCursor(nullptr, IDC_SIZENESW);
     case UIMouseCursor::Move:
         return LoadCursor(nullptr, IDC_SIZEALL);
     default:
