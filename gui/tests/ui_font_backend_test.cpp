@@ -275,6 +275,17 @@ int main(int argc, char** argv)
 		font.Begin(m); font.DrawTextScaled(0, 0, white, 1.0f, "\xC3\xB6"); font.End();
 		Check(a.created == 3 && a.destroyed == 1, "a new character replaces the second atlas");
 
+		a.draws.clear();
+		font.Begin(m);
+		font.DrawOutlineScaled(0, 0, 1.0f, white, Vec4(0, 0, 0, 1), 2.0f, "a\xC3\xA9" "b");
+		font.End();
+		Check(a.draws.size() == 4 && a.draws[0].second == 16 && a.draws[1].second == 8 && a.draws[2].second == 2 &&
+			a.draws[3].second == 1 && a.draws[0].first == main && a.draws[2].first == main,
+			"every outline, accented letters included, is drawn before any letter");
+		a.draws.clear();
+		font.Begin(m); font.DrawOutlineScaled(0, 0, 1.0f, white, Vec4(0, 0, 0, 1), 2.0f, "ab"); font.End();
+		Check(a.draws.size() == 1 && a.draws[0].second == 18, "outlined plain text is still one batch");
+
 		const float before = width("\xC3\xA9");
 		font.bakeScale = 1.5f;
 		Check(font.Rebake() && std::fabs(width("\xC3\xA9") - before) < 0.01f, "a bake for another scale keeps the widths");

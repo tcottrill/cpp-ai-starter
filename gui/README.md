@@ -147,7 +147,8 @@ A host that installs its own `UITextureBackend` needs neither `png_loader` nor `
 | `Begin(name, &open)` | `BeginWindow(name, rect, flags, open)`; only while `open` is true |
 | `SetItemDefaultFocus`, `SetKeyboardFocusHere`, `SetScrollHereY` | `SetItemDefaultFocus()`, `FocusNextItem()` before the widget, `ScrollToItem()` after it |
 | `GetContentRegionAvail`, `Dummy`, `SeparatorText` | `ContentAvailable`, `Dummy`, `SeparatorText` |
-| `io.WantCaptureMouse`, `io.WantTextInput`, `IsPopupOpen(any)` | `WantsPointer()`, `HasTextFocus()`, `PopupCount() > 0` |
+| `io.WantCaptureMouse`, `io.WantTextInput`, `IsPopupOpen(any)` | `WantsPointer()`, `UITextInputEvents::AnyFocused()`, `PopupCount() > 0`. (Not `HasTextFocus()`: it only knows the fields already submitted in this frame, so it says no at the top of a frame) |
+| `IsKeyPressed` for shortcuts | none: act on your window's key event. Skip it while `AnyFocused()` or a popup is open, and do not pass a key you used on to `UINavigationEvents` |
 | `DragInt(..., min, max, "%+d ms")`, `SliderFloat(..., "")` | the same; typed numbers are kept to the limits too |
 | `PushStyleColor`, `PushStyleVar` | none: the look belongs to the skin |
 | `GetBackgroundDrawList` | `DrawList()` before the first window, at `UIDrawLayer::Background` |

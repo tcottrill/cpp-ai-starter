@@ -1419,9 +1419,23 @@ namespace winfont
 			}
 		}
 
+		// An outline or shadow is queued and its text comes next. Characters from other
+		// atlases are drawn after those of the main one, so without this the outline of
+		// an accented letter would cover the letters beside it. Plain text needs nothing.
+		void FinishUnderlay()
+		{
+			for (const auto& page : pages)
+				if (!page->verts.empty())
+				{
+					Flush();
+					return;
+				}
+		}
+
 		void DrawShadowScaled(float x, float y, float scale, Vec4 color, Vec4 shadowColor, float shadowDx, float shadowDy, const char* s)
 		{
 			DrawTextScaled(x + shadowDx, y + shadowDy, shadowColor, scale, s);
+			FinishUnderlay();
 			DrawTextScaled(x, y, color, scale, s);
 		}
 
@@ -1436,6 +1450,7 @@ namespace winfont
 			DrawTextScaled(x + thickness, y - thickness, outlineColor, scale, s);
 			DrawTextScaled(x - thickness, y + thickness, outlineColor, scale, s);
 			DrawTextScaled(x + thickness, y + thickness, outlineColor, scale, s);
+			FinishUnderlay();
 
 			DrawTextScaled(x, y, color, scale, s);
 		}
