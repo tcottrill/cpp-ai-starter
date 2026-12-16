@@ -46,7 +46,7 @@ Vec2 Minimum(const UIContextImpl::Window& window, const UITheme& theme, Vec2 can
         std::clamp(std::max(window.minimum.y, TitleHeight(window, theme) + padding.top + padding.bottom + 1.f), 1.f, canvasHeight));
 }
 
-void Clamp(UIContextImpl::Window& window, const UITheme& theme, Vec2 canvas)
+void Clamp(UIContextImpl::Window& window, const UITheme& theme, Vec2 canvas, float menuTop)
 {
     const float canvasWidth=canvas.x,canvasHeight=canvas.y;
     const auto minimum = Minimum(window, theme, canvas);
@@ -56,6 +56,8 @@ void Clamp(UIContextImpl::Window& window, const UITheme& theme, Vec2 canvas)
     // Preserve a usable title grab area even when most of the body is outside.
     rect.x = std::clamp(rect.x, 64.f - rect.width, canvasWidth - 64.f);
     rect.y = std::clamp(rect.y, 0.f, std::max(0.f,canvasHeight - std::max(24.f, TitleHeight(window, theme))));
+    if (menuTop > 0.f)
+        rect.y = std::max(rect.y, menuTop);   // never under the main menu bar
 }
 
 int Edges(const UIContextImpl::Window& window, float x, float y)
@@ -227,6 +229,9 @@ void UIContextImpl::PrepareWindows()
             highest = window->rank;
         }
     }
+    // The main menu bar lies over the windows.
+    if (MenuTop() > 0.f && Contains(mainMenuRect, x, y))
+        pointerWindow = 0;
     auto* capture = FindWindow(draggingWindow);
     if (capture && (!capture->inputReady || consumed || !popups.empty() || (modalWindow && draggingWindow!=modalWindow)))
     {
@@ -264,7 +269,7 @@ void UIContextImpl::PrepareWindows()
             if (resizeEdges & 8)
                 r.height = std::max(minimum.y, dragRect.height + dy);
         }
-        Clamp(*capture, *theme, canvasSize);
+        Clamp(*capture, *theme, canvasSize, MenuTop());
         if (Different(before, r))
             capture->wanted = r;
         if (Different(before, r) && !(capture->flags & UIWindow_NoSavedLayout))
@@ -425,18 +430,22 @@ bool UIContextImpl::BeginStatefulWindow(const char* label, const Rect2D& rect, u
         window.minimum = nextWindowMin;
     nextWindowRectSet = false;
     nextWindowMinSet = false;
-    Clamp(window, *theme, canvasSize);
+    Clamp(window, *theme, canvasSize, MenuTop());
     window.fittedTo = canvasSize;
     if ((Different(before, window.rect) || wasCollapsed != window.collapsed) && !(flags & UIWindow_NoSavedLayout))
         DirtyLayout();
+    if (window.submitted + 1 != owner.frame_)
+        window.defaultFocusGiven = false;   // it has just appeared
     window.submitted = owner.frame_;
     owner.PushId(label);
+    bool* const open = windowOpen;
+    windowOpen = nullptr;
     draw.PushStack(UIDrawLayer::Content, window.rank);
     if(id==modalWindow)draw.AddRect(Rect2D(0,0,canvasSize.x,canvasSize.y),theme->overlay.modalDimColor,UIDrawLayer::Background);
     const auto visible = VisibleRect(window, *theme);
     const size_t inspectStart = draw.Size();
     const bool focusedLook = id == focusedWindow;
-    if (!UIWindowArt_DrawBody(draw, visible, focusedLook))
+    if (!(flags & UIWindow_NoBackground) && !UIWindowArt_DrawBody(draw, visible, focusedLook))
     {
         draw.AddRect(visible, UITheme_FloatingFill(*theme), UIDrawLayer::PanelBack);
         draw.AddBorder(visible, theme->panel.colors.normalBorder, theme->panel.borderThickness, UIDrawLayer::PanelChrome);
@@ -467,6 +476,23 @@ bool UIContextImpl::BeginStatefulWindow(const char* label, const Rect2D& rect, u
     scope = layout.id;
     InspectChrome(label, id, visible, inspectStart, id, scope);
     layouts.push_back(layout);
+    if (open && title > 0.f)
+    {
+        const float size = std::min(22.f, title);
+        const Rect2D box(visible.x + visible.width - size - 6.f, visible.y + (title - size) * .5f + 2.f, size, size);
+        const UIId closeId = owner.GetId("##close");
+        const bool pressedBefore = active == closeId;
+        GripInteract(closeId, box);
+        if (pressedBefore && input->mouse.leftReleased && Hover(box))
+            *open = false;
+        const bool lit = hot == closeId || active == closeId;
+        if (lit)
+            draw.AddRect(box, theme->button.colors.hoveredFill, UIDrawLayer::ContentBack, 0, theme->button.cornerRadii.topLeft);
+        const Vec4 color = lit ? theme->button.colors.hoveredText : theme->bodyText;
+        const float in = size * .3f;
+        draw.AddLine(Vec2(box.x + in, box.y + in), Vec2(box.x + size - in, box.y + size - in), color, 1.5f);
+        draw.AddLine(Vec2(box.x + size - in, box.y + in), Vec2(box.x + in, box.y + size - in), color, 1.5f);
+    }
     if (window.collapsed)
         return false;
     layouts.back().windowBody = true;
@@ -493,7 +519,7 @@ void UIContextImpl::EndStatefulWindow()
             window->rect.height = std::max(0.f, body.rowBottom - body.contentTop) + TitleHeight(*window, *theme) + padding.top + padding.bottom;
             window->wanted.width = window->rect.width;
             window->wanted.height = window->rect.height;
-            Clamp(*window, *theme, canvasSize);
+            Clamp(*window, *theme, canvasSize, MenuTop());
             if (Different(before, window->rect) && !(window->flags & UIWindow_NoSavedLayout))
                 DirtyLayout();
         }

@@ -129,6 +129,31 @@ A host that installs its own `UITextureBackend` needs neither `png_loader` nor `
 
 ## A minimal frame loop
 
+#### Coming from Dear ImGui
+
+`UIContext` is used the same way (widgets in a loop, the values stay yours), with ids from labels, `##` and `PushId`. What is called differently:
+
+| Dear ImGui | `UIContext` |
+|---|---|
+| `TextUnformatted`, `Text("%d", n)` | `Text(str)`: plain text, you format it. `TextDisabled`, `TextColored`, `TextWrapped` (with an optional wrap width instead of `PushTextWrapPos`) likewise |
+| `BeginDisabled` / `EndDisabled` | the same; `MenuItem(label, shortcut, checked, enabled)` and `BeginMenu(label, enabled)` |
+| `IsItemHovered` + `SetTooltip` | `SetItemTooltip(text)` (also on a disabled widget) |
+| `IsItemActive`, `IsItemActivated`, `IsItemDeactivated`, `IsItemDeactivatedAfterEdit`, `IsItemFocused`, `IsAnyItemActive` | the same |
+| `IsMouseDoubleClicked` on an item | `IsItemDoubleClicked()` |
+| `InputTextWithHint`, `EnterReturnsTrue` | `InputTextWithHint(label, hint, std::string&)`, then `IsItemSubmitted()` |
+| `Selectable("##x")` + `AddText` for a file name | `SelectableText(id, text, selected)` |
+| `BeginTable`, `TableSetupColumn`, `TableHeadersRow`, `TableNextRow`, `TableNextColumn`, `EndTable` | `BeginTable(id, columns, flags)`, `TableColumn`, `TableHeaderRow`, `TableNextRow`, `TableNextColumn`, `EndTable` |
+| `BeginMainMenuBar`, `GetMainViewport()->WorkPos` / `WorkSize` | `BeginMainMenuBar`, `WorkArea()` |
+| `Begin(name, &open)` | `BeginWindow(name, rect, flags, open)`; only while `open` is true |
+| `SetItemDefaultFocus`, `SetKeyboardFocusHere`, `SetScrollHereY` | `SetItemDefaultFocus()`, `FocusNextItem()` before the widget, `ScrollToItem()` after it |
+| `GetContentRegionAvail`, `Dummy`, `SeparatorText` | `ContentAvailable`, `Dummy`, `SeparatorText` |
+| `io.WantCaptureMouse`, `io.WantTextInput`, `IsPopupOpen(any)` | `WantsPointer()`, `HasTextFocus()`, `PopupCount() > 0` |
+| `DragInt(..., min, max, "%+d ms")`, `SliderFloat(..., "")` | the same; typed numbers are kept to the limits too |
+| `PushStyleColor`, `PushStyleVar` | none: the look belongs to the skin |
+| `GetBackgroundDrawList` | `DrawList()` before the first window, at `UIDrawLayer::Background` |
+
+Not there: docking, several OS windows, a table that scrolls vertically by itself (put it in a `BeginChild`), sorting and column hiding.
+
 #### Text quality and UI scale
 
 `UIFontQuality` (`font\winfont.h`) says how a font set is baked and drawn. Its defaults are the tuned look for UI text drawn at the screen's own resolution: supersample 1, oversample 3, pixel snap off, kerning on. A bare `winfont::Font` keeps older defaults (2, 2, snap on, kerning off), so a program that never calls `SetQualityAll` does not get the tuned look.

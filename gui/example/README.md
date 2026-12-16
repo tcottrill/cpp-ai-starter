@@ -76,6 +76,7 @@ hello_gui [--backend=gl|vk] [--font=<ttf>] [--shot=<png>] [--script=resize|minim
 | `--switcher` | Draw the "Skins" window in a `--shot` run too. A `--shot` run leaves that window out (see "Skins in the example"); every other run draws it |
 | `--ui-scale=<choice>` | `monitor` (default): the monitor's DPI scale, followed when the window moves to another monitor. `fit`: the 960 x 540 design scaled to the window. A number: that scale (1.5 = 150%, kept to 0.5 .. 4). `--shot` and `--script` runs use 1 unless told otherwise, so they do not depend on the monitor |
 | `--text=<look>` | How the text is baked: `smooth` (default, `UIFontQuality`'s tuned values), `medium`, `crisp` (hard edges, whole pixels) or `old` (what this example used before 2026-12-16) |
+| `--widgets` | Start with the "More widgets" window and the main menu bar open (also the check box in the "View" window) |
 | `-x11`, `-wayland` | Linux only: the window module's backend choice (last one wins). Without either it chooses: Wayland when there is a Wayland session and it is not gamescope, else X11. The log says which one ran (`window system: ...`) |
 
 The atlas `hello_atlas.png` / `hello_atlas.json` and the `skins` folder (whose skin files name the atlas as `../hello_atlas.png`, so the folder must stay beside it) are looked up together: the atlas first, next to the executable, then (Linux) in `../share/hello_gui` (where the Flatpak and `cmake --install` put them), then one folder up (the source folder; the build folder is inside it on Windows). On every build path the skins folder is copied beside the atlas: on Linux CMake copies both next to the program on every build (a target of its own, so a build that changes no code still picks up an edited, added or deleted skin file; the copy of the skins folder is replaced as a whole) and `cmake --install` and `build-flatpak.sh` put both under `share/hello_gui`; on Windows both are found in the source folder. A missing atlas or skin file is not fatal: the log says which file could not be read (and, for a skin whose art is missing, which slot fell back to plain colours), the skinned button is drawn in plain colours, and the image area shows a note.
@@ -83,6 +84,8 @@ The atlas `hello_atlas.png` / `hello_atlas.json` and the `skins` folder (whose s
 ## UI scale, text and panel sizes
 
 The "View" window (drawn with the "Skins" window) has three options: "UI scale" (follow the monitor, fit the window, or a fixed percentage), "Text" (the looks of `--text=`) and "Resizable panels" (drag a panel's edge or corner). Ctrl and plus / minus step the scale and Ctrl 0 goes back to the monitor's. Text is baked again for each scale, so it is always drawn at the size it was rasterised for; the last lines of the window say the scale in use. The start window is 960 x 540 UI pixels: on a 150% monitor 1440 x 810 real ones.
+
+"More widgets" in the "View" window opens one more window and a main menu bar along the top: disabled widgets, plain, grey, coloured and wrapped text, a field with a hint, number formats and limits, the item-state questions (the "Last event" line) and a table with draggable columns. `HelloDemo::DrawMoreWidgets` is the code to copy from.
 
 ## Skins in the example
 

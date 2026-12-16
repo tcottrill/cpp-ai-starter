@@ -28,6 +28,7 @@ public:
         bool        showSwitcher = true;   // draw the "Skins" window (the --shot run leaves it out)
         bool        openModal = false;
         std::string uiScale = "monitor";   // --ui-scale=: monitor, fit, or a number (1.5 = 150%)
+        bool        moreWidgets = false;   // --widgets: start with the "More widgets" window and the main menu bar
         std::string textLook = "smooth";   // --text=: a name of TextLooks()
         bool        borderEditor = false;  // --border-editor (test only): draw the style editor's skin art panel
     };
@@ -207,6 +208,16 @@ private:
     bool              resizablePanels_ = true;
     UIFontQuality WantedQuality() const;
     void DrawViewWindow(int canvasW);
+    // The "More widgets" window and the main menu bar: disabled widgets, plain, grey, coloured
+    // and wrapped text, a hint, item state, a table. Off until asked for.
+    bool              moreWidgets_ = false;
+    bool              moreEnabled_ = true;
+    float             morePosition_ = 20.f;
+    int               moreDelay_ = 0;
+    int               moreTrack_ = 0;
+    std::string       moreLanguage_;
+    std::string       moreEvent_ = "nothing yet";
+    void DrawMoreWidgets();
     void RefreshSkinNames(bool keepListed);
     void UpdateStatus();
 

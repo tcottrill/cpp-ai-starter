@@ -132,6 +132,7 @@ namespace
         bool borderEditor = false; // --border-editor
         std::string uiScale;       // --ui-scale=; empty: the monitor's, and 1 in a --shot or --script run
         std::string text;          // --text=
+        bool widgets = false;      // --widgets
     };
 
     class App final : public IWindowEvents
@@ -995,6 +996,7 @@ namespace
             else if (StartsWith(a, "--skins="))     o.skinsFolder = a + 8;
             else if (StartsWith(a, "--ui-scale="))  o.uiScale = a + 11;
             else if (StartsWith(a, "--text="))      o.text = a + 7;
+            else if (std::strcmp(a, "--widgets") == 0)    o.widgets = true;
             else if (std::strcmp(a, "--switcher") == 0)   o.switcher = true;
             else if (std::strcmp(a, "--border-editor") == 0) o.borderEditor = true;
             else if (hello_platform::IsPlatformArg(a))    {}   // the platform's own words (-x11, -wayland), read by PrepareWindow
@@ -1087,6 +1089,7 @@ namespace
         demoOptions.showSwitcher = (options.shot.empty() && options.script != "scale") || options.switcher;
         demoOptions.openModal = options.modal;
         demoOptions.borderEditor = options.borderEditor;
+        demoOptions.moreWidgets = options.widgets;
         // Pictures and scripted checks must not depend on the monitor they run on.
         const bool automatedRun = !options.shot.empty() || !options.script.empty();
         demoOptions.uiScale = !options.uiScale.empty() ? options.uiScale : automatedRun ? "1" : "monitor";

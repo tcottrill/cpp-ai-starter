@@ -147,6 +147,7 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
     fonts_.SetYDownAll(true);   // the UI canvas is Y-down
     // How the text is baked: UIFontQuality's defaults are the tuned look. The scale is set
     // by the first UpdateScale, which knows the monitor.
+    moreWidgets_ = options.moreWidgets;
     if (!SetScaleChoice(options.uiScale))
         LOG_ERROR("--ui-scale: \"%s\" is not monitor, fit or a number; following the monitor", options.uiScale.c_str());
     if (!SetTextLook(options.textLook))
@@ -320,7 +321,7 @@ void HelloDemo::DrawViewWindow(int canvasW)
     const float width = 400.f;
     const float x = (std::max)(24.f, static_cast<float>(canvasW) - width - 24.f);
     const unsigned flags = UIWindow_Movable | UIWindow_NoSavedLayout | (resizablePanels_ ? UIWindow_Resizable : 0u);
-    if (ui_.BeginWindow("View", Rect2D(x, 240.f, width, 250.f), flags))
+    if (ui_.BeginWindow("View", Rect2D(x, 240.f, width, 290.f), flags))
     {
         std::vector<std::string> scales = { "Follow monitor (" + Percent(monitorScale_) + ")", "Fit window" };
         int index = scaleMode_ == ScaleMode::Monitor ? 0 : scaleMode_ == ScaleMode::FitWindow ? 1 : -1;
@@ -349,9 +350,92 @@ void HelloDemo::DrawViewWindow(int canvasW)
         if (ui_.Combo("Text", lookIndex, looks) && lookIndex >= 0 && lookIndex < static_cast<int>(looks.size()))
             textLook_ = lookIndex;
         ui_.Checkbox("Resizable panels", resizablePanels_);
+        ui_.Checkbox("More widgets", moreWidgets_);
         ui_.Label(("UI scale now " + Percent(uiScale_) + ", text baked at " + Percent(bakedQuality_.scale)).c_str());
         ui_.Label("Ctrl +  Ctrl -  change it, Ctrl 0 resets it.");
     }
+    ui_.EndWindow();
+}
+
+void HelloDemo::DrawMoreWidgets()
+{
+    if (ui_.BeginMainMenuBar())
+    {
+        if (ui_.BeginMenu("Program"))
+        {
+            ui_.MenuItem("Not available", "Ctrl+N", false, false);
+            if (ui_.MenuItem("Quit"))
+                quit_ = true;
+            ui_.EndMenu();
+        }
+        if (ui_.BeginMenu("Window"))
+        {
+            if (ui_.MenuItem("Resizable panels", "", resizablePanels_))
+                resizablePanels_ = !resizablePanels_;
+            ui_.EndMenu();
+        }
+        ui_.EndMainMenuBar();
+    }
+
+    const unsigned flags = UIWindow_Movable | UIWindow_NoSavedLayout | (resizablePanels_ ? UIWindow_Resizable : 0u);
+    ui_.BeginWindow("More widgets", Rect2D(230.f, 44.f, 500.f, 480.f), flags, moreWidgets_);   // with an X
+
+    ui_.SeparatorText("Disabled");
+    ui_.Checkbox("Media is open", moreEnabled_);
+    ui_.BeginDisabled(!moreEnabled_);
+    ui_.Button("Play");
+    ui_.SetItemTooltip("Plays the file");          // also shown while the button is disabled
+    ui_.SameLine();
+    ui_.SliderFloat("Position", morePosition_, 0.f, 90.f, "%.1f s");
+    if (ui_.IsItemActivated())            moreEvent_ = "slider pressed";
+    if (ui_.IsItemDeactivatedAfterEdit()) moreEvent_ = "slider released: seek now";
+    ui_.EndDisabled();
+
+    ui_.SeparatorText("Table (drag the header edges)");
+    if (ui_.BeginTable("streams", 4, UITable_Borders | UITable_RowBackground | UITable_Resizable))
+    {
+        static const char* const rows[][4] = {
+            { "0: video", "hevc", "", "Main picture" },
+            { "1: audio", "truehd\n7.1, 48000 Hz", "eng", "Surround" },
+            { "2: audio", "ac3", "fra", "Commentary" },
+        };
+        ui_.TableColumn("Track");
+        ui_.TableColumn("Codec / format");
+        ui_.TableColumn("Language");
+        ui_.TableColumn("Title");
+        ui_.TableHeaderRow();
+        for (int i = 0; i < static_cast<int>(std::size(rows)); ++i)
+        {
+            ui_.PushId(i);
+            ui_.TableNextRow();
+            ui_.TableNextColumn();
+            ui_.SetNextItemWidth(-1.f);
+            if (ui_.SelectableText("##track", rows[i][0], moreTrack_ == i))
+                moreTrack_ = i;
+            if (ui_.IsItemDoubleClicked())
+                moreEvent_ = std::string("double click on ") + rows[i][0];
+            for (int c = 1; c < 4; ++c)
+            {
+                ui_.TableNextColumn();
+                ui_.Text(rows[i][c]);
+            }
+            ui_.PopId();
+        }
+        ui_.EndTable();
+    }
+
+    ui_.SeparatorText("Text");
+    ui_.TextWrapped("Wrapped text breaks at the edge of the window. Drag the corner to see it; a name such as C:/media/a##b.mp4 is shown as it is.");
+    ui_.TextDisabled("Grey text");
+    ui_.SameLine();
+    ui_.TextColored(Vec4(1.f, .22f, .16f, 1.f), "and a warning");
+
+    ui_.SeparatorText("Settings");
+    ui_.InputTextWithHint("Audio language", "Blank: file default", moreLanguage_);
+    if (ui_.IsItemSubmitted())            moreEvent_ = "Enter in the language field";
+    else if (ui_.IsItemDeactivatedAfterEdit()) moreEvent_ = "language changed: save now";
+    ui_.DragInt("Manual offset", moreDelay_, 1.f, -10000, 10000, "%+d ms");
+    ui_.Text(("Last event: " + moreEvent_).c_str());
     ui_.EndWindow();
 }
 
@@ -960,6 +1044,8 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
         ui_.EndWindow();
         DrawViewWindow(canvasW);
     }
+    if (moreWidgets_)
+        DrawMoreWidgets();
     if (borderEditor_)
         UIStyleEditor::Get().DrawSkinArtPanel(ui_, g_screenTheme);
     else

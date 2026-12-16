@@ -3,6 +3,7 @@
 #include "ui_widgets.h"
 #include "ui_tabs.h"
 #include "ui_tooltip.h"
+#include "ui_platform.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -24,7 +25,7 @@ namespace
 
     UIVisualState Visual(const UIContextImpl& c, bool selected = false)
     {
-        return UIElement_ResolveVisualState(true, c.active == c.lastId,
+        return UIElement_ResolveVisualState(!c.Disabled(), c.active == c.lastId,
             selected || c.focus == c.lastId, c.hot == c.lastId);
     }
 
@@ -252,7 +253,7 @@ bool UIContext::Combo(const char* label, int& index, const std::vector<std::stri
     EndChild();
     state.wasOpen = interactive;
     EndCombo();
-    return changed;
+    return c.Edited(changed);
 }
 
 bool UIContext::BeginListBox(const char* label, Vec2 size)
@@ -394,7 +395,7 @@ bool UIContext::RadioButton(const char* label, int& value, int buttonValue)
             height * .15f, c.theme->button.colors.TextFor(visual), UIDrawLayer::ContentFront, 1);
     c.Text(Rect2D(rect.x + height + 8.f, rect.y,
         (std::max)(0.f, rect.width - height - 8.f), height), text, selected);
-    return changed;
+    return c.Edited(changed);
 }
 
 bool UIContext::BeginTabBar(const char* id)
@@ -551,7 +552,7 @@ void UIContext::ProgressBar(float fraction, Vec2 size, const char* overlay)
 void UIContext::SetItemTooltip(const char* text)
 {
     auto& c = *impl_;
-    if (text && c.Hover(c.last))
+    if (text && c.Hover(c.last, true))   // also on a disabled widget, to say why it is
         c.tooltip.ForRect(c.last, text);
 }
 
@@ -598,4 +599,421 @@ bool UIContext::ImageButton(const char* id, UITextureId texture, Vec2 size, Vec4
             UIEdgeSizes(padding.left, padding.top, padding.right, padding.bottom)), texture, uv, tint,
             1.f, UIDrawLayer::ContentFront, 1);
     return clicked;
+}
+
+// ---------------------------------------------------------------- plain text
+namespace
+{
+    FontHandle TextFont(const UIContextImpl& c) { return c.fonts ? c.fonts->ui : nullptr; }
+
+    size_t NextCharacter(const std::string& s, size_t at)
+    {
+        ++at;
+        while (at < s.size() && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80) ++at;   // UTF-8
+        return at;
+    }
+
+    // Appends the lines of one paragraph: broken at spaces, a word longer than a line is cut.
+    void WrapParagraph(const UIContextImpl& c, const std::string& s, float width, std::vector<std::string>& lines)
+    {
+        size_t start = 0;
+        for (;;)
+        {
+            if (c.Measure(s.substr(start)).x <= width)
+            {
+                lines.push_back(s.substr(start));
+                return;
+            }
+            size_t fit = start;
+            for (size_t space = s.find(' ', start); space != std::string::npos; space = s.find(' ', space + 1))
+            {
+                if (c.Measure(s.substr(start, space - start)).x > width) break;
+                fit = space;
+            }
+            if (fit == start)   // not even one word fits
+            {
+                fit = NextCharacter(s, start);
+                while (fit < s.size())
+                {
+                    const size_t next = NextCharacter(s, fit);
+                    if (c.Measure(s.substr(start, next - start)).x > width) break;
+                    fit = next;
+                }
+            }
+            lines.push_back(s.substr(start, fit - start));
+            start = fit;
+            while (start < s.size() && s[start] == ' ') ++start;
+            if (start >= s.size()) return;
+        }
+    }
+}
+
+void UIContextImpl::TextBlock(const char* source, const Vec4& color, bool wrap, float wrapWidth)
+{
+    constexpr float kAutoWrap = 480.f;   // what a container that fits its contents is asked for
+    const std::string all = source ? source : "";
+    const float start = nextItemRectSet ? nextItemRect.x : layouts.back().x;
+    const float room = (std::max)(1.f, nextItemRectSet ? nextItemRect.width : RightEdge() - start);
+    const float limit = !wrap ? 0.f : wrapWidth > 0.f ? (std::min)(wrapWidth, room) : room;
+
+    std::vector<std::string> lines;
+    float natural = 0.f;
+    for (size_t at = 0; at <= all.size();)
+    {
+        size_t end = all.find('\n', at);
+        if (end == std::string::npos) end = all.size();
+        std::string line = all.substr(at, end - at);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        natural = (std::max)(natural, Measure(line).x);
+        if (wrap) WrapParagraph(*this, line, limit, lines);
+        else lines.push_back(std::move(line));
+        at = end + 1;
+    }
+
+    const float advance = Font_GetLineAdvanceScaled(TextFont(*this), theme->textScale);
+    const bool single = lines.size() == 1;
+    const float height = single ? (std::max)(Measure(lines[0]).y, theme->row.height) : advance * lines.size();
+    Rect2D rect;
+    if (wrap)
+    {
+        // Ask for a sensible width, not for the one that happens to be there, so a popup that
+        // sizes itself to its contents settles instead of staying as narrow as it started.
+        const float asked = start + (std::min)(natural, wrapWidth > 0.f ? wrapWidth : kAutoWrap);
+        rect = Allocate(-1.f, height);
+        ReportNaturalRight(asked);
+    }
+    else
+        rect = Allocate(natural, height);
+    lastId = 0;
+
+    const auto style = UIHelpers_MakeTextStyle(UITextRole::Body, Disabled() ? theme->disabledText : color,
+        UITextAlign::Left, UITextVAlign::Middle, theme->textScale, UI_TEXT_CLIP);
+    for (size_t i = 0; i < lines.size(); ++i)
+        if (!lines[i].empty())
+            draw.AddText(single ? rect : Rect2D(rect.x, rect.y + advance * i, rect.width, advance), lines[i], style);
+}
+
+void UIContext::Text(const char* text)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, "Text");
+    impl_->TextBlock(text, impl_->theme->bodyText, false, 0.f);
+}
+void UIContext::TextDisabled(const char* text)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, "TextDisabled");
+    impl_->TextBlock(text, impl_->theme->disabledText, false, 0.f);
+}
+void UIContext::TextColored(const Vec4& color, const char* text)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, "TextColored");
+    impl_->TextBlock(text, color, false, 0.f);
+}
+void UIContext::TextWrapped(const char* text, float wrapWidth)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, "TextWrapped");
+    impl_->TextBlock(text, impl_->theme->bodyText, true, wrapWidth);
+}
+
+void UIContext::SeparatorText(const char* label)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, label);
+    auto& c = *impl_;
+    const auto text = VisibleLabel(label);
+    const auto size = c.Measure(text);
+    const Rect2D rect = c.Allocate(-1.f, (std::max)(size.y, c.theme->row.height));
+    c.ReportNaturalRight(rect.x + size.x + 40.f);
+    c.lastId = 0;
+    const auto style = UIHelpers_MakeTextStyle(UITextRole::Body, c.theme->sectionHeaderText,
+        UITextAlign::Left, UITextVAlign::Middle, c.theme->textScale, UI_TEXT_CLIP);
+    c.draw.AddText(rect, text, style);
+    const float thickness = (std::max)(1.f, c.theme->panel.separatorThickness);
+    const float x = rect.x + size.x + (text.empty() ? 0.f : c.theme->layout.itemGap);
+    c.draw.AddRect(Rect2D(x, rect.y + (rect.height - thickness) * .5f,
+        (std::max)(0.f, rect.x + rect.width - x), thickness), c.theme->separatorColor);
+}
+
+// ---------------------------------------------------------------- tables
+namespace
+{
+    constexpr float kCellPadX = 6.f, kCellPadY = 3.f, kMinColumn = 24.f;
+    constexpr float kOpenEnd = 1.0e6f;   // a cell's height is not known while it is filled
+
+    Vec4 Tint(const UIContextImpl& c, float alpha)
+    {
+        // Light on dark themes, dark on light ones. Blending is linear, where a light tint on a
+        // dark panel shows far more than a dark one on a light panel.
+        Vec4 color = c.theme->bodyText;
+        const bool light = color.x + color.y + color.z > 1.5f;
+        color.w = light ? alpha * .3f : alpha;
+        return color;
+    }
+
+    void PushClippedLayout(UIContextImpl& c, const Rect2D& bounds, const Rect2D& clip)
+    {
+        UIContextImpl::Layout l;
+        l.bounds = bounds;
+        l.x = bounds.x;
+        l.y = l.rowBottom = l.contentTop = bounds.y;
+        l.clipped = true;
+        l.clipRect = clip;
+        c.layouts.push_back(l);
+        c.draw.PushClip(clip);
+        c.input->hitClips.push_back({ (int)clip.x, (int)clip.y, (int)clip.width, (int)clip.height });
+    }
+
+    UIContextImpl::Layout PopClippedLayout(UIContextImpl& c)
+    {
+        auto l = c.layouts.back();
+        c.layouts.pop_back();
+        c.draw.PopClip();
+        c.input->hitClips.pop_back();
+        return l;
+    }
+
+    // Decides the column widths, at the first row: the user's, the asked, else last frame's contents.
+    void ResolveColumns(UIContextImpl& c, UIContextImpl::TableFrame& t)
+    {
+        if (t.resolved) return;
+        t.resolved = true;
+        auto& state = c.owner.GetState<UIContextImpl::TableState>(t.id);
+        const size_t count = static_cast<size_t>(t.count);
+        if (state.natural.size() != count) state.natural.assign(count, 0.f);
+        if (state.user.size() != count) state.user.assign(count, 0.f);
+        t.widths.resize(count);
+        t.total = 0.f;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const float asked = i < t.asked.size() ? t.asked[i] : 0.f;
+            t.widths[i] = (std::max)(kMinColumn, state.user[i] > 0.f ? state.user[i] : asked > 0.f ? asked :
+                state.natural[i] > 0.f ? state.natural[i] + 2 * kCellPadX : t.width / count);
+            t.total += t.widths[i];
+        }
+        const bool scroll = (t.flags & UITable_ScrollX) != 0;
+        if (!scroll && t.total > 0.f)
+        {
+            // Share the whole width in the proportions found; whole pixels, the last takes the rest.
+            float used = 0.f;
+            for (size_t i = 0; i + 1 < count; ++i)
+            {
+                t.widths[i] = std::floor(t.widths[i] * t.width / t.total);
+                used += t.widths[i];
+            }
+            t.widths.back() = (std::max)(0.f, t.width - used);
+            t.total = t.width;
+        }
+        else if (t.total < t.width)
+        {
+            t.widths.back() += t.width - t.total;
+            t.total = t.width;
+        }
+        state.scroll = scroll ? std::clamp(state.scroll, 0.f, (std::max)(0.f, t.total - t.width)) : 0.f;
+    }
+
+    float ColumnX(UIContextImpl& c, const UIContextImpl::TableFrame& t, int column)
+    {
+        float x = t.x - c.owner.GetState<UIContextImpl::TableState>(t.id).scroll;
+        for (int i = 0; i < column; ++i) x += t.widths[static_cast<size_t>(i)];
+        return x;
+    }
+
+    void CloseCell(UIContextImpl& c, UIContextImpl::TableFrame& t)
+    {
+        if (!t.cellOpen) return;
+        t.cellOpen = false;
+        const auto l = PopClippedLayout(c);
+        t.rowBottom = (std::max)(t.rowBottom, l.rowBottom + kCellPadY);
+        auto& natural = t.natural[static_cast<size_t>(t.column)];
+        natural = (std::max)(natural, l.naturalRight - l.bounds.x);
+    }
+
+    void CloseRow(UIContextImpl& c, UIContextImpl::TableFrame& t)
+    {
+        if (!t.rowOpen) return;
+        CloseCell(c, t);
+        t.rowOpen = false;
+        const Rect2D row(t.x, t.rowTop, t.width, t.rowBottom - t.rowTop);
+        if (t.headerRow)
+            c.draw.AddRect(row, Tint(c, .12f), UIDrawLayer::PanelBack);
+        else if ((t.flags & UITable_RowBackground) && t.row % 2 == 1)
+            c.draw.AddRect(row, Tint(c, .05f), UIDrawLayer::PanelBack);
+        if (t.flags & UITable_Borders)
+            c.draw.AddRect(Rect2D(t.x, t.rowBottom - 1.f, t.width, 1.f), Tint(c, .18f), UIDrawLayer::ContentFront);
+        if (t.headerRow) t.headerBottom = t.rowBottom;
+        else ++t.row;
+        t.headerRow = false;
+        t.y = t.rowBottom;
+    }
+
+    void OpenRow(UIContextImpl& c, UIContextImpl::TableFrame& t)
+    {
+        ResolveColumns(c, t);
+        CloseRow(c, t);
+        t.rowOpen = true;
+        t.column = -1;
+        t.rowTop = t.y;
+        t.rowBottom = t.rowTop + c.Measure("Ag").y + 2 * kCellPadY;
+    }
+
+    // Column edges that can be dragged.
+    void ColumnGrips(UIContextImpl& c, UIContextImpl::TableFrame& t)
+    {
+        auto& state = c.owner.GetState<UIContextImpl::TableState>(t.id);
+        const bool scroll = (t.flags & UITable_ScrollX) != 0;
+        const float bottom = t.hasHeader ? t.headerBottom : t.y;
+        const float mouse = static_cast<float>(c.input->mouse.pos.x);
+        for (int i = 0; i < t.count; ++i)
+        {
+            if (!scroll && i + 1 == t.count) break;   // the last one ends at the table's edge
+            const size_t at = static_cast<size_t>(i);
+            const float edge = ColumnX(c, t, i + 1);
+            c.owner.PushId(i);
+            const UIId id = c.owner.GetId("##column-edge");
+            c.owner.PopId();
+            const bool heldBefore = c.active == id;
+            c.GripInteract(id, Rect2D(edge - 4.f, t.top, 8.f, (std::max)(0.f, bottom - t.top)));
+            if (c.active == id && !heldBefore)
+            {
+                state.user = t.widths;   // from here on all widths are the user's
+                state.grabX = mouse;
+                state.grabA = t.widths[at];
+                state.grabB = i + 1 < t.count ? t.widths[at + 1] : 0.f;
+            }
+            if (c.active == id && state.user.size() == t.widths.size())
+            {
+                float moved = (std::max)(mouse - state.grabX, kMinColumn - state.grabA);
+                if (!scroll)
+                {
+                    moved = (std::min)(moved, (std::max)(0.f, state.grabB - kMinColumn));
+                    state.user[at + 1] = state.grabB - moved;
+                }
+                state.user[at] = state.grabA + moved;
+            }
+            if (c.hot == id || c.active == id)
+            {
+                UIPlatform_Get()->SetMouseCursor(UIMouseCursor::ResizeH);
+                c.draw.AddRect(Rect2D(edge - 1.f, t.top, 2.f, (std::max)(0.f, bottom - t.top)),
+                    c.theme->button.colors.hoveredBorder, UIDrawLayer::ContentFront, 2);
+            }
+        }
+    }
+
+    // The bar under a table whose columns are wider than it is.
+    void TableScrollbar(UIContextImpl& c, UIContextImpl::TableFrame& t)
+    {
+        if (!(t.flags & UITable_ScrollX) || t.total <= t.width + .5f) return;
+        auto& state = c.owner.GetState<UIContextImpl::TableState>(t.id);
+        const Rect2D track(t.x, t.y + 2.f, t.width, (std::max)(8.f, c.theme->scrollbar.width));
+        const float range = t.total - t.width;
+        const float thumbWidth = (std::max)(24.f, track.width * t.width / t.total);
+        const float span = (std::max)(1.f, track.width - thumbWidth);
+        const UIId id = c.owner.GetId("##scroll-x");
+        const bool heldBefore = c.active == id;
+        c.GripInteract(id, track);
+        const float mouse = static_cast<float>(c.input->mouse.pos.x);
+        float thumb = track.x + span * state.scroll / range;
+        if (c.active == id)
+        {
+            if (!heldBefore)   // on the thumb: keep where it was taken; beside it: centre it there
+                state.grabX = mouse >= thumb && mouse < thumb + thumbWidth ? mouse - thumb : thumbWidth * .5f;
+            state.scroll = std::clamp((mouse - state.grabX - track.x) / span, 0.f, 1.f) * range;
+            thumb = track.x + span * state.scroll / range;
+        }
+        const UIVisualState visual = c.active == id ? UIVisualState::Pressed : c.hot == id ? UIVisualState::Hovered : UIVisualState::Normal;
+        UIEmit_StatefulRect(c.draw, track, UIVisualState::Normal, c.theme->scrollbar.trackColors,
+            c.theme->scrollbar.borderThickness, UIDrawLayer::ContentBack, 0, UIDrawLayer::ContentFront, 0);
+        UIEmit_StatefulRect(c.draw, Rect2D(thumb, track.y, thumbWidth, track.height), visual, c.theme->scrollbar.thumbColors,
+            c.theme->scrollbar.borderThickness, UIDrawLayer::ContentFront, 1, UIDrawLayer::ContentFront, 2);
+        t.y = track.y + track.height;
+    }
+}
+
+bool UIContext::BeginTable(const char* id, int columns, unsigned flags, float width)
+{
+    auto& c = *impl_;
+    assert(columns > 0 && !c.layouts.empty());
+    if (columns < 1) return false;
+    PushId(id);
+    UIContextImpl::TableFrame t;
+    t.id = GetId("table");
+    t.flags = flags;
+    t.count = columns;
+    t.natural.assign(static_cast<size_t>(columns), 0.f);
+    t.fill = width <= 0.f;
+    const auto& l = c.layouts.back();
+    t.x = l.x;
+    t.top = t.y = l.y;
+    t.width = (std::max)(1.f, t.fill ? c.RightEdge() - l.x : width);
+    GetState<UIContextImpl::TableState>(t.id);
+    states_[t.id].persistent = true;   // the widths the user dragged outlive a closed window
+    const Rect2D area(t.x, t.y, t.width, kOpenEnd);
+    PushClippedLayout(c, area, area);
+    c.tables.push_back(std::move(t));
+    return true;
+}
+
+void UIContext::TableColumn(const char* label, float width)
+{
+    auto& t = impl_->tables.back();
+    assert(!t.resolved);   // before the first row
+    t.labels.push_back(VisibleLabel(label));
+    t.asked.push_back(width);
+}
+
+void UIContext::TableHeaderRow()
+{
+    auto& c = *impl_;
+    OpenRow(c, c.tables.back());
+    c.tables.back().headerRow = c.tables.back().hasHeader = true;
+    for (int i = 0; i < c.tables.back().count; ++i)
+    {
+        TableNextColumn();
+        const auto& labels = c.tables.back().labels;
+        const std::string label = static_cast<size_t>(i) < labels.size() ? labels[static_cast<size_t>(i)] : std::string();
+        Text(label.c_str());
+    }
+}
+
+void UIContext::TableNextRow()
+{
+    OpenRow(*impl_, impl_->tables.back());
+}
+
+void UIContext::TableNextColumn()
+{
+    auto& c = *impl_;
+    auto& t = c.tables.back();
+    if (!t.rowOpen || t.column + 1 >= t.count) OpenRow(c, t);
+    CloseCell(c, t);
+    ++t.column;
+    t.cellOpen = true;
+    const float x = ColumnX(c, t, t.column), w = t.widths[static_cast<size_t>(t.column)];
+    PushClippedLayout(c, Rect2D(x + kCellPadX, t.rowTop + kCellPadY, (std::max)(0.f, w - 2 * kCellPadX), kOpenEnd),
+        Rect2D(x, t.rowTop, w, kOpenEnd));
+}
+
+void UIContext::EndTable()
+{
+    auto& c = *impl_;
+    assert(!c.tables.empty());
+    auto t = c.tables.back();
+    ResolveColumns(c, t);
+    CloseRow(c, t);
+    const float bottom = t.y;
+    if (t.flags & UITable_Borders)
+    {
+        for (int i = 1; i < t.count; ++i)
+            c.draw.AddRect(Rect2D(ColumnX(c, t, i) - 1.f, t.top, 1.f, bottom - t.top), Tint(c, .18f), UIDrawLayer::ContentFront);
+        c.draw.AddBorder(Rect2D(t.x, t.top, t.width, bottom - t.top), Tint(c, .30f), 1.f, UIDrawLayer::ContentFront, 1);
+    }
+    if (t.flags & UITable_Resizable) ColumnGrips(c, t);
+    TableScrollbar(c, t);
+    GetState<UIContextImpl::TableState>(t.id).natural = t.natural;
+    PopClippedLayout(c);
+    c.tables.pop_back();
+    PopId();
+    float natural = 0.f;
+    for (const float w : t.natural) natural += w + 2 * kCellPadX;
+    const Rect2D rect = c.Allocate(t.fill ? -1.f : t.width, t.y - t.top);
+    if (t.fill) c.ReportNaturalRight(rect.x + natural);
+    c.lastId = 0;
 }

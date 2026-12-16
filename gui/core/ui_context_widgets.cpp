@@ -19,7 +19,7 @@ namespace
 
     UIVisualState Visual(const UIContextImpl& c, bool selected = false)
     {
-        return UIElement_ResolveVisualState(true, c.active == c.lastId,
+        return UIElement_ResolveVisualState(!c.Disabled(), c.active == c.lastId,
             selected || c.focus == c.lastId, c.hot == c.lastId);
     }
 
@@ -62,7 +62,17 @@ namespace
         UITextInputHandleInput(state, input, rect, Font(c), c.dt, false, style, *c.theme, false);
         if (c.Allowed() && c.focus == id && !state.focused) c.focus = 0;
         UITextInputAutoScrollToCaret(state, Font(c), rect, style);
-        UIEmitTextInput(c.draw, state, Font(c), rect, *c.theme, input, style);
+        if (!c.Disabled())
+        {
+            UIEmitTextInput(c.draw, state, Font(c), rect, *c.theme, input, style);
+            return;
+        }
+        UITheme grey = *c.theme;
+        grey.button.colors.normalFill = grey.button.colors.disabledFill;
+        grey.button.colors.normalBorder = grey.button.colors.disabledBorder;
+        grey.button.colors.normalText = grey.button.colors.disabledText;
+        grey.bodyText = grey.disabledText;
+        UIEmitTextInput(c.draw, state, Font(c), rect, grey, input, style);
     }
 
     template<class T> std::string Number(T value)
@@ -70,6 +80,16 @@ namespace
         char text[64];
         if constexpr (std::is_integral_v<T>) std::snprintf(text, sizeof(text), "%d", value);
         else std::snprintf(text, sizeof(text), "%.6g", static_cast<double>(value));
+        return text;
+    }
+
+    // The number as it is shown: the caller's format, else the plain number.
+    template<class T> std::string Shown(T value, const char* format)
+    {
+        if (!format) return Number(value);
+        char text[96];
+        if constexpr (std::is_integral_v<T>) std::snprintf(text, sizeof(text), format, value);
+        else std::snprintf(text, sizeof(text), format, static_cast<double>(value));
         return text;
     }
 
@@ -91,7 +111,8 @@ namespace
         int originX = 0;
     };
 
-    template<class T> bool Drag(UIContextImpl& c, const char* label, T& value, float speed)
+    template<class T> bool Drag(UIContextImpl& c, const char* label, T& value, float speed,
+        const T* minimum = nullptr, const T* maximum = nullptr, const char* format = nullptr)
     {
         const UIId id = c.owner.GetId(label);
         auto& state = c.owner.GetState<DragState>(id);
@@ -138,7 +159,11 @@ namespace
                     char* end = nullptr;
                     const double parsed = std::strtod(state.text.text.c_str(), &end);
                     if (end != state.text.text.c_str() && *end == '\0' && std::isfinite(parsed))
+                    {
                         value = Convert<T>(parsed);
+                        if (minimum && value < *minimum) value = *minimum;
+                        if (maximum && value > *maximum) value = *maximum;
+                    }
                 }
                 state.editing = false;
             }
@@ -163,28 +188,32 @@ namespace
                 if (HasNav(c, UINavigationKey::Right) || c.input->WasKeyPressed(0x27))
                     value = Convert<T>(static_cast<double>(value) + step);
             }
+            if (minimum && value < *minimum) value = *minimum;
+            if (maximum && value > *maximum) value = *maximum;
             c.Chrome(rect);
             const auto& padding = c.theme->button.padding;
             c.Text(UIHelpers_ApplyPadding(rect, UIEdgeSizes(padding.left, 0, padding.right, 0)),
-                Number(value), c.focus == id);
+                Shown(value, format), c.focus == id);
         }
         // End() publishes text focus from this frame's submitted items. The
         // activation/commit above can change editing after Interact registered.
         if (!c.items.empty() && c.items.back().id == id)
             c.items.back().text = state.editing;
-        return old != value;
+        return c.Edited(old != value);
     }
 
-    template<class T> bool Slider(UIContextImpl& c, const char* label, T& value, T minimum, T maximum)
+    template<class T> bool Slider(UIContextImpl& c, const char* label, T& value, T minimum, T maximum,
+        const char* format = nullptr)
     {
         const UIId id = c.owner.GetId(label);
         const std::string visible = UIContext::VisibleLabel(label);
         const Rect2D row = c.Allocate(c.Measure(visible).x + 240.f + c.theme->layout.itemGap, Height(c));
         Rect2D field = Field(c, row, visible);
-        const float valueWidth = (std::min)(field.width * .3f,
-            (std::max)(c.Measure(Number(minimum)).x, c.Measure(Number(maximum)).x) + 12.f);
+        const bool showValue = !format || *format;
+        const float valueWidth = !showValue ? 0.f : (std::min)(field.width * .3f,
+            (std::max)(c.Measure(Shown(minimum, format)).x, c.Measure(Shown(maximum, format)).x) + 12.f);
         const Rect2D valueRect(field.x + field.width - valueWidth, field.y, valueWidth, field.height);
-        field.width = (std::max)(0.f, field.width - valueWidth - c.theme->layout.itemGap);
+        field.width = (std::max)(0.f, field.width - valueWidth - (showValue ? c.theme->layout.itemGap : 0.f));
         c.Interact(id, field, false, true);
         const T old = value;
         const double range = static_cast<double>(maximum) - minimum;
@@ -222,8 +251,9 @@ namespace
         if (!UIChrome_TryDrawSkinned(c.draw, thumb, g_screenTheme.sliderThumbSkin, Visual(c), UIDrawLayer::ContentFront, 1))
             UIEmit_StatefulRect(c.draw, thumb, Visual(c), c.theme->scrollbar.thumbColors,
                 c.theme->scrollbar.borderThickness, UIDrawLayer::ContentFront, 1, UIDrawLayer::ContentFront, 2);
-        c.Text(valueRect, Number(value));
-        return old != value;
+        if (showValue)
+            c.Text(valueRect, Shown(value, format));
+        return c.Edited(old != value);
     }
 }
 
@@ -236,7 +266,7 @@ Vec2 UIContextImpl::Measure(const std::string& text) const
 void UIContextImpl::Text(const Rect2D& rect, const std::string& text, bool selected)
 {
     auto style = UIHelpers_MakeTextStyle(UITextRole::Body,
-        selected ? theme->button.colors.selectedText : theme->bodyText,
+        Disabled() ? theme->disabledText : selected ? theme->button.colors.selectedText : theme->bodyText,
         UITextAlign::Left, UITextVAlign::Middle, theme->textScale, UI_TEXT_CLIP);
     draw.AddText(rect, text, style);
 }
@@ -296,7 +326,7 @@ bool UIContext::Checkbox(const char* label, bool& value)
     const float height = Height(c);
     const Rect2D rect = c.Allocate(height + 8.f + c.Measure(text).x, height);
     const bool changed = c.Interact(GetId(label), rect);
-    if (changed) value = !value;
+    if (c.Edited(changed)) value = !value;
     const Rect2D icon(rect.x, rect.y, (std::min)(height, rect.width), height);
     const auto vs = Visual(c);
     if (!UIChrome_TryDrawSkinned(c.draw, icon, g_screenTheme.checkboxFrameSkin, vs, UIDrawLayer::ContentBack))
@@ -313,15 +343,15 @@ bool UIContext::Checkbox(const char* label, bool& value)
     return changed;
 }
 
-bool UIContext::SliderFloat(const char* label, float& value, float min, float max)
+bool UIContext::SliderFloat(const char* label, float& value, float min, float max, const char* format)
 {
     UIContextImpl::InspectionScope inspection(*impl_, label);
-    return Slider(*impl_, label, value, min, max);
+    return Slider(*impl_, label, value, min, max, format);
 }
-bool UIContext::SliderInt(const char* label, int& value, int min, int max)
+bool UIContext::SliderInt(const char* label, int& value, int min, int max, const char* format)
 {
     UIContextImpl::InspectionScope inspection(*impl_, label);
-    return Slider(*impl_, label, value, min, max);
+    return Slider(*impl_, label, value, min, max, format);
 }
 bool UIContext::DragFloat(const char* label, float& value, float speed)
 {
@@ -334,7 +364,23 @@ bool UIContext::DragInt(const char* label, int& value, float speed)
     return Drag(*impl_, label, value, speed);
 }
 
+bool UIContext::DragFloat(const char* label, float& value, float speed, float min, float max, const char* format)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, label);
+    return Drag(*impl_, label, value, speed, &min, &max, format);
+}
+bool UIContext::DragInt(const char* label, int& value, float speed, int min, int max, const char* format)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, label);
+    return Drag(*impl_, label, value, speed, &min, &max, format);
+}
+
 bool UIContext::InputText(const char* label, std::string& value)
+{
+    return InputTextWithHint(label, nullptr, value);
+}
+
+bool UIContext::InputTextWithHint(const char* label, const char* hint, std::string& value)
 {
     UIContextImpl::InspectionScope inspection(*impl_, label);
     auto& c = *impl_;
@@ -350,10 +396,23 @@ bool UIContext::InputText(const char* label, std::string& value)
         state.caret = (std::min)(state.caret, static_cast<int>(value.size()));
         UITextInput_ClearHistory(state);
     }
+    // Asked before Edit, which can give the focus away.
+    const bool enter = c.focus == id && c.Allowed() && (HasNav(c, UINavigationKey::Accept) ||
+        c.input->WasKeyPressed(UIEditKey::Enter) || std::any_of(c.input->textEvents.begin(), c.input->textEvents.end(),
+            [](const auto& event) { return event.type == UITextInputEvents::EventType::EditKey && event.value == UIEditKey::Enter; }));
+    if (enter)
+        c.submittedId = id;
     Edit(c, id, state, rect, EditStyle(c));
-    const bool changed = state.text != value;
+    if (hint && *hint && state.text.empty())
+    {
+        const float inset = UITextInput_InsetX(EditStyle(c), rect);
+        const auto grey = UIHelpers_MakeTextStyle(UITextRole::Body, c.theme->disabledText,
+            UITextAlign::Left, UITextVAlign::Middle, c.theme->textScale, UI_TEXT_CLIP);
+        c.draw.AddText(Rect2D(rect.x + inset, rect.y, (std::max)(0.f, rect.width - 2 * inset), rect.height), hint, grey);
+    }
+    const bool edited = state.text != value;
     value = state.text;
-    return changed;
+    return c.Edited(edited);
 }
 
 bool UIContext::InputTextMultiline(const char* label, std::string& value, Vec2 size)
@@ -390,7 +449,7 @@ bool UIContext::InputTextMultiline(const char* label, std::string& value, Vec2 s
 
     const bool changed = state.text != value;
     value = state.text;
-    return changed;
+    return c.Edited(changed);
 }
 
 void UIContext::Label(const char* label)
@@ -406,9 +465,14 @@ void UIContext::Label(const char* label)
 
 bool UIContext::Selectable(const char* label, bool selected)
 {
+    return SelectableText(label, VisibleLabel(label).c_str(), selected);
+}
+
+bool UIContext::SelectableText(const char* label, const char* shown, bool selected)
+{
     UIContextImpl::InspectionScope inspection(*impl_, label);
     auto& c = *impl_;
-    const auto text = VisibleLabel(label);
+    const std::string text = shown ? shown : "";
     const auto& p = c.theme->button.padding;
     const Rect2D rect = c.Allocate(c.Measure(text).x + p.left + p.right, Height(c));
     const bool clicked = c.Interact(GetId(label), rect);

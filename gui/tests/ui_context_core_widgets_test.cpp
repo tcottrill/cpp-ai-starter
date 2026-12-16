@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 
 ScreenTheme g_screenTheme;
 UIDrawList g_uiDrawList;
@@ -604,6 +605,374 @@ namespace
             Near(body.x, anchor.x) && Near(sibling.x, anchor.x),
             "visible combo popup preserves surrounding column flow");
     }
+
+    // A frame of one auto-run script: the widgets come from a callback.
+    struct Screen : Fixture
+    {
+        std::function<void()> body;
+        void Frame() { Begin(); body(); End(); }
+        void Idle() { Reset(); input.mouse.pos = { -100, -100 }; Frame(); }
+        void Press(const Rect2D& r) { Reset(); At(r); input.mouse.leftPressed = input.mouse.leftDown = true; Frame(); }
+        void Hold(int x, int y) { Reset(); input.mouse.pos = { x, y }; input.mouse.leftDown = true; Frame(); }
+        void Release(const Rect2D& r) { Reset(); At(r); input.mouse.leftReleased = true; Frame(); }
+        void Nav(UINavigationKey key) { Reset(); input.mouse.pos = { -100, -100 }; input.pressedNavigationKeys = { key }; Frame(); }
+        const UIDrawTextCommand* Find(const char* text)
+        {
+            for (const auto& cmd : ui.DrawList().Commands())
+                if (cmd.type == UIDrawCommandType::Text && cmd.text.text == text) return &cmd.text;
+            return nullptr;
+        }
+    };
+    bool Same(const Vec4& a, const Vec4& b) { return Near(a.x, b.x) && Near(a.y, b.y) && Near(a.z, b.z) && Near(a.w, b.w); }
+
+    void DisabledWidgets()
+    {
+        Screen f;
+        bool off = true, flag = false, tip = false;
+        int clicks = 0;
+        float value = .5f;
+        std::string text = "abc";
+        Rect2D button, check, after;
+        UIId afterId = 0;
+        bool hovered = false, hoveredDisabled = false;
+        f.body = [&] {
+            f.ui.Button("First");
+            f.ui.BeginDisabled(off);
+            if (f.ui.Button("Play")) ++clicks;
+            button = f.ui.LastItemRect();
+            hovered = f.ui.IsItemHovered();
+            hoveredDisabled = f.ui.IsItemHovered(true);
+            f.ui.BeginDisabled(false);          // nesting never enables
+            f.ui.Checkbox("Check", flag);
+            check = f.ui.LastItemRect();
+            f.ui.EndDisabled();
+            f.ui.SliderFloat("Slide", value, 0.f, 1.f);
+            f.ui.InputText("Edit", text);
+            f.ui.EndDisabled();
+            f.ui.Button("After");
+            after = f.ui.LastItemRect();
+            afterId = f.ui.LastItemId();
+        };
+        (void)tip;
+        f.Idle();
+        f.Press(button); f.Release(button); f.Press(check); f.Release(check);
+        Check(clicks == 0 && !flag, "disabled widgets ignore clicks, also in a nested BeginDisabled(false)");
+        f.Press(button);
+        Check(!hovered && hoveredDisabled, "a disabled widget is hovered only when asked for evenDisabled");
+        const auto* label = f.Find("Play");
+        Check(label && Same(label->style.color, g_uiTheme.button.colors.disabledText), "a disabled button has the disabled text colour");
+        f.Idle();
+        f.Nav(UINavigationKey::Next); f.Nav(UINavigationKey::Next);
+        Check(f.ui.FocusedId() == afterId, "keyboard navigation steps over disabled widgets");
+        off = false;
+        f.Idle(); f.Press(button); f.Release(button); f.Press(check); f.Release(check);
+        Check(clicks == 1 && flag, "the same widgets work when the scope is not disabled");
+        f.Press(button);
+        off = true;
+        f.Idle();
+        Check(f.ui.FocusedId() == 0 && f.ui.ActiveId() == 0, "a widget that becomes disabled loses focus and press");
+    }
+
+    void PlainText()
+    {
+        Screen f;
+        Rect2D wrapped, single;
+        const std::string lorem = "The quick brown fox jumps over the lazy dog and runs away from it";
+        f.body = [&] {
+            f.ui.Text("C:/a##b.mp4");
+            f.ui.TextDisabled("grey");
+            f.ui.TextColored(Vec4(1.f, .25f, 0.f, 1.f), "red");
+            f.ui.Text("one\ntwo");
+            f.ui.TextWrapped("short");
+            single = f.ui.LastItemRect();
+            f.ui.TextWrapped(lorem.c_str(), 160.f);
+            wrapped = f.ui.LastItemRect();
+            f.ui.TextWrapped("a/very/long/path/without/any/space/in/it/that/does/not/fit.mp4", 90.f);
+            f.ui.SeparatorText("Tracks##x");
+        };
+        f.Idle();
+        Check(f.Find("C:/a##b.mp4") != nullptr, "Text draws ## as it is");
+        Check(f.Find("grey") && Same(f.Find("grey")->style.color, g_uiTheme.disabledText), "TextDisabled uses the disabled text colour");
+        Check(f.Find("red") && Same(f.Find("red")->style.color, Vec4(1.f, .25f, 0.f, 1.f)), "TextColored uses the colour given");
+        Check(f.Find("one") && f.Find("two") && f.Find("two")->rect.y > f.Find("one")->rect.y, "a newline starts a new line");
+        Check(f.Find("Tracks") != nullptr, "SeparatorText shows its visible label");
+        std::string joined;
+        int lines = 0;
+        bool fits = true;
+        for (const auto& cmd : f.ui.DrawList().Commands())
+            if (cmd.type == UIDrawCommandType::Text && cmd.text.rect.y >= wrapped.y - .5f &&
+                cmd.text.rect.y < wrapped.y + wrapped.height - .5f)
+            {
+                joined += (lines++ ? " " : "") + cmd.text.text;
+                fits = fits && f.ui.CalcTextSize(cmd.text.text.c_str()).x <= 160.5f;
+            }
+        Check(joined == lorem && lines >= 3 && fits, "TextWrapped breaks at spaces, loses no word and fits the width");
+        Check(wrapped.height > single.height, "wrapped text reserves the height of its lines");
+        std::string path;
+        for (const auto& cmd : f.ui.DrawList().Commands())
+            if (cmd.type == UIDrawCommandType::Text && cmd.text.rect.y > wrapped.y + wrapped.height && cmd.text.text != "Tracks")
+                path += cmd.text.text;
+        Check(path == "a/very/long/path/without/any/space/in/it/that/does/not/fit.mp4", "a word longer than the line is cut, not lost");
+    }
+
+    void ItemState()
+    {
+        Screen f;
+        float value = .2f;
+        bool flag = false;
+        std::string text;
+        bool activated = false, deactivated = false, finished = false, active = false;
+        Rect2D slider, check, field, other;
+        int which = 0, textDone = 0, checkDone = 0, submitted = 0;
+        bool doubled = false, anyActive = false;
+        f.body = [&] {
+            anyActive = f.ui.IsAnyItemActive();
+            f.ui.SliderFloat("##s", value, 0.f, 1.f, "");
+            slider = f.ui.LastItemRect();
+            activated = f.ui.IsItemActivated(); deactivated = f.ui.IsItemDeactivated();
+            finished = f.ui.IsItemDeactivatedAfterEdit(); active = f.ui.IsItemActive();
+            f.ui.Checkbox("Flag", flag);
+            check = f.ui.LastItemRect();
+            checkDone += f.ui.IsItemDeactivatedAfterEdit();
+            f.ui.InputTextWithHint("##t", "Blank: default", text);
+            field = f.ui.LastItemRect();
+            textDone += f.ui.IsItemDeactivatedAfterEdit();
+            submitted += f.ui.IsItemSubmitted();
+            f.ui.Button("Other");
+            other = f.ui.LastItemRect();
+            doubled = f.ui.IsItemDoubleClicked();
+        };
+        (void)which;
+        f.Idle();
+        Check(!activated && !deactivated && !active && !anyActive, "an untouched widget is not active");
+        f.Press(slider);
+        Check(activated && active && !deactivated && !finished, "pressing a slider activates it");
+        f.Hold((int)(slider.x + slider.width * .9f), (int)(slider.y + 4));
+        Check(!activated && active && !finished && value > .7f && anyActive, "a held slider stays active without a second activation");
+        f.Release(Rect2D(500, 500, 10, 10));
+        Check(deactivated && finished && !active, "releasing a dragged slider, also outside it, finishes the edit");
+        f.Idle();
+        Check(!deactivated && !finished, "the end of an edit is reported once");
+        f.Press(slider); f.Release(slider);
+        const float settled = value;
+        f.Press(slider); f.Release(slider);
+        Check(value == settled && deactivated && !finished, "a press that changes nothing is no edit");
+        f.Press(check); f.Release(check);
+        Check(flag && checkDone == 1, "a checkbox finishes its edit in the click");
+
+        Check(f.Find("Blank: default") && Same(f.Find("Blank: default")->style.color, g_uiTheme.disabledText), "an empty field shows its hint in grey");
+        f.Press(field); f.Release(field);
+        f.Reset(); f.input.textEvents.push_back({ UITextInputEvents::EventType::Character, 'e', 0 }); f.Frame();
+        Check(text == "e" && !f.Find("Blank: default") && textDone == 0, "typing replaces the hint and is not finished yet");
+        f.Reset(); f.input.textEvents.push_back({ UITextInputEvents::EventType::EditKey, UIEditKey::Enter, 0 }); f.Frame();
+        Check(submitted == 1, "Enter in a field is reported by IsItemSubmitted");
+        f.Press(other); f.Release(other);
+        Check(textDone == 1, "leaving a changed field, for a widget submitted after it, finishes the edit");
+        f.Idle();
+        Check(textDone == 1 && submitted == 1, "field events are reported once");
+        f.Reset(); f.At(other); f.input.mouse.leftPressed = f.input.mouse.leftDown = f.input.mouse.leftDoubleClicked = true; f.Frame();
+        Check(doubled, "a double click on the last widget is seen");
+    }
+
+    void NumbersWithLimits()
+    {
+        Screen f;
+        int delay = 9990;
+        Rect2D drag;
+        f.body = [&] {
+            f.ui.DragInt("##d", delay, 1.f, -10000, 10000, "%+d ms");
+            drag = f.ui.LastItemRect();
+        };
+        f.Idle();
+        Check(f.Find("+9990 ms") != nullptr, "a number is shown in the caller's format");
+        f.Press(drag);
+        f.Hold((int)(drag.x + drag.width * .5f) + 400, (int)drag.y + 4);
+        Check(delay == 10000, "a drag stops at its maximum");
+    }
+
+    void FocusAndScroll()
+    {
+        Screen f;
+        int target = -1;
+        bool focusNext = false;
+        UIId second = 0, popup = 0, close = 0;
+        Rect2D list, row;
+        f.body = [&] {
+            f.ui.Button("One");
+            if (focusNext) f.ui.FocusNextItem();
+            f.ui.Button("Two");
+            second = f.ui.LastItemId();
+            f.ui.BeginChild("list", Vec2(200, 100));
+            for (int i = 0; i < 40; ++i)
+            {
+                f.ui.PushId(i);
+                f.ui.SelectableText("##row", "x##y");
+                if (i == target) { f.ui.ScrollToItem(); row = f.ui.LastItemRect(); }
+                f.ui.PopId();
+            }
+            f.ui.EndChild();
+            list = f.ui.LastItemRect();
+            popup = f.ui.GetId("ask");
+            if (f.ui.BeginPopupModal(popup, "Ask"))
+            {
+                f.ui.Button("Retry");
+                f.ui.Button("Close");
+                close = f.ui.LastItemId();
+                f.ui.SetItemDefaultFocus();
+                f.ui.EndPopup();
+            }
+        };
+        f.Idle();
+        Check(f.Find("x##y") != nullptr, "SelectableText shows ## as it is");
+        focusNext = true; f.Idle(); focusNext = false;
+        Check(f.ui.FocusedId() == second, "FocusNextItem focuses the widget after it");
+        target = 30; f.Idle(); f.Idle(); f.Idle();
+        Check(row.y >= 0 && row.y + row.height <= 650 && row.y < 300, "ScrollToItem brings a far row into view");
+        target = -1;
+        f.ui.OpenPopup(popup); f.Idle(); f.Idle();
+        Check(f.ui.FocusedId() == close, "SetItemDefaultFocus focuses its widget when the popup opens");
+        f.Nav(UINavigationKey::Previous);
+        const UIId moved = f.ui.FocusedId();
+        f.Idle();
+        Check(moved != close && f.ui.FocusedId() == moved, "the default focus is given once and can be left");
+    }
+
+    void Tables()
+    {
+        Screen f;
+        unsigned flags = UITable_Borders | UITable_RowBackground | UITable_Resizable;
+        int clicks = 0;
+        std::vector<Rect2D> cells;
+        Rect2D after, table;
+        f.body = [&] {
+            cells.clear();
+            if (f.ui.BeginTable("t", 3, flags, 420.f))
+            {
+                f.ui.TableColumn("Id"); f.ui.TableColumn("Codec / format"); f.ui.TableColumn("Title");
+                f.ui.TableHeaderRow();
+                for (int r = 0; r < 3; ++r)
+                {
+                    f.ui.PushId(r);
+                    f.ui.TableNextRow();
+                    f.ui.TableNextColumn(); f.ui.Text("7"); cells.push_back(f.ui.LastItemRect());
+                    f.ui.TableNextColumn(); f.ui.Text("truehd"); cells.push_back(f.ui.LastItemRect());
+                    if (r == 1) f.ui.Text("second line");
+                    f.ui.TableNextColumn();
+                    if (f.ui.Button("Pick")) ++clicks;
+                    cells.push_back(f.ui.LastItemRect());
+                    f.ui.PopId();
+                }
+                f.ui.EndTable();
+            }
+            table = f.ui.LastItemRect();
+            f.ui.Button("After");
+            after = f.ui.LastItemRect();
+        };
+        f.Idle(); f.Idle();
+        Check(f.Find("Codec / format") && Near(f.Find("Codec / format")->rect.x, cells[1].x), "a header stands over its column");
+        Check(Near(cells[1].x, cells[4].x) && Near(cells[4].x, cells[7].x) && cells[0].x < cells[1].x && cells[1].x < cells[2].x, "cells line up in columns");
+        Check(cells[1].x - cells[0].x < cells[2].x - cells[1].x, "a column with little in it is narrower");
+        Check(cells[6].y - cells[3].y > cells[3].y - cells[0].y, "the tallest cell sets the height of its row");
+        Check(Near(table.width, 420.f) && after.y >= table.y + table.height && Near(after.x, table.x), "the layout goes on below the table");
+        f.Press(cells[5]); f.Release(cells[5]);
+        Check(clicks == 1, "a button in a cell can be clicked");
+
+        const float edge = cells[1].x - 6.f;
+        f.Press(Rect2D(edge - 2.f, table.y + 4.f, 4.f, 4.f));
+        f.Hold((int)edge + 60, (int)table.y + 6);
+        f.Release(Rect2D(edge + 58.f, table.y + 4.f, 4.f, 4.f));
+        f.Idle();
+        Check(std::abs(cells[1].x - 6.f - (edge + 60.f)) < 2.5f && Near(table.width, 420.f), "dragging a column edge moves it, the table keeps its width");
+        f.Press(cells[8]); f.Release(cells[8]);
+        Check(clicks == 2, "cells still take clicks after a resize");
+
+        flags = UITable_ScrollX;
+        Screen g;
+        Rect2D first, all;
+        g.body = [&] {
+            g.ui.BeginTable("wide", 2, flags, 200.f);
+            g.ui.TableColumn("A", 180.f); g.ui.TableColumn("B", 180.f);
+            g.ui.TableNextRow();
+            g.ui.TableNextColumn(); g.ui.Text("left"); first = g.ui.LastItemRect();
+            g.ui.TableNextColumn(); g.ui.Text("right");
+            g.ui.EndTable();
+            all = g.ui.LastItemRect();
+        };
+        g.Idle(); g.Idle();
+        const float before = first.x;
+        g.Press(Rect2D(all.x + all.width - 6.f, all.y + all.height - 6.f, 4.f, 4.f));
+        g.Hold((int)(all.x + all.width) + 200, (int)(all.y + all.height) - 4);
+        g.Idle();
+        Check(Near(before - first.x, 160.f), "a table wider than its place scrolls sideways to its end");
+    }
+
+    void MainMenuAndClose()
+    {
+        UIContext ui;
+        UIInputState input;
+        ui.Bind(input, g_uiTheme, g_uiFonts);
+        ui.SetCanvasSize(Vec2(800, 600));
+        Rect2D file, view, window;
+        bool fileOpen = false, viewOpen = false, open = true, wants = false, quit = false, infoChosen = false;
+        const auto frame = [&](int x, int y, bool press = false, bool release = false) {
+            input = UIInputState{};
+            input.mouse.pos = { x, y };
+            input.mouse.leftPressed = press; input.mouse.leftDown = press; input.mouse.leftReleased = release;
+            input.mouse.anyPressed = press;
+            ui.Begin(.016f);
+            wants = ui.WantsPointer();
+            fileOpen = viewOpen = false;
+            if (ui.BeginMainMenuBar())
+            {
+                if (ui.BeginMenu("File"))
+                {
+                    fileOpen = true;
+                    if (ui.MenuItem("Information", "", false, false)) infoChosen = true;
+                    if (ui.MenuItem("Quit")) quit = true;
+                    ui.EndMenu();
+                }
+                file = ui.IsPopupOpen(0) ? file : file;
+                if (ui.BeginMenu("View")) { viewOpen = true; ui.MenuItem("Full screen"); ui.EndMenu(); }
+                ui.BeginMenu("Never", false);
+                ui.EndMainMenuBar();
+            }
+            if (open)
+            {
+                ui.BeginWindow("Panel", Rect2D(0, 0, 300, 200), UIWindow_Movable | UIWindow_NoSavedLayout, open);
+                window = ui.CurrentWindowRect();
+                ui.EndWindow();
+            }
+            ui.End();
+        };
+        const auto find = [&](const char* text) {
+            for (const auto& cmd : ui.DrawList().Commands())
+                if (cmd.type == UIDrawCommandType::Text && cmd.text.text == text) return cmd.text.rect;
+            return Rect2D();
+        };
+        const auto mid = [](const Rect2D& r) { return UIPoint{ (int)(r.x + r.width * .5f), (int)(r.y + r.height * .5f) }; };
+        frame(700, 500); frame(700, 500);
+        file = find("File"); view = find("View");
+        Check(file.width > 0 && Near(file.y, view.y) && view.x > file.x, "the main menu bar is one row along the top");
+        const Rect2D work = ui.WorkArea();
+        Check(work.y > 0 && Near(work.y + work.height, 600.f) && window.y >= work.y, "windows and the work area start below the bar");
+        Check(!wants, "the pointer over nothing is left to the program");
+        auto p = mid(file); frame(p.x, p.y);
+        Check(wants, "the pointer over the bar belongs to the GUI");
+        frame(p.x, p.y, true); frame(p.x, p.y, false, true); frame(p.x, p.y); frame(p.x, p.y);
+        Check(fileOpen && !viewOpen, "a click opens a menu of the bar");
+        p = mid(view); frame(p.x, p.y); frame(p.x, p.y); frame(p.x, p.y);
+        Check(viewOpen && !fileOpen, "moving to another title switches menus");
+        p = mid(file); frame(p.x, p.y); frame(p.x, p.y); frame(p.x, p.y);
+        p = mid(find("Information")); frame(p.x, p.y, true); frame(p.x, p.y, false, true);
+        Check(!infoChosen && fileOpen, "a disabled menu item does nothing and leaves the menu open");
+        p = mid(find("Quit")); frame(p.x, p.y, true); frame(p.x, p.y, false, true);
+        Check(quit, "an enabled menu item is chosen");
+        frame(700, 500); frame(700, 500);
+        const int x = (int)(window.x + window.width) - 17, y = (int)window.y + 17;
+        frame(x, y); frame(x, y, true); Check(open, "the X waits for the release"); frame(x, y, false, true);
+        Check(!open, "the X in the title bar closes the window");
+        frame(700, 500);
+    }
 }
 int main(int argc, char** argv)
 {
@@ -612,6 +981,7 @@ int main(int argc, char** argv)
     g_uiFonts.ui = Font_GetDefaultHandle();
     Trees(); Multiline(); LabelColumnsAndFloatingFill(); RadioAndImages(); Lists(); ScrollingMultiSelect(); Tabs(); Combo(); TooltipAndProgress();
     ColumnsWithComboAndTabs();
+    DisabledWidgets(); PlainText(); ItemState(); NumbersWithLimits(); FocusAndScroll(); Tables(); MainMenuAndClose();
     std::printf("Core widgets: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

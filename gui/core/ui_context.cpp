@@ -65,6 +65,7 @@ void UIContext::Begin(float dt)
     p.items.clear(); p.layouts.clear(); p.popupScopes.clear(); p.scope=0;
     p.ids.resize(1); p.menuBar=false;
     p.labelWidths.clear();
+    p.disabledScopes.clear(); p.disabledDepth=0; p.tables.clear(); p.submittedId=0; p.windowOpen=nullptr;
     p.nextItemRectSet=false;
     if(p.input->navigationEdgesAvailable) p.nav=p.input->navigationEdges;
     else p.input->GetNavigationKeys(p.nav);
@@ -123,8 +124,11 @@ void UIContext::End()
     auto& p=*impl_;
     p.tooltip.EndFrameAndEmit(p.draw, *p.input, *p.theme, p.fonts->ui, int(p.canvasSize.x), int(p.canvasSize.y), p.dt);
     assert(p.layouts.empty() && p.popupScopes.empty() && p.ids.size()==1);
+    assert(p.disabledScopes.empty() && p.tables.empty());
+    p.SealItem();
     auto found=[&](UIId id){return std::find_if(p.items.begin(),p.items.end(),[&](const UIContextImpl::Item& i){return i.id==id;});};
-    if(found(p.focus)==p.items.end()) p.focus=0;
+    const auto focusedItem=found(p.focus);
+    if(focusedItem==p.items.end() || focusedItem->skipNav) p.focus=0;
     const auto* focusedWindow = p.FindWindow(p.focusedWindow);
     if (focusedWindow && focusedWindow->submitted != frame_)
         p.focusedWindow = 0;
@@ -152,8 +156,9 @@ void UIContext::End()
             p.inspector->CaptureAndEmit(p.draw, *p.input, p.popups.size(), states_.size());
     }
 }
-bool UIContextImpl::Allowed() const
+bool UIContextImpl::Allowed(bool evenDisabled) const
 {
+    if(Disabled() && !evenDisabled) return false;
     if(consumed || !interactionEnabled) return false;
     if(modalWindow && currentWindow!=modalWindow && popupScopes.empty())return false;
     if (currentWindow && popupScopes.empty())
@@ -165,11 +170,15 @@ bool UIContextImpl::Allowed() const
     if(popups.empty()) return popupScopes.empty();
     return !popupScopes.empty() && popupScopes.back()==popups.back().id && popups.back().opened<owner.frame_;
 }
-bool UIContextImpl::Hover(const Rect2D& rect) const
-{ return Allowed() && PointerAllowed() && input->IsMouseOver((int)rect.x,(int)rect.y,(int)rect.width,(int)rect.height); }
+bool UIContextImpl::Hover(const Rect2D& rect, bool evenDisabled) const
+{ return Allowed(evenDisabled) && PointerAllowed() && input->IsMouseOver((int)rect.x,(int)rect.y,(int)rect.width,(int)rect.height); }
 bool UIContextImpl::Interact(UIId id, const Rect2D& rect, bool text, bool horizontal, bool vertical)
 {
+    SealItem();
     items.push_back({id,scope,rect,text,horizontal,vertical,currentWindow}); lastId=id; last=rect;
+    items.back().skipNav=Disabled();
+    if(Disabled() && active==id) active=0;   // disabled while it was pressed
+    if(focusNext) { focusNext=false; if(!Disabled()) { focus=id; focusedWindow=currentWindow; } }
     if(!Allowed()) return false;
     const bool over=Hover(rect);
     if(over) hot=id;
@@ -180,7 +189,7 @@ bool UIContextImpl::Interact(UIId id, const Rect2D& rect, bool text, bool horizo
         focusedWindow = currentWindow;
     }
     bool clicked=false;
-    if(active==id && input->mouse.leftReleased) { clicked=over; active=0; }
+    if(active==id && input->mouse.leftReleased) { clicked=over; active=0; items.back().tapped=over && input->mouse.leftPressed; }
     if(focus==id && Has(nav,UINavigationKey::Accept)) clicked=true;
     return clicked;
 }
@@ -198,7 +207,7 @@ void UIContextImpl::Navigate()
         for (const auto& i : previous)
         {
             const bool inScope = popups.empty() && focusedWindow ? i.window == focusedWindow : i.scope == navScope;
-            if (inScope)
+            if (inScope && !i.skipNav)
                 candidates.push_back(i.id);
         }
         if (candidates.empty())
@@ -354,7 +363,8 @@ bool UIContext::BeginChild(const char* id,Vec2 size)
     p.PrepareMultiSelect(state, r.height);
     const float gutter=p.theme->scrollbar.width+4;
     UIScrollbarLayout sb; sb.trackRect=Rect2D(r.x+r.width-gutter,r.y,gutter,r.height); sb.contentHeight=state.height; sb.viewHeight=r.height;
-    auto input=p.WidgetInput(); UIScrollbar_HandleInput(state.bar,input,sb,UIScrollbarStyle{},*p.theme,&r,nullptr);
+    const int disabledDepth=p.disabledDepth; p.disabledDepth=0;   // a disabled list still scrolls
+    auto input=p.WidgetInput(); p.disabledDepth=disabledDepth; UIScrollbar_HandleInput(state.bar,input,sb,UIScrollbarStyle{},*p.theme,&r,nullptr);
     const size_t inspectStart = p.draw.Size();
     UIScrollbar_Emit(p.draw,state.bar,sb,UIScrollbarStyle{},*p.theme,input);
     if (p.inspector && p.inspector->Enabled())
@@ -527,7 +537,7 @@ void UIContext::CloseCurrentPopup()
 }
 bool UIContext::IsPopupOpen(UIId id) const { return impl_->FindPopup(id)!=nullptr; }
 size_t UIContext::PopupCount() const { return impl_->popups.size(); }
-bool UIContext::BeginMenuBar() { impl_->menuBar=true; return true; }
+bool UIContext::BeginMenuBar() { impl_->menuBar=true; impl_->menuBarId=GetId("##menu-bar"); return true; }
 void UIContext::EndMenuBar() {
     auto& p=*impl_; p.menuBar=false;
     auto& l=p.layouts.back(); l.x=l.bounds.x+l.indent; l.y=l.rowBottom+p.theme->row.gap;
@@ -538,8 +548,56 @@ bool UIContext::BeginMenu(const char* label)
     p.items.back().horizontal=!p.popupScopes.empty();
     if(p.menuBar) SameLine();
     if(p.Allowed() && !p.popupScopes.empty() && (p.Hover(p.last) || (p.focus==p.lastId && Has(p.nav,UINavigationKey::Right)))) activate=true;
-    if(activate) OpenPopup(id);
+    // With a menu of this bar open, moving over another title opens that one instead.
+    const bool topLevel=p.menuBar && p.popupScopes.empty();
+    if(topLevel && !p.Disabled() && !p.popups.empty() && p.popups[0].menuBar==p.menuBarId && p.popups[0].id!=id &&
+       p.popups[0].opened<frame_ && Inside(p.last,(float)p.input->mouse.pos.x,(float)p.input->mouse.pos.y)) activate=true;
+    if(activate) { OpenPopup(id); if(topLevel) if(auto* popup=p.FindPopup(id)) popup->menuBar=p.menuBarId; }
     return BeginPopup(id);
+}
+bool UIContext::BeginMenu(const char* label,bool enabled)
+{
+    if(enabled) return BeginMenu(label);
+    BeginDisabled(); Button(label); EndDisabled();
+    if(impl_->menuBar) SameLine();
+    return false;
+}
+bool UIContext::BeginMainMenuBar()
+{
+    auto& p=*impl_; assert(p.layouts.empty());
+    const auto& t=*p.theme;
+    const float height=std::max(t.button.height,p.Measure("Ag").y+t.button.padding.top+t.button.padding.bottom)+8.f;
+    PushId("##main-menu-bar");
+    // Above every window (they are in the Content level), below popups and modals (Overlay).
+    p.draw.PushStack(UIDrawLayer::ContentFront);
+    const Rect2D rect(0.f,0.f,p.canvasSize.x,height);
+    p.mainMenuRect=rect; p.mainMenuFrame=frame_;
+    const size_t inspectStart=p.draw.Size();
+    p.draw.AddRect(rect,UITheme_FloatingFill(t),UIDrawLayer::PanelBack);
+    p.draw.AddRect(Rect2D(0.f,height-1.f,rect.width,1.f),t.panel.colors.normalBorder,UIDrawLayer::PanelChrome);
+    UIContextImpl::Layout l;
+    l.bounds=Rect2D(8.f,4.f,std::max(0.f,rect.width-16.f),height-8.f);
+    l.x=l.bounds.x; l.y=l.rowBottom=l.contentTop=l.bounds.y;
+    l.previousScope=p.scope; l.id=GetId("scope"); p.scope=l.id;
+    p.InspectChrome("Main menu bar",p.ids.back(),rect,inspectStart,p.ids.back(),p.scope);
+    p.layouts.push_back(l);
+    p.menuBar=true; p.menuBarId=p.ids.back();
+    return true;
+}
+void UIContext::EndMainMenuBar()
+{
+    auto& p=*impl_; assert(!p.layouts.empty());
+    p.menuBar=false; p.scope=p.layouts.back().previousScope; p.layouts.pop_back();
+    p.draw.PopStack(); PopId();
+}
+Rect2D UIContext::WorkArea() const
+{
+    const auto& p=*impl_; const float top=p.MenuTop();
+    return Rect2D(0.f,top,p.canvasSize.x,std::max(0.f,p.canvasSize.y-top));
+}
+bool UIContext::MenuItem(const char* label,const char* shortcut,bool checked,bool enabled)
+{
+    BeginDisabled(!enabled); const bool chosen=MenuItem(label,shortcut,checked); EndDisabled(); return chosen;
 }
 void UIContext::EndMenu() { EndPopup(); }
 bool UIContext::MenuItem(const char* label,const char* shortcut,bool checked)
@@ -553,4 +611,142 @@ bool UIContext::MenuItem(const char* label,const char* shortcut,bool checked)
         p.ReportNaturalRight(p.last.x+p.Measure(VisibleLabel(label)).x+pad.left+pad.right+p.theme->layout.itemGap+m.x+8);
     }
     if(clicked) CloseCurrentPopup(); return clicked;
+}
+
+// ---------------------------------------------------------------- disabled scopes
+void UIContext::BeginDisabled(bool disabled)
+{
+    impl_->disabledScopes.push_back(disabled);
+    if(disabled) ++impl_->disabledDepth;
+}
+void UIContext::EndDisabled()
+{
+    auto& p=*impl_; assert(!p.disabledScopes.empty());
+    if(p.disabledScopes.empty()) return;
+    if(p.disabledScopes.back()) --p.disabledDepth;
+    p.disabledScopes.pop_back();
+}
+
+// ---------------------------------------------------------------- item state
+const UIContextImpl::Item* UIContextImpl::CurrentItem() const
+{
+    if(!lastId) return nullptr;
+    for(auto it=items.rbegin();it!=items.rend();++it) if(it->id==lastId) return &*it;
+    return nullptr;
+}
+const UIContextImpl::Item* UIContextImpl::PreviousItem(UIId id) const
+{
+    for(const auto& item:previous) if(item.id==id) return &item;
+    return nullptr;
+}
+// Fixes what the newest widget ended this frame as, before a later one can take the focus.
+void UIContextImpl::SealItem()
+{
+    if(items.empty() || items.back().sealed) return;
+    auto& item=items.back();
+    item.sealed=true; item.engaged=Engaged(item);
+    if(!item.engaged) return;
+    const Item* before=PreviousItem(item.id);
+    item.pendingEdit=item.edited || (before && before->engaged && before->pendingEdit);
+}
+bool UIContextImpl::Edited(bool changed)
+{
+    if(changed && lastId)
+        for(auto it=items.rbegin();it!=items.rend();++it) if(it->id==lastId) { it->edited=true; break; }
+    return changed;
+}
+void UIContextImpl::GripInteract(UIId id,const Rect2D& rect)
+{
+    const UIId keepFocus=focus, keepWindow=focusedWindow;
+    Interact(id,rect);
+    items.back().skipNav=true;
+    if(focus==id) { focus=keepFocus==id ? 0 : keepFocus; if(focus) focusedWindow=keepWindow; }
+}
+bool UIContext::IsItemHovered(bool evenDisabled) const { return impl_->Hover(impl_->last,evenDisabled); }
+bool UIContext::IsItemFocused() const { return impl_->lastId && impl_->focus==impl_->lastId && !impl_->Disabled(); }
+bool UIContext::IsItemActive() const { const auto* item=impl_->CurrentItem(); return item && impl_->Engaged(*item); }
+bool UIContext::IsItemActivated() const
+{
+    const auto* item=impl_->CurrentItem(); if(!item) return false;
+    const auto* before=impl_->PreviousItem(item->id);
+    return item->tapped || (impl_->Engaged(*item) && !(before && before->engaged));
+}
+bool UIContext::IsItemDeactivated() const
+{
+    const auto* item=impl_->CurrentItem(); if(!item) return false;
+    const auto* before=impl_->PreviousItem(item->id);
+    return item->tapped || (!impl_->Engaged(*item) && before && before->engaged);
+}
+bool UIContext::IsItemDeactivatedAfterEdit() const
+{
+    const auto* item=impl_->CurrentItem(); if(!item || impl_->Engaged(*item)) return false;
+    const auto* before=impl_->PreviousItem(item->id);
+    return item->edited || (before && before->engaged && before->pendingEdit);
+}
+bool UIContext::IsItemDoubleClicked() const { return impl_->input->mouse.leftDoubleClicked && impl_->Hover(impl_->last); }
+bool UIContext::IsItemSubmitted() const { return impl_->lastId && impl_->submittedId==impl_->lastId; }
+bool UIContext::IsAnyItemActive() const
+{
+    const auto& p=*impl_; if(p.active) return true;
+    if(!p.focus) return false;
+    for(const auto& item:p.items) if(item.id==p.focus) return item.text;
+    const auto* before=p.PreviousItem(p.focus);
+    return before && before->text;
+}
+bool UIContext::IsWindowFocused() const { return impl_->currentWindow && impl_->focusedWindow==impl_->currentWindow; }
+bool UIContext::WantsPointer() const
+{
+    const auto& p=*impl_;
+    const float x=(float)p.input->mouse.pos.x, y=(float)p.input->mouse.pos.y;
+    return p.pointerWindow || p.draggingWindow || p.active || p.hot || p.modalWindow || !p.popups.empty() ||
+        (p.MenuTop()>0.f && Inside(p.mainMenuRect,x,y));
+}
+void UIContext::SetItemDefaultFocus()
+{
+    auto& p=*impl_; if(!p.lastId || p.Disabled()) return;
+    if(!p.popupScopes.empty()) {
+        auto* popup=p.FindPopup(p.popupScopes.back());
+        if(!popup || popup->defaultFocusGiven) return;
+        popup->defaultFocusGiven=true; p.focus=p.lastId;
+        return;
+    }
+    auto* window=p.FindWindow(p.currentWindow);
+    if(!window || window->defaultFocusGiven || !p.popups.empty()) return;
+    window->defaultFocusGiven=true; p.focus=p.lastId; p.focusedWindow=p.currentWindow;
+}
+void UIContext::FocusNextItem() { impl_->focusNext=true; }
+void UIContext::ScrollToItem()
+{
+    auto& p=*impl_;
+    // The nearest scrolling container; a table cell is inside one, not one itself.
+    for(auto it=p.layouts.rbegin();it!=p.layouts.rend();++it) {
+        if(it->popup) return;
+        if(!it->child) continue;
+        auto& bar=GetState<UIContextImpl::Child>(it->id).bar;
+        const float above=it->bounds.y-p.last.y, below=p.last.y+p.last.height-(it->bounds.y+it->bounds.height);
+        if(above>0.f) bar.scrollY=std::max(0.f,bar.scrollY-above);
+        else if(below>0.f) bar.scrollY+=below;
+        return;
+    }
+}
+
+// ---------------------------------------------------------------- layout helpers
+float UIContextImpl::RightEdge() const
+{
+    const auto& l=layouts.back();
+    if(l.columns.empty()) return l.bounds.x+l.bounds.width;
+    float right=l.bounds.x;
+    for(int i=0;i<=l.column;++i) right+=l.columns[i]+(i ? theme->row.columnGap : 0.f);
+    return right;
+}
+Vec2 UIContext::ContentAvailable() const
+{
+    const auto& p=*impl_; const auto& l=p.layouts.back();
+    return Vec2(std::max(0.f,p.RightEdge()-l.x),std::max(0.f,l.bounds.y+l.bounds.height-l.y));
+}
+void UIContext::Dummy(Vec2 size) { impl_->Allocate(std::max(0.f,size.x),size.y); impl_->lastId=0; }
+bool UIContext::BeginWindow(const char* id,const Rect2D& rect,unsigned flags,bool& open)
+{
+    impl_->windowOpen=&open;
+    return impl_->BeginStatefulWindow(id,rect,flags|UIWindow_CloseButton);
 }

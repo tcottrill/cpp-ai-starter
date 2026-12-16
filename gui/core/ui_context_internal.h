@@ -65,7 +65,10 @@ struct UIContextImpl
     bool nextItemRectSet = false;
     bool interactionEnabled = true;
     std::vector<UIId> ids{14695981039346656037ull};
-    struct Item { UIId id, scope; Rect2D rect; bool text; bool horizontal = false; bool vertical = false; UIId window = 0; };
+    struct Item { UIId id, scope; Rect2D rect; bool text; bool horizontal = false; bool vertical = false; UIId window = 0;
+        bool skipNav = false;        // disabled, or a grip: never reached by the keyboard
+        bool sealed = false, engaged = false, edited = false, pendingEdit = false, tapped = false;
+    };
     std::vector<Item> previous, items;
     std::vector<UINavigationKey> held, nav;
     UINavigationRepeat repeat;
@@ -123,6 +126,7 @@ struct UIContextImpl
         uint32_t rank = 0;
         unsigned flags = 0;
         bool initialized = false, collapsed = false, inputReady = false;
+        bool defaultFocusGiven = false;
     };
     std::vector<UIId> windows;
     UIId currentWindow = 0, pointerWindow = 0, focusedWindow = 0;
@@ -151,15 +155,42 @@ struct UIContextImpl
         bool modal = false;
         Vec2 content{ 0.f, 0.f };    // measured by the previous EndPopup
         bool measured = false;
+        bool defaultFocusGiven = false;
+        UIId menuBar = 0;            // opened from this menu bar
     };
     std::vector<Popup> popups;
     std::vector<UIId> popupScopes;
     bool consumed = false, menuBar = false;
+    UIId menuBarId = 0;
+    Rect2D mainMenuRect;
+    uint64_t mainMenuFrame = 0;
+    std::vector<bool> disabledScopes;
+    int disabledDepth = 0;
+    bool focusNext = false;
+    UIId submittedId = 0;
+    bool* windowOpen = nullptr;      // BeginWindow's X, taken by BeginStatefulWindow
+    struct TableState
+    {
+        std::vector<float> natural, user;
+        float scroll = 0.f, grabX = 0.f, grabA = 0.f, grabB = 0.f;
+    };
+    struct TableFrame
+    {
+        UIId id = 0;
+        unsigned flags = 0;
+        bool fill = true, resolved = false, rowOpen = false, cellOpen = false, headerRow = false, hasHeader = false;
+        float x = 0, top = 0, width = 0, y = 0, rowTop = 0, rowBottom = 0, headerBottom = 0, total = 0;
+        int count = 0, column = -1, row = 0;
+        std::vector<std::string> labels;
+        std::vector<float> asked, widths, natural;
+    };
+    std::vector<TableFrame> tables;
     float listOrigin = 0.f;
     std::vector<float> labelWidths;  // PushLabelWidth stack, cleared each Begin
     explicit UIContextImpl(UIContext& c) : owner(c) {}
     Rect2D Allocate(float width, float height);
-    bool Allowed() const;
+    bool Disabled() const { return disabledDepth > 0; }
+    bool Allowed(bool evenDisabled = false) const;
     bool PointerAllowed() const;
     Window* FindWindow(UIId id);
     const Window* FindWindow(UIId id) const;
@@ -168,7 +199,17 @@ struct UIContextImpl
     void DirtyLayout();
     bool BeginStatefulWindow(const char* id, const Rect2D& rect, unsigned flags);
     void EndStatefulWindow();
-    bool Hover(const Rect2D& rect) const;
+    bool Hover(const Rect2D& rect, bool evenDisabled = false) const;
+    float RightEdge() const;
+    float MenuTop() const { return mainMenuFrame && mainMenuFrame + 1 >= owner.frame_ ? mainMenuRect.height : 0.f; }
+    // Item state (IsItem...).
+    const Item* CurrentItem() const;
+    const Item* PreviousItem(UIId id) const;
+    bool Engaged(const Item& item) const { return active == item.id || (item.text && focus == item.id); }
+    void SealItem();
+    bool Edited(bool changed);                        // notes a changed value on the last widget and returns it
+    void GripInteract(UIId id, const Rect2D& rect);   // Interact that leaves the focus alone
+    void TextBlock(const char* text, const Vec4& color, bool wrap, float wrapWidth);
     bool Interact(UIId id, const Rect2D& rect, bool text = false, bool horizontal = false, bool vertical = false);
     Vec2 Measure(const std::string& text) const;
     void Text(const Rect2D& rect, const std::string& text, bool selected = false);

@@ -23,7 +23,16 @@ enum UIWindowFlags : unsigned
     UIWindow_NoTitleBar = 1u << 3,
     UIWindow_AutoSize = 1u << 4,
     UIWindow_NoSavedLayout = 1u << 5,
-    UIWindow_CloseButton = 1u << 6
+    UIWindow_CloseButton = 1u << 6,
+    UIWindow_NoBackground = 1u << 7     // no panel fill, art or border: only the contents are drawn
+};
+
+enum UITableFlags : unsigned
+{
+    UITable_Borders = 1u << 0,          // a frame, and lines between columns and rows
+    UITable_RowBackground = 1u << 1,    // every second row is tinted
+    UITable_Resizable = 1u << 2,        // drag a column's edge (in the header row when there is one)
+    UITable_ScrollX = 1u << 3           // columns keep their widths; a bar scrolls them when they do not fit
 };
 
 // Immediate UI state belongs to the context. Values passed to controls remain
@@ -73,18 +82,93 @@ public:
 
     bool Button(const char* label);
     bool Checkbox(const char* label, bool& value);
-    bool SliderFloat(const char* label, float& value, float min, float max);
-    bool SliderInt(const char* label, int& value, int min, int max);
+    // format: a printf format for the number shown, with one conversion for a double
+    // (SliderFloat, DragFloat: "%.2f s") or an int (SliderInt, DragInt: "%+d ms").
+    // nullptr: the plain number. "": no number.
+    bool SliderFloat(const char* label, float& value, float min, float max, const char* format = nullptr);
+    bool SliderInt(const char* label, int& value, int min, int max, const char* format = nullptr);
     bool DragFloat(const char* label, float& value, float speed = 1.f);
     bool DragInt(const char* label, int& value, float speed = 1.f);
+    // The same kept to min .. max, typed numbers included.
+    bool DragFloat(const char* label, float& value, float speed, float min, float max, const char* format = nullptr);
+    bool DragInt(const char* label, int& value, float speed, int min, int max, const char* format = nullptr);
     bool InputText(const char* label, std::string& value);
+    // hint: grey text shown while the field is empty. Enter: see IsItemSubmitted.
+    bool InputTextWithHint(const char* label, const char* hint, std::string& value);
     // Wrapped, scrollable multi-line editor with the shared selection,
     // clipboard and undo. Visible label (if any) sits on the row above.
     // size.x < 0 fills the container width; size.y <= 0 uses 120.
     bool InputTextMultiline(const char* label, std::string& value, Vec2 size = Vec2(-1.f, 120.f));
     void Label(const char* label);
     bool Selectable(const char* label, bool selected = false);
+    // A row whose text is shown as it is, for names that come from outside (a file name
+    // may hold "##"). id identifies it, with PushId around a list as usual.
+    bool SelectableText(const char* id, const char* text, bool selected = false);
     void Separator();
+    // A line with a title in it.
+    void SeparatorText(const char* label);
+
+    // Plain text, drawn exactly as given: "##" is not special and a newline starts a new
+    // line. Nothing here interacts. (Label is the older one-line form that hides "##...".)
+    void Text(const char* text);
+    void TextDisabled(const char* text);
+    void TextColored(const Vec4& color, const char* text);   // linear colour, as in a theme
+    // Breaks lines at spaces (a word longer than a line is cut) at wrapWidth, or at the
+    // right edge of the window, child, column or cell when it is 0. In a popup or an
+    // auto-sized window, which takes its width from its contents, 0 asks for up to 480.
+    void TextWrapped(const char* text, float wrapWidth = 0.f);
+
+    // Widgets up to EndDisabled are drawn in the theme's disabled look and take no pointer,
+    // keyboard or controller input; a focused one loses the focus. Scrolling still works.
+    // Scopes nest: inside a disabled scope BeginDisabled(false) does not enable anything.
+    void BeginDisabled(bool disabled = true);
+    void EndDisabled();
+
+    // ---- Questions about the last widget, asked right after it ----
+    // The pointer is over it and the window under the pointer is its own. Also for text and
+    // images. A disabled widget answers false unless evenDisabled.
+    bool IsItemHovered(bool evenDisabled = false) const;
+    bool IsItemFocused() const;         // has the keyboard / controller focus
+    // Active: the mouse button is held on it, or it is a text field being edited.
+    bool IsItemActive() const;
+    bool IsItemActivated() const;       // became active in this frame
+    bool IsItemDeactivated() const;     // stopped being active in this frame
+    // An edit is finished: it stopped being active after its value changed (a drag was
+    // released, a typed field was left), or its value changed in one step (a checkbox, an
+    // arrow key on a slider). The moment to save or apply a setting.
+    bool IsItemDeactivatedAfterEdit() const;
+    bool IsItemDoubleClicked() const;   // true on the second press
+    bool IsItemSubmitted() const;       // Enter was pressed in this InputText
+    bool IsAnyItemActive() const;
+    bool IsWindowFocused() const;       // the window being built has the focus
+    // The GUI uses the pointer: it is over a window, a widget, the main menu bar or a popup,
+    // or a widget holds the button. A program asks this before it acts on a click itself.
+    bool WantsPointer() const;
+
+    // Gives the last widget the focus once, when its popup or window has just opened.
+    void SetItemDefaultFocus();
+    // Gives the next widget the focus.
+    void FocusNextItem();
+    // Scrolls the surrounding child or window just enough to show the last widget.
+    void ScrollToItem();
+
+    // ---- Tables ----
+    //   if (ui.BeginTable("streams", 2, UITable_Borders | UITable_RowBackground)) {
+    //       ui.TableColumn("Track"); ui.TableColumn("Codec");
+    //       ui.TableHeaderRow();
+    //       for (...) { ui.TableNextRow(); ui.TableNextColumn(); ui.Text(...); ... }
+    //       ui.EndTable();
+    //   }
+    // A cell takes any widgets, below each other or with SameLine; the tallest cell sets the
+    // row's height. Columns size themselves to their contents and share the table's width
+    // (UITable_ScrollX: they keep their own). width <= 0 fills the container.
+    bool BeginTable(const char* id, int columns, unsigned flags = 0, float width = 0.f);
+    // Names the next column, before the first row. width > 0: instead of the measured one.
+    void TableColumn(const char* label, float width = 0.f);
+    void TableHeaderRow();
+    void TableNextRow();
+    void TableNextColumn();             // after the last column it starts the next row
+    void EndTable();
 
     bool CollapsingHeader(const char* label, bool defaultOpen = false);
     bool TreeNode(const char* label);
@@ -126,6 +210,9 @@ public:
     // windows, before any controls submit. A new/reappearing window draws
     // immediately and starts accepting input on its next consecutive frame.
     bool BeginWindow(const char* id, const Rect2D& rect, unsigned flags = 0);
+    // The same with an X in the title bar that sets open to false. Submit the window only
+    // while open is true. Needs a title bar.
+    bool BeginWindow(const char* id, const Rect2D& rect, unsigned flags, bool& open);
     // Always pair with EndWindow, including when false (collapsed).
     // Submit body controls only when BeginWindow returns true.
     void EndWindow();
@@ -162,6 +249,10 @@ public:
     // a form's controls line up. 0 = measured per label (the default).
     void PushLabelWidth(float width);
     void PopLabelWidth();
+    // Room from where the next widget goes to the right and bottom edge of the container.
+    Vec2 ContentAvailable() const;
+    // An empty widget: leaves room, for SameLine or for drawing into LastItemRect.
+    void Dummy(Vec2 size);
     // Size of a label's visible text in the context's font (measure == draw).
     Vec2 CalcTextSize(const char* label) const;
     void BeginColumns(int count, const float* widths = nullptr);
@@ -184,9 +275,17 @@ public:
     size_t PopupCount() const;
     bool BeginMenuBar();
     void EndMenuBar();
+    // A menu bar along the top of the canvas, above every window and below popups. Outside
+    // any window; pair with EndMainMenuBar. Windows keep their title bars below it.
+    bool BeginMainMenuBar();
+    void EndMainMenuBar();
+    // The canvas without the main menu bar.
+    Rect2D WorkArea() const;
     bool BeginMenu(const char* label);
+    bool BeginMenu(const char* label, bool enabled);
     void EndMenu();
     bool MenuItem(const char* label, const char* shortcutText = "", bool checked = false);
+    bool MenuItem(const char* label, const char* shortcutText, bool checked, bool enabled);
     bool MenuRadioItem(const char* label, const char* shortcutText, bool selected);
 
 private:
