@@ -391,15 +391,15 @@ namespace
         // reach the button.
         void StepUiScale(ISystemWindow& window)
         {
-            static const char* const choices[] = { "1", "1.5", "1.37", "3", "fit", "0.75", "1" };
-            // At 3 the canvas is 320x180: the panel is squeezed and the button is out of view.
-            const bool click = std::strcmp(choices[stage_], "3") != 0;
-            constexpr int kSettle = 24;
             if (burst_ > 0)
             {
                 StepBurst(window);
                 return;
             }
+            static const char* const choices[] = { "1", "1.5", "1.37", "3", "fit", "0.75", "1" };
+            // At 3 the canvas is 320x180: the panel is squeezed and the button is out of view.
+            const bool click = std::strcmp(choices[stage_], "3") != 0;
+            constexpr int kSettle = 24;
             UIFontSet& fonts = demo_.Fonts();
             const char* const sample = "Text of the same width at every scale";
             if (stageFrame_ == 0)
