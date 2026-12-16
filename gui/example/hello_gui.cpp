@@ -26,6 +26,8 @@
 //   --border-editor  test only: draw the style editor's skin art panel (the border editor) on the skin in use
 //   --switcher    draw the "Skins" window in a --shot run too (a --shot run leaves it out
 //                 so its picture stays the same as before the window existed)
+// Keys: F5 reloads the skin files that changed; F6 opens the style editor (borders, "Save as
+// skin" into the skins folder).
 //
 // This file is the host: window events in, frames out. The widgets are in
 // hello_demo.cpp; the two graphics backends are in hello_vk.cpp and hello_gl.cpp;
@@ -204,6 +206,12 @@ namespace
             if (key == WKEY_F5 && !repeat)
             {
                 demo_.ReloadSkins();
+                return true;
+            }
+            // F6 opens and closes the style editor (with its border editor and "Save as skin").
+            if (key == WKEY_F6 && !repeat)
+            {
+                demo_.ToggleStyleEditor();
                 return true;
             }
 
@@ -727,6 +735,29 @@ namespace
                     return ok;
                 }, what[stage]);
             }
+            // The style editor (F6): the key opens it, an edit made in it reaches the live theme at the next
+            // frame (ApplyPending runs every frame) and its save writes a file that loads. The save goes
+            // to a scratch folder, never the skins folder.
+            inputSteps_.push_back([this]() {
+                editorReady_ = demo_.StyleEditorCheckPrepare();
+                OnKeyDown(WKEY_F6, false);
+                OnKeyUp(WKEY_F6);
+            });
+            inputSteps_.push_back([]() {});
+            Check([this]() { return editorReady_ && demo_.StyleEditorOpen(); }, "F6 opens the style editor");
+            Check([this]() { return demo_.StyleEditorEditApplied(); },
+                  "an edit made in the style editor reaches the live theme at the next frame (ApplyPending runs every frame)");
+            Check([this]() {
+                std::string why;
+                const bool ok = demo_.StyleEditorSaveWorks(&why);
+                if (!ok)
+                    LOG_ERROR("input check detail (style editor save): %s", why.c_str());
+                return ok;
+            }, "the style editor's save writes a skin file into the scratch skins folder and the file loads");
+            inputSteps_.push_back([this]() { OnKeyDown(WKEY_F6, false); OnKeyUp(WKEY_F6); });
+            inputSteps_.push_back([]() {});
+            Check([this]() { return !demo_.StyleEditorOpen(); }, "F6 closes the style editor again");
+            inputSteps_.push_back([]() {});
             // A button click: the skinned button counts clicks.
             inputSteps_.push_back([this, rects]() { Aim(rects().skinned); });
             inputSteps_.push_back([this]() { Press(); });
@@ -824,6 +855,7 @@ namespace
         int  checks_ = 0, skippedChecks_ = 0;
         bool folderCheckReady_ = false;   // input script: the scratch folder check is set up
         bool skinCheckReady_ = false;   // input script: the scratch skin was written and loaded
+        bool editorReady_ = false;      // input script: the style editor check was prepared
         bool captureNext_ = false;      // input script: keep the next presented frame as a picture
         bool captureReady_ = false;
         HelloImage capture_;

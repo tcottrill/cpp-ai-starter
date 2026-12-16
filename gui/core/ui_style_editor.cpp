@@ -124,6 +124,8 @@ const int kSkinSlotCount = (int)(sizeof(kSkinSlots) / sizeof(kSkinSlots[0]));
 constexpr int kMaxBorder = 256;           // the field table's range for a border edge
 constexpr float kImageBudgetW = 256.f;    // the enlarged region fits this box (integer zoom)
 constexpr float kImageBudgetH = 192.f;
+constexpr float kLabelWidth = 112.f;      // the label column of the border editor
+constexpr float kFieldWidth = kLabelWidth + 110.f;   // label column plus the field
 constexpr float kGrabDistance = 8.f;      // pixels from a guide at which a press picks it up
 
 nlohmann::json ReadDocument(const std::string& path)
@@ -447,6 +449,9 @@ void UIStyleEditor::DrawSkinArtPanel(UIContext& context, ScreenTheme& theme)
     {
         const std::vector<std::string> slots = SkinSlotNames();
         context.Combo("slot##ui-skin-art-slot", skinSlot_, slots);
+        context.SameLine();
+        if (context.Button("Close##ui-skin-art-close"))
+            skinArtOpen = false;
         skinSlot_ = std::clamp(skinSlot_, 0, kSkinSlotCount - 1);
         UIChromeSkin& skin = theme.*(kSkinSlots[skinSlot_].member);
         const std::string slotName = kSkinSlots[skinSlot_].name;
@@ -563,11 +568,24 @@ void UIStyleEditor::DrawSkinArtPanel(UIContext& context, ScreenTheme& theme)
                     context.DrawList().AddRect(Rect2D(image.x, at - 1.f, image.width, 2.f), color, UIDrawLayer::ContentFront, 2);
             }
 
+            // Under the image: what it is, where the borders come from and whether they act.
+            context.Label(("region " + std::to_string(regionW) + " x " + std::to_string(regionH) + ", zoom " + std::to_string(zoom)).c_str());
+            context.Label(themeBorder ? "borders: this skin" : "borders: from the atlas");
+            if (!skin.isNinePatch)
+            {
+                // The borders only act when the slot is nine-sliced; the preview below shows the slice anyway.
+                context.Label("nineSlice is off: borders do nothing.");
+                view_.nineSliceOff = true;
+            }
+
             context.NextColumn();
+            // One label column for the five number fields, so the fields start at one x and have one width.
+            context.PushLabelWidth(kLabelWidth);
             static const char* edgeLabel[4] = { "left##ui-skin-art-l", "top##ui-skin-art-t", "right##ui-skin-art-r", "bottom##ui-skin-art-b" };
             for (int edge = 0; edge < 4; ++edge)
             {
                 int value = border[edge];
+                context.SetNextItemWidth(kFieldWidth);
                 if (context.DragInt(edgeLabel[edge], value, 1.f) && value != border[edge])
                 {
                     setBorder(edge, value);
@@ -576,6 +594,7 @@ void UIStyleEditor::DrawSkinArtPanel(UIContext& context, ScreenTheme& theme)
                 view_.borderField[edge] = context.LastItemId();
             }
             float scale = skin.cornerScale;
+            context.SetNextItemWidth(kFieldWidth);
             if (context.DragFloat("cornerScale##ui-skin-art-scale", scale, 0.05f))
             {
                 scale = std::clamp(scale, 0.f, 4.f);
@@ -586,22 +605,27 @@ void UIStyleEditor::DrawSkinArtPanel(UIContext& context, ScreenTheme& theme)
                 }
             }
             view_.cornerScaleField = context.LastItemId();
-            context.Label(("region " + std::to_string(regionW) + " x " + std::to_string(regionH) + ", zoom " + std::to_string(zoom)).c_str());
-            context.Label(themeBorder ? "borders: this skin" : "borders: from the atlas");
+            context.PopLabelWidth();
             context.EndColumns();
 
-            // The slot's art nine-sliced at three sizes with the borders being edited.
+            // The slot's art nine-sliced at three sizes with the borders being edited, each with its caption.
+            context.Label("Preview (nine-slice at three sizes)");
             UIChromeSkin preview = skin;
             preview.enabled = true;
             preview.isNinePatch = true;
             const Vec2 sizes[3] = { Vec2(72.f, 28.f), Vec2(180.f, 56.f), Vec2(320.f, 30.f) };
+            const char* names[3] = { "small", "medium", "wide" };
+            const float columnWidths[3] = { 88.f, 196.f, 336.f };
+            context.BeginColumns(3, columnWidths);
             for (int i = 0; i < 3; ++i)
             {
                 context.Image(0, sizes[i]);
                 UIChrome_TryDrawSkinned(context.DrawList(), context.LastItemRect(), preview, UIVisualState::Normal, UIDrawLayer::ContentFront, 1);
+                context.Label((std::string(names[i]) + " " + std::to_string((int)sizes[i].x) + " x " + std::to_string((int)sizes[i].y)).c_str());
                 if (i < 2)
-                    context.SameLine();
+                    context.NextColumn();
             }
+            context.EndColumns();
         }
         else
         {
@@ -610,8 +634,6 @@ void UIStyleEditor::DrawSkinArtPanel(UIContext& context, ScreenTheme& theme)
                             "' cannot be shown: it has no size or no texture.";
             context.Label(view_.message.c_str());
         }
-        if (context.Button("Close##ui-skin-art-close"))
-            skinArtOpen = false;
     }
     context.EndWindow();
 }

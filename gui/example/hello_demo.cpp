@@ -121,6 +121,12 @@ bool HelloDemo::Init(UITextureBackend* textures, const Options& options, const c
         }
     }
     ResetToStartupSkin();
+    {
+        // The style editor behind F6: "Save as skin" writes into the skins folder.
+        UIStyleEditor& editor = UIStyleEditor::Get();
+        editor.skinTools = true;
+        editor.SetSkinFolder(skinFolder_);
+    }
     if (borderEditor_)
     {
         // Test only (--border-editor): the style editor's skin art panel is drawn by itself, on the
@@ -181,9 +187,68 @@ int HelloDemo::ReloadSkins()
     return lastReloadCount_;
 }
 
+void HelloDemo::ToggleStyleEditor()
+{
+    UIStyleEditor& editor = UIStyleEditor::Get();
+    editor.open = !editor.open;
+}
+
+bool HelloDemo::StyleEditorOpen() const
+{
+    return UIStyleEditor::Get().open;
+}
+
+namespace
+{
+    const char* const kEditorCheckSkin = "sample-colours";   // a skin without art: its save needs no atlas path
+    std::filesystem::path EditorCheckDir() { return ScratchDir() / "editor"; }
+}
+
+bool HelloDemo::StyleEditorCheckPrepare()
+{
+    namespace fs = std::filesystem;
+    if (!SelectSkin(kEditorCheckSkin))
+        return false;
+    std::error_code ec;
+    fs::remove_all(EditorCheckDir(), ec);
+    fs::create_directories(EditorCheckDir(), ec);
+    UIStyleEditor& editor = UIStyleEditor::Get();
+    editorRealFolder_ = skinFolder_;
+    editor.SetSkinFolder(EditorCheckDir().generic_u8string());
+    return editor.SetField("row.height", 37.f);
+}
+
+bool HelloDemo::StyleEditorEditApplied()
+{
+    return g_screenTheme.colors.row.height == 37.f && g_uiTheme.row.height == 37.f;
+}
+
+bool HelloDemo::StyleEditorSaveWorks(std::string* why)
+{
+    namespace fs = std::filesystem;
+    UIStyleEditor& editor = UIStyleEditor::Get();
+    const fs::path file = EditorCheckDir() / "editor-check.skin.json";
+    std::string error;
+    bool ok = editor.SaveAsSkin(file.generic_u8string(), "editor-check", kEditorCheckSkin, &error);
+    if (!ok)
+        *why = "SaveAsSkin refused: " + error;
+    else if (!fs::exists(file))
+        { ok = false; *why = "no file was written"; }
+    else if (!UISkin_LoadFile(file.generic_u8string()))
+        { ok = false; *why = "the saved file does not load"; }
+    else if (MakeScreenThemeByName("editor-check").colors.row.height != 37.f)
+        { ok = false; *why = "the loaded skin does not hold the edit"; }
+    editor.SetSkinFolder(editorRealFolder_);
+    std::error_code ec;
+    fs::remove_all(EditorCheckDir(), ec);
+    ResetToStartupSkin();
+    return ok;
+}
+
 void HelloDemo::SetSkinFolder(const std::string& folder)
 {
     skinFolder_ = folder;
+    UIStyleEditor::Get().SetSkinFolder(folder);
     reloadMessages_.clear();
     loadMessages_.clear();
     skinsLoaded_ = (haveTextures_ && !skinFolder_.empty()) ? UISkin_LoadFolder(skinFolder_, &loadMessages_) : 0;
@@ -615,6 +680,9 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
         pendingSkin_.clear();
     }
 
+    // The style editor changes its own copy of the theme; this puts a pending edit into the live one.
+    UIStyleEditor::Get().ApplyPending(g_screenTheme, g_uiTheme);
+
     // Maps the client-pixel pointer into the canvas and drains the text and key queues.
     input_.BeginFrame(false, canvasW, canvasH);
     ui_.SetCanvasSize(Vec2(static_cast<float>(canvasW), static_cast<float>(canvasH)));
@@ -707,7 +775,7 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
         if (ui_.BeginWindow("Skins", Rect2D(x, 24.f, width, 200.f), UIWindow_Movable | UIWindow_NoSavedLayout))
         {
             const UIId comboId = ui_.GetId("Skin");
-            ui_.Label("Pick a skin. F5 reloads edited skin files.");
+            ui_.Label("Pick a skin. F5 reloads skin files, F6 style editor.");
             int index = -1;
             for (size_t i = 0; i < skinNames_.size(); ++i)
                 if (skinNames_[i] == activeName_)
@@ -725,5 +793,7 @@ void HelloDemo::Build(int canvasW, int canvasH, float dt)
     }
     if (borderEditor_)
         UIStyleEditor::Get().DrawSkinArtPanel(ui_, g_screenTheme);
+    else
+        UIStyleEditor::Get().Emit(ui_, UIWindow_NoSavedLayout);   // draws nothing while the editor is closed
     ui_.End();
 }

@@ -662,6 +662,13 @@ void SkinTools()
         for (const auto& command : f.ui.DrawList().Commands())
             if (command.type == UIDrawCommandType::SpriteRect) ++sprites;
         Check(sprites == 1 + 27, "the image and the nine-slice preview at three sizes are drawn (1 + 3 x 9 sprites)");
+        Check(!view.nineSliceOff && !FindDrawnText(f.ui, "nineSlice is off") && FindDrawnText(f.ui, "small 72 x 28") && FindDrawnText(f.ui, "Preview"),
+              "a nine-sliced slot gets no 'nineSlice is off' notice; the previews have a heading and a caption each");
+        theme.buttonSkin.isNinePatch = false;
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
+        Check(editor.LastSkinArtView().nineSliceOff && FindDrawnText(f.ui, "nineSlice is off"), "a slot whose nineSlice is off says its borders have no effect");
+        theme.buttonSkin.isNinePatch = true;
+        PanelFrame(f, editor, theme, -50, -50, false, false, false);
 
         // Drag the left guide by 2 source pixels (16 screen pixels).
         const int zoom = view.zoom;

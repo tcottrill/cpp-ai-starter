@@ -96,6 +96,22 @@ public:
     // listed stay in the list while their skins are registered.
     void SetSkinFolder(const std::string& folder);
 
+    // The style editor, which holds the border editor. F6 toggles its window. It is hosted the
+    // way the guide says: skinTools on, the skins folder as the folder "Save as skin" writes
+    // into, Emit once a frame while it is open and ApplyPending once a frame at the start of
+    // Build. Closed by default, so a --shot picture is the same as without it.
+    void ToggleStyleEditor();
+    bool StyleEditorOpen() const;
+    // The self-test's checks of the above. StyleEditorCheckPrepare switches to a skin without
+    // art, points "Save as skin" at a scratch folder (never the skins folder) and makes one
+    // edit through the editor; StyleEditorEditApplied says whether that edit has reached the
+    // live theme (ApplyPending ran); StyleEditorSaveWorks saves the edited theme with the
+    // editor's SaveAsSkin, loads the file and compares, then cleans up and puts the real
+    // folder back.
+    bool StyleEditorCheckPrepare();
+    bool StyleEditorEditApplied();
+    bool StyleEditorSaveWorks(std::string* why);
+
     UIContext&           Context() { return ui_; }
     UIFontSet&           Fonts() { return fonts_; }
     const GameTextStyles& Styles() const { return styles_; }
@@ -154,6 +170,7 @@ private:
     std::vector<std::string> listProblems_;   // listed skins whose file is gone or says another name
     bool              haveTextures_ = false;
     std::string       folderCheckRealFolder_;
+    std::string       editorRealFolder_;   // the skins folder, while the editor check uses a scratch one
     ScreenTheme       checkTheme_;
     void RefreshSkinNames(bool keepListed);
     void UpdateStatus();

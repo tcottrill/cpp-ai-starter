@@ -70,6 +70,7 @@ public:
         int regionWidth = 0, regionHeight = 0;
         unsigned long long borderField[4] = { 0, 0, 0, 0 };   // widget ids of the number fields, L T R B
         unsigned long long cornerScaleField = 0;
+        bool nineSliceOff = false;       // the slot's nineSlice is off: the panel says its borders have no effect
         std::string message;             // why there is no image, when there is none
     };
     const SkinArtView& LastSkinArtView() const { return view_; }
