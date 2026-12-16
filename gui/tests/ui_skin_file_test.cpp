@@ -475,7 +475,7 @@ int main()
         // The three registered themes, and one with arbitrary values that no 8-bit hex or short number holds.
         ScreenTheme arbitrary = MakeDefaultScreenTheme();
         UIThemeFields_Apply(arbitrary, Json::parse(R"({
-            "text.scale": 1.2345679, "row.height": 33.333333, "tooltip.maxWidth": 301.37, "slider.thumbInset": 0.1,
+            "text.scale": 1.2345679, "row.height": 33.333333, "tooltip.maxWidth": 301.37, "slider.thumbCenterInset": 0.1,
             "button.normalFill": [0.123456789, 0.987654321, 0.0000123, 0.3333333], "panel.normalBorder": [0.001, 0.5, 0.999, 0.123456],
             "button.capturingFill": [0.31, 0.62, 0.93, 0.44], "row.capturingText": "#A1B2C3", "tooltip.hoveredFill": [0.9, 0.8, 0.7, 0.6],
             "scrollbar.thumb.capturingBorder": [0.05, 0.15, 0.25, 0.35], "overlay.floatingFill": [0.2, 0.3, 0.4, 0.5],
@@ -667,6 +667,136 @@ int main()
         Check(threw && UIAtlas_GetPath() == "data/", "a backend that throws: the path prefix is restored");
         UIAtlas_SetPath("");
     }
+
+    // Untrusted files: names the code page cannot hold, size, nesting, types, atlas paths.
+    {
+        // A folder with entries whose names have no mapping in the narrow code page (an emoji, CJK).
+        // Created at run time through UTF-8 names: no such name is stored in the source tree.
+        const fs::path dir = g_root / "unicode";
+        fs::create_directories(dir);
+        const std::string accented = std::string("Fr\xC3\xBC") + "hling-" + "\xF0\x9F\x8C\xB8" + ".skin.json";   // u-umlaut, emoji
+        const std::string cjk = std::string("\xE6\x97\xA5") + "\xE6\x9C\xAC" + ".skin.json";                      // two CJK characters
+        const std::string emojiText = std::string("note-") + "\xF0\x9F\x8C\xB8" + ".txt";
+        WriteFile(dir / fs::u8path(accented), SkinText("t_uni_ok", "", "", "{ \"row.height\": 39 }"));
+        WriteFile(dir / fs::u8path(cjk), "{ \"skin\": 1, \"name\": \"t_uni_bad\", \"style\": { \"row.hieght\": 1 } }");
+        WriteFile(dir / fs::u8path(emojiText), "not a skin");
+        WriteFile(dir / "plain.skin.json", SkinText("t_uni_plain", "", "", "{ \"row.height\": 38 }"));
+        UISkinMessages messages;
+        const int loaded = UISkin_LoadFolder(dir.u8string(), &messages);
+        Check(loaded == 2 && ScreenTheme_IsRegistered("t_uni_ok") && ScreenTheme_IsRegistered("t_uni_plain") && !ScreenTheme_IsRegistered("t_uni_bad"),
+              "a folder with entries named with emoji and CJK characters does not crash and loads the other skins");
+        Check(Errors(messages) == 1 && messages.size() == 1 && HasText(messages[0].file, "\xE6\x97\xA5") && messages[0].field == "row.hieght",
+              "the one bad skin with a non-ASCII name gives exactly one message, naming the file in UTF-8");
+        Check(UISkin_LoadFile((dir / fs::u8path(accented)).u8string()) && MakeScreenThemeByName("t_uni_ok").colors.row.height == 39.f,
+              "a skin file with a non-ASCII name loads by its UTF-8 path");
+
+        // Size: more than 4 MB is refused before it is parsed.
+        {
+            const fs::path file = g_root / "bad" / "huge.skin.json";
+            std::string text = SkinText("t_huge", "", "", "{}");
+            text.append(static_cast<size_t>(4u * 1024u * 1024u) + 1 - text.size(), ' ');
+            WriteFile(file, text);
+            UISkinMessages m;
+            Check(!UISkin_LoadFile(Str(file), &m) && m.size() == 1 && m[0].error && HasText(m[0].file, "huge.skin.json") && HasText(m[0].text, "4 MB") &&
+                  !ScreenTheme_IsRegistered("t_huge"), "a skin file larger than 4 MB is refused, the message names the file and the limit");
+            text.resize(4u * 1024u * 1024u);
+            WriteFile(file, text);
+            m.clear();
+            Check(UISkin_LoadFile(Str(file), &m) && m.empty(), "a file of exactly 4 MB is read");
+        }
+
+        // Nesting: refused without building the document. 100000 levels would overflow the stack of a copy.
+        {
+            const size_t levels = 100000;
+            const std::string deep = "{\"skin\":1,\"name\":\"t_deep\",\"style\":" + std::string(levels, '[') + std::string(levels, ']') + "}";
+            const fs::path file = g_root / "bad" / "deep.skin.json";
+            WriteFile(file, deep);
+            UISkinMessages m;
+            Check(deep.size() >= 200000 && !UISkin_LoadFile(Str(file), &m) && m.size() == 1 && m[0].error && HasText(m[0].text, "deeper than 8") &&
+                  HasText(m[0].file, "deep.skin.json") && !ScreenTheme_IsRegistered("t_deep"),
+                  "a 200 KB file of nested arrays is refused as too deep, without a crash");
+            auto nested = [&](int n)
+            {
+                return "{\"skin\":1,\"name\":\"t_nest\",\"style\":{\"x\":" + std::string(n, '[') + std::string(n, ']') + "}}";
+            };
+            WriteFile(file, nested(7));   // top object 1, style 2, seven arrays: 9 levels
+            m.clear();
+            Check(!UISkin_LoadFile(Str(file), &m) && m.size() == 1 && HasText(m[0].text, "deeper than 8"), "nesting of 9 levels is refused");
+            WriteFile(file, nested(6));   // 8 levels: allowed by the depth rule (the field check then refuses the unknown field)
+            m.clear();
+            Check(!UISkin_LoadFile(Str(file), &m) && m.size() == 1 && m[0].field == "x" && !HasText(m[0].text, "deeper"), "nesting of 8 levels is not refused for its depth");
+        }
+
+        // Types are checked before anything is copied.
+        ExpectBadSkin("style is an array", "bad_style_array.skin.json", "{ \"skin\": 1, \"name\": \"t_sa\", \"style\": [1, 2] }", "style", "t_sa");
+        ExpectBadSkin("style is a string", "bad_style_string.skin.json", "{ \"skin\": 1, \"name\": \"t_ss\", \"style\": \"x\" }", "style", "t_ss");
+        ExpectBadSkin("atlases is an object", "bad_atlases_object.skin.json", "{ \"skin\": 1, \"name\": \"t_ao\", \"atlases\": {} }", "atlases", "t_ao");
+        ExpectBadSkin("an atlas entry is a string", "bad_atlas_entry.skin.json", "{ \"skin\": 1, \"name\": \"t_ae\", \"atlases\": [ \"x\" ] }", "atlases[0]", "t_ae");
+        ExpectBadSkin("an atlas image is a number", "bad_atlas_number.skin.json",
+                      "{ \"skin\": 1, \"name\": \"t_an\", \"atlases\": [ { \"name\": \"a\", \"image\": 5, \"regions\": \"r.json\" } ] }", "atlases[0].image", "t_an");
+
+        // Atlas paths must be relative: absolute, drive letter, UNC, device names are refused, naming the field.
+        auto atlasSkin = [](const std::string& imageJson, const std::string& regionsJson)
+        {
+            return "{ \"skin\": 1, \"name\": \"t_path\", \"atlases\": [ { \"name\": \"t_path_atlas\", \"image\": " + imageJson + ", \"regions\": " + regionsJson + " } ] }";
+        };
+        ExpectBadSkin("an absolute image path is refused", "bad_abs.skin.json", atlasSkin("\"/etc/art.png\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("a drive letter in the image is refused", "bad_drive.skin.json", atlasSkin("\"C:/art.png\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("a drive letter with a backslash is refused", "bad_drive2.skin.json", atlasSkin("\"C:\\\\art.png\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("a drive-relative path is refused", "bad_drive3.skin.json", atlasSkin("\"C:art.png\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("a UNC image path with backslashes is refused", "bad_unc.skin.json", atlasSkin("\"\\\\\\\\host\\\\share\\\\art.png\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("a UNC image path with slashes is refused", "bad_unc2.skin.json", atlasSkin("\"//host/share/art.png\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("a device path is refused", "bad_dev.skin.json", atlasSkin("\"\\\\\\\\.\\\\C:\\\\x\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("a reserved device name is refused", "bad_con.skin.json", atlasSkin("\"CON\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("a reserved device name with an extension in a folder is refused", "bad_nul.skin.json", atlasSkin("\"art/nul.png\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("a reserved device name COM1 is refused", "bad_com.skin.json", atlasSkin("\"com1.png\"", "\"art.json\""), "atlases[0].image", "t_path");
+        ExpectBadSkin("an absolute regions path is refused", "bad_abs_regions.skin.json", atlasSkin("\"art.png\"", "\"/dev/stdin\""), "atlases[0].regions", "t_path");
+        ExpectBadSkin("a UNC regions path is refused", "bad_unc_regions.skin.json", atlasSkin("\"art.png\"", "\"\\\\\\\\host\\\\share\\\\r.json\""), "atlases[0].regions", "t_path");
+
+        // ".." is allowed (the engine's own skins use it); a name that merely contains a device name is fine.
+        {
+            const fs::path up = g_root / "up";
+            WriteFile(up / "art.png", "");
+            WriteFile(up / "art.json", kAtlasJson);
+            WriteFile(up / "console.png", "");
+            WriteFile(up / "skins" / "s.skin.json", SkinText("t_up", "", "[ { \"name\": \"t_up_atlas\", \"image\": \"../art.png\", \"regions\": \"../art.json\" } ]", "{}"));
+            UISkinMessages m;
+            Check(UISkin_LoadFile(Str(up / "skins" / "s.skin.json"), &m) && m.empty() && UIAtlas_IsRegistered("t_up_atlas"), "an atlas path with .. segments loads");
+            WriteFile(up / "skins" / "c.skin.json", SkinText("t_up2", "", "[ { \"name\": \"t_up_atlas2\", \"image\": \"../console.png\", \"regions\": \"../art.json\" } ]", "{}"));
+            m.clear();
+            Check(UISkin_LoadFile(Str(up / "skins" / "c.skin.json"), &m) && m.empty() && UIAtlas_IsRegistered("t_up_atlas2"), "a file name that only starts with a device name is allowed");
+        }
+
+        // A directory is not an atlas image: a warning, the skin registers.
+        {
+            const fs::path d = g_root / "dirart";
+            fs::create_directories(d / "imagedir");
+            WriteFile(d / "art.json", kAtlasJson);
+            WriteFile(d / "d.skin.json", SkinText("t_dirart", "", "[ { \"name\": \"t_dirart_atlas\", \"image\": \"imagedir\", \"regions\": \"art.json\" } ]", "{}"));
+            UISkinMessages m;
+            Check(UISkin_LoadFile(Str(d / "d.skin.json"), &m) && Warnings(m) == 1 && HasText(m[0].text, "image file not found") && !UIAtlas_IsRegistered("t_dirart_atlas"),
+                  "a folder named as the atlas image is a warning, not an atlas");
+        }
+
+        // Saving refuses an atlas path the loader would refuse.
+        {
+            ScreenTheme theme = MakeDefaultScreenTheme();
+            theme.name = "t_save_abs";
+            const fs::path file = g_root / "saveabs" / "x.skin.json";
+            std::string error;
+            const std::string absolute = Str(fs::absolute(g_root / "art" / "art.png"));
+            Check(!UISkin_SaveFile(Str(file), theme, "default", { { "t_abs", absolute, "art.json", false } }, &error) && HasText(error, "t_abs") &&
+                  HasText(error, "cannot be written") && !fs::exists(file), "saving an absolute atlas path is refused with a message, nothing written");
+            Check(!UISkin_SaveFile(Str(file), theme, "default", { { "t_unc", "art.png", "//host/share/r.json", false } }, &error) && HasText(error, "t_unc") && !fs::exists(file),
+                  "saving a UNC atlas path is refused");
+            Check(UISkin_SaveFile(Str(file), theme, "default", { { "t_rel", "../art/art.png", "../art/art.json", false } }, &error) && fs::exists(file),
+                  "saving a relative atlas path with .. works");
+        }
+    }
+
+    // Removed field name: slider.thumbInset is now slider.thumbCenterInset, no alias.
+    ExpectBadSkin("the old field name slider.thumbInset is an unknown field", "bad_oldname.skin.json",
+                  SkinText("t_oldname", "", "", "{ \"slider.thumbInset\": 5 }"), "slider.thumbInset", "t_oldname");
 
     // The field reference.
     {

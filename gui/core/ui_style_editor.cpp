@@ -399,14 +399,15 @@ bool UIStyleEditor::SaveAsSkin(const std::string& path, const std::string& name,
     if (fromSkin)
     {
         std::error_code ec;
-        const fs::path folder = fs::absolute(fs::path(path), ec).parent_path().lexically_normal();
+        const fs::path folder = fs::absolute(fs::u8path(path), ec).parent_path().lexically_normal();
         for (const auto& atlas : source.atlases)
         {
             UISkinAtlasRef ref = atlas;
-            const fs::path image = fs::path(atlas.image).lexically_normal(), regions = fs::path(atlas.regions).lexically_normal();
+            const fs::path image = fs::u8path(atlas.image).lexically_normal(), regions = fs::u8path(atlas.regions).lexically_normal();
             const fs::path relImage = image.lexically_relative(folder), relRegions = regions.lexically_relative(folder);
-            ref.image = (relImage.empty() ? image : relImage).generic_string();
-            ref.regions = (relRegions.empty() ? regions : relRegions).generic_string();
+            // No relative form (another drive): the absolute path stays and UISkin_SaveFile refuses it, saying why.
+            ref.image = (relImage.empty() ? image : relImage).generic_u8string();
+            ref.regions = (relRegions.empty() ? regions : relRegions).generic_u8string();
             atlases.push_back(ref);
         }
     }

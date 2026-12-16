@@ -545,7 +545,7 @@ row.highlightInset  number  0..2e+02  default 1
 slider.trackHeight  number  0..1e+02  default 0
 slider.thumbWidth  number  0..1e+02  default 0
 slider.thumbHeight  number  0..1e+02  default 0
-slider.thumbInset  number  0..1e+02  default 0
+slider.thumbCenterInset  number  0..1e+02  default 0
 button.padding.left  number  0..2e+02  default 12
 button.padding.top  number  0..2e+02  default 6
 button.padding.right  number  0..2e+02  default 12

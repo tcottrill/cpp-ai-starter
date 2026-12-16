@@ -12,6 +12,7 @@
 #include "sys_log.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -100,11 +101,19 @@ void Report(UISkinMessages* out, bool error, const std::string& file, const std:
     }
 }
 
+// Every path string this file takes or gives is UTF-8: a std::string becomes a path with u8path
+// and a path becomes text with generic_u8string, so a file name with any Unicode character
+// works on Windows too (the code page of the process plays no part). What still assumes plain
+// ASCII on Windows: the atlas image and regions files, which are handed on as std::string to
+// UIAtlas_Register and the texture backend (see ui_skin_file.h).
+fs::path PathOf(const std::string& text) { return fs::u8path(text); }
+std::string TextOf(const fs::path& path) { return path.generic_u8string(); }
+
 std::string KeyOf(const std::string& path)
 {
     std::error_code ec;
-    const fs::path absolute = fs::absolute(fs::path(path), ec);
-    return (ec ? fs::path(path) : absolute).lexically_normal().generic_string();
+    const fs::path absolute = fs::absolute(PathOf(path), ec);
+    return TextOf((ec ? PathOf(path) : absolute).lexically_normal());
 }
 
 bool EndsWith(const std::string& s, const std::string& tail)
@@ -119,18 +128,124 @@ bool SameAtlas(const AtlasDef& a, const AtlasDef& b)
 
 // ---- Reading one file ------------------------------------------------------
 
+constexpr std::uintmax_t kMaxSkinBytes = 4u * 1024u * 1024u;   // a skin file is text: 4 MB is far more than it needs
+constexpr int kMaxNesting = 8;                                  // the format needs 3
+
+// A parse that builds nothing: it only counts how deep the arrays and objects nest and stops
+// at the first level past the limit, so a hostile file cannot make the real parse, the copies
+// or the destructors recurse deeply.
+struct DepthProbe
+{
+    int depth = 0;
+    bool tooDeep = false;
+    bool Enter()
+    {
+        if (++depth > kMaxNesting) { tooDeep = true; return false; }
+        return true;
+    }
+    bool null() { return true; }
+    bool boolean(bool) { return true; }
+    bool number_integer(Json::number_integer_t) { return true; }
+    bool number_unsigned(Json::number_unsigned_t) { return true; }
+    bool number_float(Json::number_float_t, const std::string&) { return true; }
+    bool string(std::string&) { return true; }
+    bool binary(Json::binary_t&) { return true; }
+    bool start_object(std::size_t) { return Enter(); }
+    bool key(std::string&) { return true; }
+    bool end_object() { --depth; return true; }
+    bool start_array(std::size_t) { return Enter(); }
+    bool end_array() { --depth; return true; }
+    bool parse_error(std::size_t, const std::string&, const Json::exception&) { return false; }
+};
+
+bool IsReservedDeviceName(std::string stem)
+{
+    while (!stem.empty() && (stem.back() == ' ' || stem.back() == '.')) stem.pop_back();
+    for (char& ch : stem) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" || stem == "CONOUT$") return true;
+    return stem.size() == 4 && (stem.compare(0, 3, "COM") == 0 || stem.compare(0, 3, "LPT") == 0) && stem[3] >= '1' && stem[3] <= '9';
+}
+
+// Empty when `text` is an acceptable atlas path (relative, a plain file name path), else why not.
+// Checked on the text itself and on every platform alike, so a skin behaves the same everywhere:
+// a leading slash or backslash (absolute, UNC, device paths), a ':' (drive letter, stream) and a
+// Windows device or reserved name in any component are refused. ".." is allowed.
+std::string RelativePathProblem(const std::string& text)
+{
+    if (text.empty()) return "must not be empty";
+    if (text[0] == '/' || text[0] == '\\')
+        return "must be a relative path: an absolute path, a UNC path (\\\\host\\share or //host/share) and a device path are refused";
+    if (text.find(':') != std::string::npos)
+        return "must be a relative path: a drive letter or a ':' is refused";
+    if (text.find('\0') != std::string::npos) return "must not contain a NUL character";
+    size_t start = 0;
+    for (;;)
+    {
+        size_t end = text.find_first_of("/\\", start);
+        if (end == std::string::npos) end = text.size();
+        const std::string part = text.substr(start, end - start);
+        if (IsReservedDeviceName(part.substr(0, part.find('.'))))
+            return "must be a relative path to a file: '" + part + "' is a device name";
+        if (end == text.size()) break;
+        start = end + 1;
+    }
+    return std::string();
+}
+
 bool ParseFile(const std::string& openPath, const std::string& display, SkinData& d, fs::file_time_type& time,
                UISkinMessages* out)
 {
     std::error_code ec;
-    time = fs::last_write_time(fs::path(openPath), ec);
-    std::ifstream in(fs::path(openPath), std::ios::binary);
+    const fs::path file = PathOf(openPath);
+    time = fs::last_write_time(file, ec);
+    const fs::file_status status = fs::status(file, ec);
+    if (ec || !fs::exists(status))
+    {
+        Report(out, true, display, "", "cannot open the file");
+        return false;
+    }
+    if (!fs::is_regular_file(status))
+    {
+        Report(out, true, display, "", "not a regular file (a folder, a pipe or a device)");
+        return false;
+    }
+    const std::string limitText = "the file is larger than the limit of 4 MB (" + std::to_string(kMaxSkinBytes) + " bytes)";
+    const std::uintmax_t size = fs::file_size(file, ec);
+    if (!ec && size > kMaxSkinBytes)
+    {
+        Report(out, true, display, "", limitText);
+        return false;
+    }
+    std::ifstream in(file, std::ios::binary);
     if (!in)
     {
         Report(out, true, display, "", "cannot open the file");
         return false;
     }
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string text;
+    {
+        char chunk[16384];
+        while (in)
+        {
+            in.read(chunk, sizeof chunk);
+            text.append(chunk, static_cast<size_t>(in.gcount()));
+            if (text.size() > kMaxSkinBytes)
+            {
+                Report(out, true, display, "", limitText);
+                return false;
+            }
+        }
+    }
+
+    {
+        DepthProbe probe;
+        Json::sax_parse(text, &probe, Json::input_format_t::json, true, true);
+        if (probe.tooDeep)
+        {
+            Report(out, true, display, "", "the JSON is nested deeper than " + std::to_string(kMaxNesting) + " levels");
+            return false;
+        }
+    }
 
     Json j;
     try
@@ -190,7 +305,7 @@ bool ParseFile(const std::string& openPath, const std::string& display, SkinData
             fail("atlases", "must be an array");
         else
         {
-            const fs::path folder = fs::path(d.key).parent_path();
+            const fs::path folder = PathOf(d.key).parent_path();
             std::set<std::string> names;
             for (size_t i = 0; i < list.size(); ++i)
             {
@@ -216,6 +331,18 @@ bool ParseFile(const std::string& openPath, const std::string& display, SkinData
                         fail(at + "." + required[k], "required, a non-empty string");
                         complete = false;
                     }
+                    else if (k > 0)
+                    {
+                        // The files of an atlas are found relative to the skin file; an absolute or
+                        // network path would let a downloaded skin make the program open any file or
+                        // reach any host.
+                        const std::string problem = RelativePathProblem(entry[required[k]].get<std::string>());
+                        if (!problem.empty())
+                        {
+                            fail(at + "." + required[k], problem);
+                            complete = false;
+                        }
+                    }
                 }
                 if (entry.contains("filter"))
                 {
@@ -231,14 +358,16 @@ bool ParseFile(const std::string& openPath, const std::string& display, SkinData
                     fail(at + ".name", "atlas name '" + def.name + "' is used twice in this file");
                     continue;
                 }
-                def.image = (folder / fs::path(entry["image"].get<std::string>())).lexically_normal().generic_string();
-                def.regions = (folder / fs::path(entry["regions"].get<std::string>())).lexically_normal().generic_string();
+                def.image = TextOf((folder / PathOf(entry["image"].get<std::string>())).lexically_normal());
+                def.regions = TextOf((folder / PathOf(entry["regions"].get<std::string>())).lexically_normal());
                 d.atlases.push_back(def);
             }
         }
     }
 
-    if (j.contains("style"))
+    if (j.contains("style") && !j["style"].is_object())
+        fail("style", "must be an object");
+    else if (j.contains("style"))
     {
         d.style = j["style"];
         // Field names, types and ranges do not depend on the base: check them on a scratch theme.
@@ -248,6 +377,22 @@ bool ParseFile(const std::string& openPath, const std::string& display, SkinData
             for (const auto& e : fieldErrors) fail(e.field, e.message);
     }
     return errors == 0;
+}
+
+// ParseFile for callers: any exception (a file name or path that cannot be converted, an
+// allocation that fails) becomes one error message and the skin is not loaded.
+bool ReadSkin(const std::string& openPath, const std::string& display, SkinData& d, fs::file_time_type& time,
+              UISkinMessages* out)
+{
+    try
+    {
+        return ParseFile(openPath, display, d, time, out);
+    }
+    catch (const std::exception& e)
+    {
+        Report(out, true, display, "", std::string("the file cannot be read: ") + e.what());
+        return false;
+    }
 }
 
 // ---- Registering one skin ----------------------------------------------------
@@ -269,13 +414,14 @@ AtlasResult RegisterAtlas(const AtlasDef& def, const std::string& key, const std
     if (owner != owners.end() && SameAtlas(owner->second.def, def) && (live || owner->second.queued))
         return AtlasResult::Left;
 
+    // A regular file: a pipe or a device would block the read for ever.
     std::error_code ec;
-    if (!fs::exists(fs::path(def.image), ec))
+    if (!fs::is_regular_file(PathOf(def.image), ec))
     {
         Report(out, false, display, "atlases", "atlas '" + def.name + "': image file not found: " + def.image);
         return AtlasResult::Failed;
     }
-    if (!fs::exists(fs::path(def.regions), ec))
+    if (!fs::is_regular_file(PathOf(def.regions), ec))
     {
         Report(out, false, display, "atlases", "atlas '" + def.name + "': regions file not found: " + def.regions);
         return AtlasResult::Failed;
@@ -563,7 +709,7 @@ bool UISkin_LoadFile(const std::string& path, UISkinMessages* messages)
     RegisterPending(messages);
     SkinData d;
     fs::file_time_type time;
-    if (!ParseFile(path, path, d, time, messages)) return false;
+    if (!ReadSkin(path, path, d, time, messages)) return false;
     // A file that is already loaded is a reload: skins based on it are rebuilt and the
     // active theme is re-activated when it is affected.
     const bool replacing = Skins().count(d.name) != 0;
@@ -586,18 +732,38 @@ int UISkin_LoadFolder(const std::string& folder, UISkinMessages* messages)
     RegisterPending(messages);
     std::error_code ec;
     std::vector<fs::path> files;
-    fs::directory_iterator it(fs::path(folder), ec), end;
-    if (ec)
+    try
     {
-        Report(messages, true, folder, "", "cannot read the folder");
-        return 0;
+        fs::directory_iterator it(PathOf(folder), ec), end;
+        if (ec)
+        {
+            Report(messages, true, folder, "", "cannot read the folder");
+            return 0;
+        }
+        // The suffix is matched on the native path string, never on a narrow conversion of the
+        // name: a name with a character the code page lacks (an emoji, CJK) must not throw. One
+        // entry that cannot be handled is one message; the others are still looked at.
+        static const fs::path::string_type suffix = fs::path(".skin.json").native();
+        for (; it != end; it.increment(ec))
+        {
+            if (ec) break;
+            try
+            {
+                const fs::path::string_type name = it->path().filename().native();
+                std::error_code regular;
+                if (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0 &&
+                    it->is_regular_file(regular))
+                    files.push_back(it->path());
+            }
+            catch (const std::exception& e)
+            {
+                Report(messages, true, folder, "", std::string("a file name in the folder cannot be read: ") + e.what());
+            }
+        }
     }
-    for (; it != end; it.increment(ec))
+    catch (const std::exception& e)
     {
-        std::error_code regular;
-        if (ec) break;
-        if (it->is_regular_file(regular) && EndsWith(it->path().filename().generic_string(), ".skin.json"))
-            files.push_back(it->path());
+        Report(messages, true, folder, "", std::string("the folder cannot be read: ") + e.what());
     }
     std::sort(files.begin(), files.end());
 
@@ -613,7 +779,17 @@ int UISkin_LoadFolder(const std::string& folder, UISkinMessages* messages)
     for (const auto& file : files)
     {
         Item item;
-        if (!ParseFile(file.string(), file.string(), item.d, item.time, messages)) continue;
+        std::string shown;
+        try
+        {
+            shown = file.u8string();
+        }
+        catch (const std::exception&)
+        {
+            Report(messages, true, folder, "", "a file name in the folder cannot be read");
+            continue;
+        }
+        if (!ReadSkin(shown, shown, item.d, item.time, messages)) continue;
         const auto dup = index.find(item.d.name);
         if (dup != index.end())
         {
@@ -690,6 +866,18 @@ bool UISkin_SaveFile(const std::string& path, const ScreenTheme& theme, const st
     for (const auto& a : atlases)
         if (a.name.empty() || a.image.empty() || a.regions.empty())
             return refuse("every atlas needs a name, an image and a regions file");
+    // A skin file holds atlas paths relative to itself; the loader refuses any other kind. An
+    // atlas that cannot be written relative to the folder of this file (it lies on another drive,
+    // or the caller gave an absolute path) is refused here instead of writing a file that would
+    // not load.
+    for (const auto& a : atlases)
+        for (const std::string* p : { &a.image, &a.regions })
+        {
+            const std::string problem = RelativePathProblem(*p);
+            if (!problem.empty())
+                return refuse("cannot save: the atlas '" + a.name + "' has the path '" + *p + "', which cannot be written in a skin file (" + problem +
+                              "). Keep the atlas files in the folder of the skin file or in a folder on the same drive.");
+        }
     {
         std::set<std::string> atlasNames;
         for (const auto& a : atlases)
@@ -778,7 +966,7 @@ bool UISkin_SaveFile(const std::string& path, const ScreenTheme& theme, const st
     }
 
     std::error_code ec;
-    const fs::path destination(path);
+    const fs::path destination = PathOf(path);
     if (destination.has_parent_path()) fs::create_directories(destination.parent_path(), ec);
     std::string why;
     if (!AtomicFile::Write(destination, text, why)) return refuse("cannot write '" + path + "': " + why);
@@ -795,7 +983,7 @@ int UISkin_ReloadChanged(UISkinMessages* messages)
     for (const auto& kv : skins)
     {
         std::error_code ec;
-        const fs::file_time_type t = fs::last_write_time(fs::path(kv.second.data.key), ec);
+        const fs::file_time_type t = fs::last_write_time(PathOf(kv.second.data.key), ec);
         if (!ec && t != kv.second.time) changed.push_back(kv.first);
     }
     if (changed.empty()) return 0;
@@ -807,7 +995,7 @@ int UISkin_ReloadChanged(UISkinMessages* messages)
         const std::string key = skins[name].data.key, display = skins[name].data.display;
         SkinData d;
         fs::file_time_type time;
-        const bool read = ParseFile(key, display, d, time, messages);
+        const bool read = ReadSkin(key, display, d, time, messages);
         skins[name].time = time;   // an error is reported once, not at every call
         if (!read) continue;
         if (d.name != name)

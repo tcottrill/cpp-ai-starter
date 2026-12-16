@@ -883,6 +883,10 @@ SKIN_FILE_MUTATIONS = {
                        'B, based on A, was rebuilt on the new A'),
     'atlas-shared': ('(live || owner->second.queued))\n        return AtlasResult::Left;', 'false)\n        return AtlasResult::Left;',
                     'the same atlas named by a second skin is loaded once'),
+    'atlas-path-absolute': ("if (text[0] == '/' || text[0] == '\\\\')", "if (false)",
+                            'an absolute image path is refused'),
+    'save-atlas-relative': ('const std::string problem = RelativePathProblem(*p);', 'const std::string problem;',
+                            'saving an absolute atlas path is refused with a message, nothing written'),
 }
 
 

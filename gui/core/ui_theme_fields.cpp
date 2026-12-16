@@ -135,7 +135,7 @@ const std::vector<UIThemeField>& UIThemeFields()
         NUMBER("row.labelFraction", colors.row.labelFraction, 0, 4); NUMBER("row.columnGap", colors.row.columnGap, 0, 1000);
         NUMBER("row.border", colors.row.borderThickness, 0, 64); NUMBER("row.highlightInset", colors.row.highlightInset, 0, 200);
         NUMBER("slider.trackHeight", sliderTrackHeight, 0, 100); NUMBER("slider.thumbWidth", sliderThumbWidth, 0, 100);
-        NUMBER("slider.thumbHeight", sliderThumbHeight, 0, 100); NUMBER("slider.thumbInset", sliderThumbCenterInset, 0, 100);
+        NUMBER("slider.thumbHeight", sliderThumbHeight, 0, 100); NUMBER("slider.thumbCenterInset", sliderThumbCenterInset, 0, 100);
 #define EDGES(prefix, member) NUMBER(prefix ".left", member.left, 0, 200); NUMBER(prefix ".top", member.top, 0, 200); NUMBER(prefix ".right", member.right, 0, 200); NUMBER(prefix ".bottom", member.bottom, 0, 200)
         EDGES("button.padding", colors.button.padding); EDGES("panel.padding", colors.panel.innerPadding);
         EDGES("panel.outerPadding", colors.panel.outerPadding); EDGES("tooltip.padding", colors.tooltip.padding);
