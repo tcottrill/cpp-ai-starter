@@ -22,6 +22,7 @@
 
 #include "monitor_select.h"
 #include "win32_dpi.h"
+#include <shellapi.h>
 #include "win32_system_settings.h"
 #include "window_layout.h"
 
@@ -77,6 +78,27 @@ std::wstring Utf8ToWide(const std::string& utf8)
 	std::wstring out(static_cast<size_t>(chars - 1), L'\0');
 	MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, &out[0], chars);
 	return out;
+}
+
+std::string WideToUtf8(const wchar_t* wide)
+{
+	const int bytes = wide ? WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr) : 0;
+	if (bytes <= 1)
+		return std::string();
+	std::string out(static_cast<size_t>(bytes - 1), '\0');
+	WideCharToMultiByte(CP_UTF8, 0, wide, -1, &out[0], bytes, nullptr, nullptr);
+	return out;
+}
+
+// The clipboard is one for the whole system; another program may have it open for a moment.
+bool OpenClipboardPatiently(HWND hwnd)
+{
+	for (int i = 0; i < 10; ++i) {
+		if (OpenClipboard(hwnd))
+			return true;
+		Sleep(5);
+	}
+	return false;
 }
 
 // The aspect the client is held to while resizing.
@@ -380,6 +402,24 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 			g_state.cursorClipped = false;
 		}
 		return 0;
+
+	case WM_DROPFILES:
+	{
+		const HDROP drop = reinterpret_cast<HDROP>(wParam);
+		std::vector<std::string> paths;
+		const UINT count = DragQueryFileW(drop, 0xFFFFFFFFu, nullptr, 0);
+		for (UINT i = 0; i < count; ++i) {
+			std::wstring path(DragQueryFileW(drop, i, nullptr, 0) + 1u, L'\0');
+			if (DragQueryFileW(drop, i, &path[0], static_cast<UINT>(path.size())))
+				paths.push_back(WideToUtf8(path.c_str()));
+		}
+		POINT at{};
+		DragQueryPoint(drop, &at);
+		DragFinish(drop);
+		if (!paths.empty())
+			Events().OnFilesDropped(paths, at.x, at.y);
+		return 0;
+	}
 
 	case WM_CHAR:
 		Events().OnTextInput(static_cast<uint32_t>(wParam));
@@ -789,6 +829,8 @@ bool Win32Window::Create(const WindowConfig& config, IWindowEvents* events)
 	g_state.dpiScale = Win32_DpiScaleForWindow(g_hWnd);
 	Win32_Log(0, "Final DPI scale factor: %.2f", g_state.dpiScale);
 
+	DragAcceptFiles(g_hWnd, TRUE);
+
 	// SW_SHOWDEFAULT honors how the process was started (start /min, a
 	// shortcut set to "minimized", and so on).
 	ShowWindow(g_hWnd, SW_SHOWDEFAULT);
@@ -985,6 +1027,45 @@ void Win32Window::SetCursorShape(PointerShape shape)
 	g_pointerShape = shape;
 	if (!g_customCursor)
 		RefreshCursor();
+}
+
+bool Win32Window::GetClipboardText(std::string& utf8)
+{
+	utf8.clear();
+	if (!IsClipboardFormatAvailable(CF_UNICODETEXT) || !OpenClipboardPatiently(g_hWnd))
+		return false;
+	bool ok = false;
+	if (const HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
+		if (const wchar_t* wide = static_cast<const wchar_t*>(GlobalLock(data))) {
+			utf8 = WideToUtf8(wide);
+			GlobalUnlock(data);
+			ok = true;
+		}
+	}
+	CloseClipboard();
+	return ok;
+}
+
+bool Win32Window::SetClipboardText(const std::string& utf8)
+{
+	const std::wstring wide = Utf8ToWide(utf8);
+	const size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+	const HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bytes);
+	if (!data)
+		return false;
+	if (void* to = GlobalLock(data)) {
+		std::memcpy(to, wide.c_str(), bytes);
+		GlobalUnlock(data);
+	}
+	bool ok = false;
+	if (OpenClipboardPatiently(g_hWnd)) {
+		EmptyClipboard();
+		ok = SetClipboardData(CF_UNICODETEXT, data) != nullptr;   // the system owns it from here
+		CloseClipboard();
+	}
+	if (!ok)
+		GlobalFree(data);
+	return ok;
 }
 
 void Win32Window::RequestQuit(int exitCode)

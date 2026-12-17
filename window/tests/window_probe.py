@@ -140,6 +140,8 @@ def host_mode(exe):
                    {'frames': '80', 'minimized': '1'})
     ok &= run_host(exe, 'cursor-hidden', ['--scenario=cursor-hidden'],
                    {'scenario_result': 'PASS'})
+    ok &= run_host(exe, 'clipboard', ['--scenario=clipboard'],
+                   {'scenario_result': 'PASS'}, allow_skip=True)
     ok &= run_host(exe, 'cursor-shape', ['--scenario=cursor-shape'],
                    {'scenario_result': 'PASS'})
     ok &= run_host(exe, 'cursor-image', ['--scenario=cursor-image'],

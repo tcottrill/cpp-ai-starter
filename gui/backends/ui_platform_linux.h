@@ -4,13 +4,10 @@
 // Platform backend for Linux. It includes no OS header and is plain C++17, so
 // it compiles anywhere (the module's Windows test run compiles it too).
 //
-// What it gives: the portable behaviour of UIPlatform and nothing more. The
-// clipboard is in memory (copy and paste work inside the program only), the
+// What it gives: the portable behaviour of UIPlatform, with the clipboard and the
+// mouse cursor passed on to functions of the host. The
 // double-click time is 0.5 seconds, and the mouse cursor is changed through the
 // function the host gives (none: it is not changed).
-//
-// What it does not give: the system clipboard. The shared window module has no
-// call for it yet; when it has, this file is where it is wired in.
 //
 // setCursor is called several times a frame (the arrow first, then what the
 // widget under the pointer wants), so it must only note the shape and show the
@@ -31,4 +28,9 @@
 
 #include "ui_platform.h"
 
-void UIPlatformLinux_Install(void (*setCursor)(UIMouseCursor) = nullptr);
+// getClipboard and setClipboard reach the system clipboard (the shared window
+// module's GetClipboardText and SetClipboardText); without them copy and paste
+// work inside the program only.
+void UIPlatformLinux_Install(void (*setCursor)(UIMouseCursor) = nullptr,
+    bool (*getClipboard)(std::string& utf8) = nullptr,
+    bool (*setClipboard)(const std::string& utf8) = nullptr);

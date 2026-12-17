@@ -61,6 +61,8 @@ public:
 	void GetMousePos(int* x, int* y) const override;
 	void SetCursorImage(const uint32_t* argb, int w, int h, int hotX, int hotY) override;
 	void SetCursorShape(PointerShape shape) override;
+	bool GetClipboardText(std::string& utf8) override;
+	bool SetClipboardText(const std::string& utf8) override;
 
 	void RequestQuit(int exitCode) override;
 	int  ExitCode() const override;

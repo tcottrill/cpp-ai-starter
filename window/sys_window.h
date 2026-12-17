@@ -9,6 +9,7 @@
 // ===========================================================================
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // Rectangle with EDGE semantics, matching Win32 RECT field-for-field so
 // arithmetic like `rect.right - rect.left` keeps its meaning. Deliberately not
@@ -130,6 +131,10 @@ struct IWindowEvents {
 	// The pointer entered (true) or left (false) the client area.
 	virtual void OnPointerHover(bool inside) { (void)inside; }
 
+	// Files were dropped on the window at client position x, y. UTF-8 paths.
+	virtual void OnFilesDropped(const std::vector<std::string>& paths, int x, int y)
+	{ (void)paths; (void)x; (void)y; }
+
 	// The platform is inside a modal loop (the user is dragging or resizing
 	// the window, or a system menu is open) and PumpEvents will not return
 	// until it ends. Run one frame here so the game and its audio keep going.
@@ -208,6 +213,14 @@ public:
 	// PumpEvents. A hidden cursor stays hidden and a SetCursorImage image wins;
 	// the shape is remembered and shown when they end. Arrow is the start.
 	virtual void SetCursorShape(PointerShape shape) = 0;
+
+	// The system clipboard, UTF-8 text. Get returns false when it holds no text, or
+	// (X11) when the program that holds it does not answer within half a second. On
+	// Wayland a program sees the clipboard only while it has the keyboard focus, and can
+	// copy only after a key or click of the user. On Linux the text a program copied is
+	// gone when that program ends, unless the desktop keeps it.
+	virtual bool GetClipboardText(std::string& utf8) = 0;
+	virtual bool SetClipboardText(const std::string& utf8) = 0;
 
 	virtual void RequestQuit(int exitCode) = 0;
 	virtual int  ExitCode() const = 0;

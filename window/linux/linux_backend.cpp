@@ -182,6 +182,12 @@ public:
 		if (m_backend) m_backend->SetCursorImage(argb, w, h, hotX, hotY);
 	}
 	void SetCursorShape(PointerShape shape) override { if (m_backend) m_shape = shape; }   // sent by PumpEvents
+	bool GetClipboardText(std::string& utf8) override
+	{
+		utf8.clear();
+		return m_backend && m_backend->GetClipboardText(utf8);
+	}
+	bool SetClipboardText(const std::string& utf8) override { return m_backend && m_backend->SetClipboardText(utf8); }
 
 	void RequestQuit(int exitCode) override
 	{

@@ -7,9 +7,7 @@
 // the scripted checks use where the window module offers them. No OS window
 // header here; the X11 calls are in hello_linux_x11.cpp.
 //
-// Not available on Linux, and said so rather than faked: the system clipboard
-// (the window module has no call for it; ui_platform_linux keeps the clipboard
-// in memory), and minimizing on Wayland (a Wayland client has no
+// Not available on Linux, and said so rather than faked: minimizing on Wayland (a Wayland client has no
 // way to minimize itself through the window module).
 #include "gui_gl_loader.h"   // the generated loader; must precede any other GL header
 
@@ -233,7 +231,7 @@ namespace hello_platform
 
     void InstallPlatform()
     {
-        // An in-memory clipboard, and the window module's cursor shapes. The module shows
+        // The window module's clipboard and cursor shapes. The module shows
         // the last shape of a frame at its next PumpEvents.
         UIPlatformLinux_Install([](UIMouseCursor cursor) {
             g_cursor = cursor;
@@ -249,7 +247,9 @@ namespace hello_platform
             case UIMouseCursor::ResizeNESW: shape = PointerShape::ResizeNESW; break;
             }
             GetSystemWindow().SetCursorShape(shape);
-        });
+        },
+        [](std::string& utf8) { return GetSystemWindow().GetClipboardText(utf8); },
+        [](const std::string& utf8) { return GetSystemWindow().SetClipboardText(utf8); });
     }
 
     void RemovePlatform() { UIPlatformLinux_Install(); }   // no cursor calls after the window is gone

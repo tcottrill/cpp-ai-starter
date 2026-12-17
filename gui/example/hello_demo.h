@@ -147,6 +147,9 @@ public:
     void RequestQuit() { quit_ = true; }
     bool ModalRect(Rect2D& out);
 
+    // Files dropped on the window (the window module's OnFilesDropped).
+    void NoteDrop(const std::vector<std::string>& paths);
+
     // Where each widget was drawn last frame, and the values the widgets edit,
     // so the input script can aim the pointer and check what a click or a key did.
     struct Rects { Rect2D open, skinned, check, name, skinCombo, scaleCombo; };
@@ -215,6 +218,10 @@ private:
     float             morePosition_ = 20.f;
     int               moreDelay_ = 0;
     int               moreTrack_ = 0;
+    int               moreSort_ = -1;
+    bool              moreDescending_ = false;
+    std::vector<int>  moreOrder_ = { 0, 1, 2, 3, 4, 5 };
+    std::string       morePassword_ = "secret", moreNumber_ = "24";
     std::string       moreLanguage_;
     std::string       moreEvent_ = "nothing yet";
     void DrawMoreWidgets();

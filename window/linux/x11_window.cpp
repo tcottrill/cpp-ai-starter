@@ -108,6 +108,7 @@ bool X11Window::Create(const WindowConfig& config, IWindowEvents* events)
 	auto fail = [&]() {
 		if (m_colormap) { XFreeColormap(dpy, m_colormap); m_colormap = 0; }
 		m_cursor.Shutdown();
+		m_exchange.Shutdown();
 		XCloseDisplay(dpy);
 		m_dpy = nullptr;
 		m_root = 0;
@@ -283,6 +284,9 @@ bool X11Window::Create(const WindowConfig& config, IWindowEvents* events)
 	// may be a long time coming. The grab itself waits for the window to be viewable
 	// (EnableCursorClip below, then the retry in PumpEvents).
 	m_cursor.Attach(m_win, !m_config.cursorVisible, m_config.cursorClip, m_config.cursorClipAllowed);
+	m_exchange.Attach(m_dpy, m_win, m_root, [this](const std::vector<std::string>& paths, int x, int y) {
+		Events().OnFilesDropped(paths, x, y);
+	});
 
 	// Title, class, pid, protocols.
 	StoreTitle(m_config.title);
@@ -411,6 +415,7 @@ void X11Window::Destroy()
 	// Ungrab, XFixes show, root cursor back, cursors freed - before the window goes
 	// and before the display closes.
 	m_cursor.Shutdown();
+	m_exchange.Shutdown();
 	ShutdownInput();   // the input context goes before the display closes
 	XFlush(dpy);
 	if (m_win)         XDestroyWindow(dpy, m_win);
@@ -726,6 +731,8 @@ bool X11Window::PumpEvents()
 		// focus tracking); one it consumed goes no further.
 		if (m_text.Filter(&ev))
 			continue;
+		if (m_exchange.HandleEvent(ev))
+			continue;
 
 		switch (ev.type) {
 		case KeyPress:
@@ -1027,6 +1034,9 @@ void X11Window::SetCursorImage(const uint32_t* argb, int w, int h, int hotX, int
 		return;
 	m_cursor.SetImage(argb, w, h, hotX, hotY);
 }
+
+bool X11Window::GetClipboardText(std::string& utf8) { return m_exchange.GetText(utf8); }
+bool X11Window::SetClipboardText(const std::string& utf8) { return m_exchange.SetText(utf8); }
 
 void X11Window::SetCursorShape(PointerShape shape)
 {

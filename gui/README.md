@@ -121,7 +121,7 @@ A host that installs its own `UITextureBackend` needs neither `png_loader` nor `
 
 **Linux**
 
-- `UIPlatformLinux_Install(setCursor)` (`backends\ui_platform_linux.h`) once. `setCursor` is your function that shows a `UIMouseCursor`; the shared `window` module's `SetCursorShape` is made for it (`example\hello_linux.cpp` has the mapping), without one the cursor never changes. It installs the portable `UIPlatform` and REPLACES any platform installed before it, so call it first, or not at all when the host installs its own `UIPlatform`; calling it again resets the platform and drops anything installed in between. The platform is: an in-memory clipboard (copy and paste work inside the program only), no cursor change and a 0.5 second double-click time. The system clipboard and the cursor shapes are not available, because the shared `window` module has no calls for them yet. The file includes no OS header and also compiles on Windows.
+- `UIPlatformLinux_Install(setCursor, getClipboard, setClipboard)` (`backends\ui_platform_linux.h`) once. `setCursor` is your function that shows a `UIMouseCursor`; the shared `window` module's `SetCursorShape` is made for it (`example\hello_linux.cpp` has the mapping), without one the cursor never changes. It installs the portable `UIPlatform` and REPLACES any platform installed before it, so call it first, or not at all when the host installs its own `UIPlatform`; calling it again resets the platform and drops anything installed in between. The platform is: an in-memory clipboard (copy and paste work inside the program only), no cursor change and a 0.5 second double-click time. The system clipboard and the cursor shapes are not available, because the shared `window` module has no calls for them yet. The file includes no OS header and also compiles on Windows.
 - Linking with the `window` module's Wayland backend: `native_window` compiles its own copy of `stb_truetype.h` with its functions at external linkage, and `winfont_gl4_impl.cpp` here defines the same `stbtt_*` names, so the link fails with `multiple definition of stbtt_...`. Compile `native_window`'s one file with `STBTT_STATIC` (stb's switch for internal linkage); a host that builds through CMake can set `target_compile_definitions(native_window_core PRIVATE STBTT_STATIC)` from outside, as `example\CMakeLists.txt` does. Setting it on this module's side does not work (`winfont.h` calls stb from inline code in every file that includes it).
 - Modifier keys on Linux: the `window` module has no `GetKeyState`; keep a held-key table from `OnKeyDown` / `OnKeyUp` and fill `UIInputSample::keyMods` from it (`UI_KEYMOD_SHIFT`, `UI_KEYMOD_CTRL`, `UI_KEYMOD_ALT` from `ui_key_mods.h`), as `example\hello_linux.cpp` does.
 
@@ -151,12 +151,16 @@ A host that installs its own `UITextureBackend` needs neither `png_loader` nor `
 | id conflict highlight | logged once per name; `DuplicateIds()`, `MarkDuplicateIds(true)` |
 | `GetContentRegionAvail`, `Dummy`, `SeparatorText` | `ContentAvailable`, `Dummy`, `SeparatorText` |
 | `io.WantCaptureMouse`, `io.WantTextInput`, `IsPopupOpen(any)` | `WantsPointer()`, `UITextInputEvents::AnyFocused()`, `PopupCount() > 0`. (Not `HasTextFocus()`: it only knows the fields already submitted in this frame, so it says no at the top of a frame) |
-| `IsKeyPressed` for shortcuts | none: act on your window's key event. Skip it while `AnyFocused()` or a popup is open, and do not pass a key you used on to `UINavigationEvents` |
+| `Shortcut`, `IsKeyPressed` for shortcuts | `Shortcut("Ctrl+O")`, after `UIKeyEvents::Push(key, mods, repeat)` in your key event. It is silent while typing or while a menu is open, and an arrow used as a shortcut does not move the focus |
+| `PushItemFlag(ButtonRepeat)` | `RepeatButton(label)` |
+| `InputText` flags (read-only, password, decimal) | `InputText(label, text, UIField_...)` |
+| `SetNextWindowBgAlpha`, `NoInputs`, always on top | `SetNextWindowOpacity`, `UIWindow_NoInput`, `UIWindow_OnTop` |
+| table sorting, `ScrollY` with a frozen header, `SpanAllColumns`, clipper | `TableHeaderRow(column, descending)`, `BeginTable(..., height)`, `TableRowSelectable`, `TableClipRows` |
 | `DragInt(..., min, max, "%+d ms")`, `SliderFloat(..., "")` | the same; typed numbers are kept to the limits too |
 | `PushStyleColor`, `PushStyleVar` | none: the look belongs to the skin |
 | `GetBackgroundDrawList` | `DrawList()` before the first window, at `UIDrawLayer::Background` |
 
-Not there: docking, several OS windows, a table that scrolls vertically by itself (put it in a `BeginChild`), sorting and column hiding.
+Not there: docking, several OS windows, hiding and reordering table columns.
 
 #### Text quality and UI scale
 
@@ -1158,7 +1162,7 @@ textField.selectionFill  color  default [0.15686274,0.4588235,0.72156864,0.7]
 - One GUI per process. The text-event and navigation queues, the focus group, tooltip state, inspector, style editor and the active theme are process-wide. Several `UIContext` objects work, with their own widget state and tooltip dwell, but they share those.
 - Edit keys keep Win32 virtual-key numbering. A platform that is not Windows maps its keys to those numbers.
 - A new window accepts input one frame after it first appears.
-- The Linux platform file is the in-memory default plus the host's cursor function: no system clipboard (its logic is tested on Windows and under g++ on Linux, and `example\hello_gui` has installed it in a Linux window under WSLg). The shared `window` module has cursor shapes (`SetCursorShape`) and no clipboard yet.
+- The Linux platform file is the in-memory default plus the host's cursor and clipboard functions (its logic is tested on Windows and under g++ on Linux, and `example\hello_gui` has installed it in a Linux window under WSLg). The shared `window` module has both (`SetCursorShape`, `GetClipboardText`, `SetClipboardText`).
 - The texture loaders decode with `png_loader`, which reads PNG only, and upload RGBA8 only; no compressed formats, no texture arrays, no anisotropic filtering, and no zip archive paths (a path is a file).
 - UI documents default their theme name to `kenney`, a theme this module does not ship. A host that uses documents registers its own theme under the name the document asks for (`RegisterScreenTheme`), or sets the document's `theme` field before it is resolved. An unknown name falls back to `default` and logs an error.
 - Regenerating `shaders\gui_spirv.h` needs `glslangValidator` and `glslc` of the versions named in `shaders\gen_gui_spirv.py`; the output bytes depend on the compiler version. The committed header is the source of truth, and `python shaders\gen_gui_spirv.py --check` says whether this machine's tools reproduce it. `winfont_common.glsl` exists twice, in `font\` and in `shaders\`; keep the two identical (`tests\check_standalone.py` checks).

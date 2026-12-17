@@ -109,6 +109,11 @@ struct WaylandWindow::Impl {
 	// EnableCursorClip last set; the confine is wanted only while focused.
 	bool cursorVisible = true;
 	nw::CursorShape cursorShape = nw::CursorShape::Arrow;   // SetCursorShape
+
+	// The clipboard is read when it changes, not when it is asked for: the text
+	// arrives as an event later, and GetClipboardText has to answer at once.
+	std::string clipboard;
+	bool clipboardHasText = false;
 	bool clipEnabled = false;
 	bool clipAllowed = true;
 
@@ -687,9 +692,27 @@ void WaylandWindow::HandleEvent(const nw::Event& e)
 		ReassertCursor();
 		break;
 
+	case nw::EventType::ClipboardChanged:
+		s.win->requestClipboardText(e.seat);
+		break;
+
+	case nw::EventType::Clipboard:
+		s.clipboardHasText = !e.error;
+		s.clipboard = s.clipboardHasText ? e.text : std::string();
+		break;
+
+	case nw::EventType::Drop:
+		if (e.error)
+			WLOG_WARN("WaylandWindow: a drop was not taken: %s", e.error.message.c_str());
+		else if (!e.paths.empty()) {
+			int x = 0, y = 0;
+			GetMousePos(&x, &y);
+			s.Events().OnFilesDropped(e.paths, x, y);
+		}
+		break;
+
 	// Deliberately ignored: Activation, OutputsChanged, Preedit,
-	// DeleteSurroundingText, Clipboard*, Drop: features the contract has no
-	// call for.
+	// DeleteSurroundingText: features the contract has no call for.
 	default:
 		break;
 	}
@@ -1054,6 +1077,26 @@ void WaylandWindow::SetCursorShape(PointerShape shape)
 	m_impl->cursorShape = wanted;
 	m_impl->cursorShown = -1;   // the library must be told again
 	ApplyCursorVisibility();
+}
+
+bool WaylandWindow::GetClipboardText(std::string& utf8)
+{
+	utf8.clear();
+	if (!m_impl || !m_impl->win || !m_impl->clipboardHasText)
+		return false;
+	utf8 = m_impl->clipboard;
+	return true;
+}
+
+bool WaylandWindow::SetClipboardText(const std::string& utf8)
+{
+	if (!m_impl || !m_impl->win)
+		return false;
+	if (m_impl->win->setClipboardText(utf8) != nw::RequestResult::Accepted)
+		return false;
+	m_impl->clipboard = utf8;
+	m_impl->clipboardHasText = true;
+	return true;
 }
 
 void WaylandWindow::SetCursorImage(const uint32_t* argb, int w, int h, int hotX, int hotY)

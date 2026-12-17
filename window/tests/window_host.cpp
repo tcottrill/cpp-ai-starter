@@ -13,6 +13,7 @@
 //                            check the pointer and key events
 //     focus-loss-releases    hold a key down, take the foreground away, check
 //                            OnKeyUp arrives before OnFocusChanged(false)
+//     clipboard              a round trip (what was there is put back), and a WM_DROPFILES by hand
 //     cursor-image           SetCursorImage with an image, then nullptr
 //     cursor-shape           SetCursorShape: every shape, an image over it, back to the arrow
 //     cursor-hidden          WindowConfig::cursorVisible = false hides the cursor
@@ -25,6 +26,8 @@
 // pointer back and release everything they pressed on every path out.
 #include <windows.h>
 #include <dwmapi.h>
+#include <shellapi.h>
+#include <shlobj.h>   // DROPFILES
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -379,6 +382,39 @@ void StepCursorImage()
 	}
 }
 
+std::vector<std::string> g_dropped;
+int g_dropX = 0, g_dropY = 0;
+
+void StepClipboard()
+{
+	ISystemWindow& win = GetSystemWindow();
+	// What Explorer sends when two files are dropped.
+	static const wchar_t files[] = L"C:\\a b.mp4\0C:\\\u00e9.srt\0";
+	const HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + sizeof(files));
+	DROPFILES* drop = data ? static_cast<DROPFILES*>(GlobalLock(data)) : nullptr;
+	if (!drop) { Fail("no_memory"); return; }
+	drop->pFiles = sizeof(DROPFILES);
+	drop->pt = { 12, 34 };
+	drop->fWide = TRUE;
+	std::memcpy(reinterpret_cast<char*>(drop) + sizeof(DROPFILES), files, sizeof(files));
+	GlobalUnlock(data);
+	SendMessageW(static_cast<HWND>(win.NativeHandle()), WM_DROPFILES, reinterpret_cast<WPARAM>(data), 0);
+	if (g_dropped.size() != 2 || g_dropped[0] != "C:\\a b.mp4" || g_dropped[1] != "C:\\\xC3\xA9.srt" || g_dropX != 12 || g_dropY != 34) {
+		Fail("the_dropped_files_are_wrong");
+		return;
+	}
+
+	std::string before, now;
+	const bool had = win.GetClipboardText(before);
+	if (!had && CountClipboardFormats() > 0) { Skip("the_clipboard_holds_something_that_is_not_text"); return; }
+	const std::string sent = "window test \xC3\xA9 \xE6\x97\xA5 \xF0\x9F\x98\x80";
+	const bool ok = win.SetClipboardText(sent) && win.GetClipboardText(now) && now == sent;
+	if (had) win.SetClipboardText(before);
+	else if (OpenClipboard(nullptr)) { EmptyClipboard(); CloseClipboard(); }
+	if (!ok) { Fail("the_text_did_not_come_back"); return; }
+	Finish("PASS", "clipboard_round_trip_and_two_files_dropped");
+}
+
 void StepCursorShape()
 {
 	ISystemWindow& win = GetSystemWindow();
@@ -469,6 +505,7 @@ void StepScenario()
 	if (g_scenario == "input") StepInput();
 	else if (g_scenario == "focus-loss-releases") StepFocusLoss();
 	else if (g_scenario == "cursor-image") StepCursorImage();
+	else if (g_scenario == "clipboard") StepClipboard();
 	else if (g_scenario == "cursor-shape") StepCursorShape();
 	else if (g_scenario == "cursor-hidden") StepCursorHidden();
 	else Fail("unknown_scenario");
@@ -500,6 +537,7 @@ struct HostEvents : IWindowEvents {
 		Rec r{ Rec::Focus }; r.flag = focused; g_rec.push_back(r);
 	}
 	void OnResize(int, int) override { if (g_destroying) ++g_lateEvents; }
+	void OnFilesDropped(const std::vector<std::string>& paths, int x, int y) override { g_dropped = paths; g_dropX = x; g_dropY = y; }
 
 	bool OnKeyDown(uint32_t key, bool repeat) override
 	{

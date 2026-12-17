@@ -15,6 +15,7 @@
 #include "linux_private.h"
 #include "sys_window.h"
 #include "x11_cursor.h"
+#include "x11_exchange.h"
 #include "x11_present.h"
 #include "x11_text.h"
 
@@ -55,6 +56,8 @@ public:
 	void GetMousePos(int* x, int* y) const override;
 	void SetCursorImage(const uint32_t* argb, int w, int h, int hotX, int hotY) override;
 	void SetCursorShape(PointerShape shape) override;
+	bool GetClipboardText(std::string& utf8) override;
+	bool SetClipboardText(const std::string& utf8) override;
 
 	void RequestQuit(int exitCode) override;
 	int  ExitCode() const override { return m_exitCode; }
@@ -160,6 +163,7 @@ private:
 	int      m_unknownKeyLog = 0;
 
 	X11Cursor m_cursor;                 // hide, confine, priming, restore (x11_cursor.h)
+	X11Exchange m_exchange;             // clipboard and dropped files (x11_exchange.h)
 	bool m_reportedViewable = false;
 
 	// Caps the repeated logging (AAE's focusLogCount pattern).

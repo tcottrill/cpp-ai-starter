@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -359,6 +360,13 @@ void HelloDemo::DrawViewWindow(int canvasW)
     ui_.EndWindow();
 }
 
+void HelloDemo::NoteDrop(const std::vector<std::string>& paths)
+{
+    moreWidgets_ = true;   // its "Last event" line shows it
+    moreEvent_ = std::to_string(paths.size()) + " file(s) dropped, the first: " + paths.front();
+    LOG_INFO("dropped: %s", moreEvent_.c_str());
+}
+
 void HelloDemo::DrawMoreWidgets()
 {
     if (ui_.BeginMainMenuBar())
@@ -366,7 +374,7 @@ void HelloDemo::DrawMoreWidgets()
         if (ui_.BeginMenu("Program"))
         {
             ui_.MenuItem("Not available", "Ctrl+N", false, false);
-            if (ui_.MenuItem("Quit"))
+            if (ui_.MenuItem("Quit", "Ctrl+Q"))
                 quit_ = true;
             ui_.EndMenu();
         }
@@ -378,6 +386,9 @@ void HelloDemo::DrawMoreWidgets()
         }
         ui_.EndMainMenuBar();
     }
+    // The same keys as beside the menu item: a closed menu submits no items.
+    if (ui_.Shortcut("Ctrl+Q"))
+        quit_ = true;
 
     const unsigned flags = UIWindow_Movable | UIWindow_NoSavedLayout | (resizablePanels_ ? UIWindow_Resizable : 0u);
     ui_.BeginWindow("More widgets", Rect2D(230.f, 44.f, 500.f, 480.f), flags, moreWidgets_);   // with an X
@@ -385,6 +396,10 @@ void HelloDemo::DrawMoreWidgets()
     ui_.SeparatorText("Disabled");
     ui_.Checkbox("Media is open", moreEnabled_);
     ui_.BeginDisabled(!moreEnabled_);
+    if (ui_.RepeatButton("-")) morePosition_ = (std::max)(0.f, morePosition_ - 1.f);   // held: again and again
+    ui_.SameLine();
+    if (ui_.RepeatButton("+")) morePosition_ = (std::min)(90.f, morePosition_ + 1.f);
+    ui_.SameLine();
     ui_.Button("Play");
     ui_.SetItemTooltip("Plays the file");          // also shown while the button is disabled
     ui_.SameLine();
@@ -393,33 +408,38 @@ void HelloDemo::DrawMoreWidgets()
     if (ui_.IsItemDeactivatedAfterEdit()) moreEvent_ = "slider released: seek now";
     ui_.EndDisabled();
 
-    ui_.SeparatorText("Table (drag the header edges)");
-    if (ui_.BeginTable("streams", 4, UITable_Borders | UITable_RowBackground | UITable_Resizable))
+    ui_.SeparatorText("Table (click a header to sort, drag its edge)");
+    if (ui_.BeginTable("streams", 4, UITable_Borders | UITable_RowBackground | UITable_Resizable, 0.f, 150.f))
     {
         static const char* const rows[][4] = {
             { "0: video", "hevc", "", "Main picture" },
-            { "1: audio", "truehd\n7.1, 48000 Hz", "eng", "Surround" },
+            { "1: audio", "truehd, 7.1", "eng", "Surround" },
             { "2: audio", "ac3", "fra", "Version fran\xC3\xA7" "aise, \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E" },
+            { "3: audio", "aac", "deu", "Commentary" },
+            { "4: subtitle", "pgs", "eng", "Full" },
+            { "5: subtitle", "subrip", "spa", "Forced" },
         };
         ui_.TableColumn("Track");
-        ui_.TableColumn("Codec / format");
+        ui_.TableColumn("Codec");
         ui_.TableColumn("Language");
         ui_.TableColumn("Title");
-        ui_.TableHeaderRow();
-        for (int i = 0; i < static_cast<int>(std::size(rows)); ++i)
+        if (ui_.TableHeaderRow(moreSort_, moreDescending_))
+            std::stable_sort(moreOrder_.begin(), moreOrder_.end(), [&](int l, int r) {
+                const int order = std::strcmp(rows[l][moreSort_], rows[r][moreSort_]);
+                return moreDescending_ ? order > 0 : order < 0;
+            });
+        for (const int i : moreOrder_)
         {
             ui_.PushId(i);
             ui_.TableNextRow();
-            ui_.TableNextColumn();
-            ui_.SetNextItemWidth(-1.f);
-            if (ui_.SelectableText("##track", rows[i][0], moreTrack_ == i))
+            if (ui_.TableRowSelectable("##track", moreTrack_ == i))
                 moreTrack_ = i;
             if (ui_.IsItemDoubleClicked())
                 moreEvent_ = std::string("double click on ") + rows[i][0];
-            for (int c = 1; c < 4; ++c)
+            for (int c = 0; c < 4; ++c)
             {
                 ui_.TableNextColumn();
-                ui_.Text(rows[i][c]);
+                ui_.TextShortened(rows[i][c]);
             }
             ui_.PopId();
         }
@@ -438,8 +458,10 @@ void HelloDemo::DrawMoreWidgets()
     ui_.InputTextWithHint("Audio language", "Blank: file default", moreLanguage_);
     if (ui_.IsItemSubmitted())            moreEvent_ = "Enter in the language field";
     else if (ui_.IsItemDeactivatedAfterEdit()) moreEvent_ = "language changed: save now";
+    ui_.InputText("Password", morePassword_, UIField_Password);
+    ui_.InputText("Whole number", moreNumber_, UIField_Integer);
     ui_.DragInt("Manual offset", moreDelay_, 1.f, -10000, 10000, "%+d ms");
-    ui_.Text(("Last event: " + moreEvent_).c_str());
+    ui_.TextShortened(("Last event: " + moreEvent_).c_str());
     ui_.EndWindow();
 }
 

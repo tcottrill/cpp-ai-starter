@@ -67,6 +67,7 @@ set(SHARED_WINDOW_SOURCES
   linux/x11_window.cpp
   linux/x11_present.cpp
   linux/x11_cursor.cpp
+  linux/x11_exchange.cpp
   linux/x11_text.cpp
   linux/x11_input.cpp
   linux/linux_system_settings.cpp

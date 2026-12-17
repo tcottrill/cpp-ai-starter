@@ -177,6 +177,7 @@ namespace
             if (pressed && button == PointerButton::Right)  ++g_in.rightPresses;
             if (pressed && button == PointerButton::Middle) ++g_in.middlePresses;
         }
+        void OnFilesDropped(const std::vector<std::string>& paths, int, int) override { demo_.NoteDrop(paths); }
         void OnPointerWheel(double, double dy) override
         {
             g_in.wheel += static_cast<int>(std::lround(dy * 120.0));
@@ -211,6 +212,8 @@ namespace
                     return true;
                 }
             }
+
+            UIKeyEvents::Push(key, mods, repeat);   // for UIContext::Shortcut
 
             // F5 reloads the skin files that changed on disk (edit hello.skin.json while the
             // program runs, press F5, see the change).

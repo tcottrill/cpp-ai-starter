@@ -27,6 +27,8 @@ Master copy: `shared\window\`. Programs vendor a copy.
   reported down is reported up first. `OnPointerRelative` (unaccelerated
   motion) is part of the contract but Win32 never sends it: use raw input
   through the message hook.
+- The system clipboard (`GetClipboardText`, `SetClipboardText`) and files dropped on
+  the window (`IWindowEvents::OnFilesDropped`).
 - The standard pointers (`SetCursorShape`: arrow, text beam, resize in four
   directions, move), taken from the user's cursor theme.
 - A custom cursor image (`SetCursorImage`, premultiplied ARGB, real system
