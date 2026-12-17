@@ -924,7 +924,9 @@ static inline void UITextInputHandleInput(
 				UITextInput_ReplaceSelection(state, "", false);
 			else if (state.caret > 0)
 			{
-				int prev = UITextInput_Utf8PrevStart(state.text, state.caret);
+				// With Ctrl the word before the caret.
+				int prev = ctrl ? UITextInput_WordLeft(state.text, state.caret)
+					: UITextInput_Utf8PrevStart(state.text, state.caret);
 				state.anchor = prev;
 				UITextInput_ReplaceSelection(state, "", false);
 				state.undo.back().anchor = state.undo.back().caret;
@@ -938,7 +940,8 @@ static inline void UITextInputHandleInput(
 				UITextInput_ReplaceSelection(state, "", false);
 			else if (state.caret < (int)state.text.size())
 			{
-				int next = UITextInput_Utf8NextStart(state.text, state.caret);
+				int next = ctrl ? UITextInput_WordRight(state.text, state.caret)
+					: UITextInput_Utf8NextStart(state.text, state.caret);
 				state.anchor = next;
 				UITextInput_ReplaceSelection(state, "", false);
 				state.undo.back().anchor = state.undo.back().caret;

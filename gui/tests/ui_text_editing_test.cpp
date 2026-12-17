@@ -341,6 +341,24 @@ int main(int argc, char** argv)
 		g_screenTheme.textInputSkin = savedSkin;
 	}
 
+	{
+		UITextInputState words;
+		words.text = "one two  three";
+		words.focused = true;
+		words.caret = words.anchor = (int)words.text.size();
+		const auto press = [&](uint32_t vk) {
+			UIInputState in;
+			in.textEvents.push_back({ UITextInputEvents::EventType::EditKey, vk, UI_KEYMOD_CTRL });
+			UITextInputHandleInput(words, in, rect, Font_GetDefaultHandle(), .016f, false, style, g_uiTheme, false);
+		};
+		press(UIEditKey::Backspace);
+		Check(words.text == "one two  ", "Ctrl+Backspace deletes the word before the caret");
+		words.caret = words.anchor = 0;
+		press(UIEditKey::Delete);
+		Check(words.text.compare(0, 3, "two") == 0 || words.text.compare(0, 4, " two") == 0, "Ctrl+Delete deletes the word after the caret");
+		press('Z');
+		Check(words.text == "one two  ", "and it can be undone");
+	}
 	std::printf("Text editing failures: %d\n", failures);
 	return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

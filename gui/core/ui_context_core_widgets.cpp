@@ -714,6 +714,52 @@ void UIContext::TextWrapped(const char* text, float wrapWidth)
     impl_->TextBlock(text, impl_->theme->bodyText, true, wrapWidth);
 }
 
+std::string UIContext::ShortenText(const char* source, float width, Shorten part) const
+{
+    const auto& c = *impl_;
+    const std::string text = source ? source : "";
+    if (c.Measure(text).x <= width) return text;
+    const std::string dots = "...";
+    std::vector<size_t> starts;   // where each character begins, and the end
+    for (size_t at = 0; at < text.size(); at = NextCharacter(text, at)) starts.push_back(at);
+    starts.push_back(text.size());
+    const auto kept = [&](size_t count)
+    {
+        return part == Shorten::End ? text.substr(0, starts[count]) + dots
+            : dots + text.substr(starts[starts.size() - 1 - count]);
+    };
+    size_t low = 0, high = starts.size() - 1;   // the most characters that fit
+    while (low < high)
+    {
+        const size_t middle = (low + high + 1) / 2;
+        if (c.Measure(kept(middle)).x <= width) low = middle;
+        else high = middle - 1;
+    }
+    std::string result = kept(low);
+    if (part == Shorten::End && low > 0 && text[starts[low] - 1] == ' ')
+        result = text.substr(0, text.find_last_not_of(' ', starts[low] - 1) + 1) + dots;
+    return result;
+}
+
+bool UIContext::TextShortened(const char* source, float width, Shorten part)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, "TextShortened");
+    auto& c = *impl_;
+    const std::string text = source ? source : "";
+    const float natural = c.Measure(text).x;
+    const float room = width > 0.f ? width : (std::max)(0.f,
+        c.nextItemRectSet ? c.nextItemRect.width : c.RightEdge() - c.layouts.back().x);
+    const std::string shown = ShortenText(text.c_str(), room, part);
+    const float height = (std::max)(c.Measure("Ag").y, c.theme->row.height);
+    const Rect2D rect = c.Allocate((std::min)(natural, room), height);
+    if (width <= 0.f) c.ReportNaturalRight(rect.x + natural);   // a table column may grow to it
+    c.lastId = 0;
+    const auto style = UIHelpers_MakeTextStyle(UITextRole::Body, c.Disabled() ? c.theme->disabledText : c.theme->bodyText,
+        UITextAlign::Left, UITextVAlign::Middle, c.theme->textScale, UI_TEXT_CLIP);
+    c.draw.AddText(rect, shown, style);
+    return shown != text;
+}
+
 void UIContext::SeparatorText(const char* label)
 {
     UIContextImpl::InspectionScope inspection(*impl_, label);
@@ -969,7 +1015,7 @@ void UIContext::TableHeaderRow()
         TableNextColumn();
         const auto& labels = c.tables.back().labels;
         const std::string label = static_cast<size_t>(i) < labels.size() ? labels[static_cast<size_t>(i)] : std::string();
-        Text(label.c_str());
+        TextShortened(label.c_str());
     }
 }
 

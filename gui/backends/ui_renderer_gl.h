@@ -45,6 +45,13 @@ public:
     int  GetScreenHeight() const { return screenH_; }
     void SetFramebufferScale(float sx, float sy);
 
+    // Smooth edges on circles, rounded rectangles and slanted lines, and straight
+    // borders and thin lines of whole screen pixels at any framebuffer scale
+    // (core/ui_shapes.h). Off by default: shapes are then drawn exactly as before
+    // this existed. Turn it on once after Init.
+    void SetSmoothShapes(bool enabled) { smoothShapes_ = enabled; }
+    bool SmoothShapes() const { return smoothShapes_; }
+
     void Render(
         const UIDrawList& drawList,
         UIFontSet& fonts,
@@ -115,6 +122,8 @@ private:
     // Framebuffer scale (see SetFramebufferScale). The GL backend
     // inherits the host's window glViewport, so only glScissor needs
     // scaling. 1.0 in the RT pass; window/canvas in the native-res UI pass.
+    bool smoothShapes_ = false;
+    float PixelSize() const { return 2.0f / (fbScaleX_ + fbScaleY_); }   // a screen pixel in UI units
     float fbScaleX_   = 1.0f;
     float fbScaleY_   = 1.0f;
 

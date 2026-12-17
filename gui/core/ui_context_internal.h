@@ -9,6 +9,7 @@
 #include "ui_tooltip.h"
 #include "ui_inspector.h"
 #include "ui_widgets.h"   // UIChrome_TryDrawSkinned (window art)
+#include <unordered_set>
 
 // Window art: ScreenTheme::windowSkin, windowTitleSkin and popupSkin (see screen_theme.h).
 // A slot that is off, or whose art cannot be found, draws nothing here and the caller
@@ -167,6 +168,12 @@ struct UIContextImpl
     std::vector<bool> disabledScopes;
     int disabledDepth = 0;
     bool focusNext = false;
+    bool revealFocus = false;        // the keyboard moved the focus: scroll to the widget
+    const char* itemLabel = nullptr; // of the widget being submitted
+    std::unordered_map<UIId, uint64_t> seenIds;   // the frame each id was last submitted in
+    std::unordered_set<UIId> reportedIds;
+    size_t duplicates = 0, lastDuplicates = 0;
+    bool markDuplicates = false;
     UIId submittedId = 0;
     bool* windowOpen = nullptr;      // BeginWindow's X, taken by BeginStatefulWindow
     struct TableState
@@ -207,6 +214,7 @@ struct UIContextImpl
     const Item* PreviousItem(UIId id) const;
     bool Engaged(const Item& item) const { return active == item.id || (item.text && focus == item.id); }
     void SealItem();
+    void NoteId(UIId id, const Rect2D& rect);   // looks for a second widget with the id
     bool Edited(bool changed);                        // notes a changed value on the last widget and returns it
     void GripInteract(UIId id, const Rect2D& rect);   // Interact that leaves the focus alone
     void TextBlock(const char* text, const Vec4& color, bool wrap, float wrapWidth);
@@ -254,6 +262,7 @@ struct UIContextImpl
         bool enabled = false;
         InspectionScope(UIContextImpl& c, const char* name) : context(c), label(name)
         {
+            c.itemLabel = name;
             enabled = c.inspector && c.inspector->Enabled() && !c.inspector->Frozen();
             if (!enabled) return;
             id = c.owner.GetId(name);

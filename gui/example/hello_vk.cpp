@@ -71,6 +71,7 @@ namespace
             fontBackend_ = winfont::UseVK(ctx_);
             if (!fontBackend_ || !renderer_.Init(ctx_))
                 return false;
+            renderer_.SetSmoothShapes(true);
             return true;
         }
 

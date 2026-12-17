@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui_renderer_gl.h"
+#include "ui_shapes.h"
 #include "ui_draw_batch.h"
 #include "ui_draw_gpu_stats.h"
 
@@ -619,8 +620,9 @@ void UIRendererGL::ApplyCurrentClip()
 // Primitive builders
 // =============================================================================
 
-void UIRendererGL::AddFilledRect(const Rect2D& rect, const Vec4& color)
+void UIRendererGL::AddFilledRect(const Rect2D& asked, const Vec4& color)
 {
+    const Rect2D rect = smoothShapes_ ? UIShapes::SnapThinRect(asked, PixelSize()) : asked;
     const float x0 = rect.x;
     const float y0 = rect.y;
     const float x1 = rect.x + rect.width;
@@ -666,6 +668,7 @@ void UIRendererGL::AddFilledRoundRect(const Rect2D& rect, const Vec4& top,
 {
     if (rect.width <= 0.0f || rect.height <= 0.0f) return;
     if (radius <= 0.5f) { AddFilledRectGradient(rect, top, bottom); return; }
+    if (smoothShapes_) { UIShapes::RoundRect(primitiveVerts_, UIShapes::SnapFrame(rect, PixelSize()), top, bottom, radius, PixelSize()); return; }
 
     std::vector<Vec2> p;
     UIBuildRoundRectPerimeter(rect, radius, 4, p);
@@ -699,6 +702,7 @@ void UIRendererGL::AddRoundRectBorder(const Rect2D& rect, const Vec4& color,
 {
     if (thickness <= 0.0f || rect.width <= 0.0f || rect.height <= 0.0f) return;
     if (radius <= 0.5f) { AddBorderRect(rect, color, thickness); return; }
+    if (smoothShapes_) { UIShapes::RoundRectBorder(primitiveVerts_, UIShapes::SnapFrame(rect, PixelSize()), color, UIShapes::SnapThickness(thickness, PixelSize()), radius, PixelSize()); return; }
 
     const float t = thickness;
     Rect2D ir(rect.x + t, rect.y + t, rect.width - 2.0f * t, rect.height - 2.0f * t);
@@ -720,12 +724,13 @@ void UIRendererGL::AddRoundRectBorder(const Rect2D& rect, const Vec4& color,
     }
 }
 
-void UIRendererGL::AddBorderRect(const Rect2D& rect, const Vec4& color, float thickness)
+void UIRendererGL::AddBorderRect(const Rect2D& asked, const Vec4& color, float thickness)
 {
+    const Rect2D rect = smoothShapes_ ? UIShapes::SnapFrame(asked, PixelSize()) : asked;
     if (thickness <= 0.0f || rect.width <= 0.0f || rect.height <= 0.0f)
         return;
 
-    const float t = thickness;
+    const float t = smoothShapes_ ? UIShapes::SnapThickness(thickness, PixelSize()) : thickness;
 
     Rect2D top(rect.x, rect.y, rect.width, t);
     Rect2D bottom(rect.x, rect.y + rect.height - t, rect.width, t);
@@ -742,6 +747,12 @@ void UIRendererGL::AddLineRect(const Vec2& p0, const Vec2& p1, const Vec4& color
 {
     if (thickness <= 0.0f)
         return;
+
+    if (smoothShapes_ && UIShapes::IsSlanted(p0, p1))
+    {
+        UIShapes::Line(primitiveVerts_, p0, p1, color, thickness, PixelSize());
+        return;
+    }
 
     Vec2 d = p1 - p0;
     const float len2 = d.x * d.x + d.y * d.y;
@@ -793,6 +804,7 @@ void UIRendererGL::AddFilledCircle(const Vec2& center, float radius, const Vec4&
     if (radius <= 0.0f)
         return;
 
+    if (smoothShapes_) { UIShapes::Circle(primitiveVerts_, center, radius, color, segments > 0 ? PickCircleSegments(radius, segments) : 0, PixelSize()); return; }
     const int n = PickCircleSegments(radius, segments);
     const float twoPi = 6.2831853f;
     const float step = twoPi / (float)n;
@@ -826,6 +838,7 @@ void UIRendererGL::AddCircleBorder(const Vec2& center, float radius, const Vec4&
         return;
 
     const float inner = (thickness >= radius) ? 0.0f : (radius - thickness);
+    if (smoothShapes_) { UIShapes::CircleBorder(primitiveVerts_, center, radius, color, thickness, segments > 0 ? PickCircleSegments(radius, segments) : 0, PixelSize()); return; }
     const int n = PickCircleSegments(radius, segments);
     const float twoPi = 6.2831853f;
     const float step = twoPi / (float)n;

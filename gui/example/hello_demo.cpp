@@ -428,6 +428,8 @@ void HelloDemo::DrawMoreWidgets()
 
     ui_.SeparatorText("Text");
     ui_.TextWrapped("Wrapped text breaks at the edge of the window. Drag the corner to see it; a name such as C:/media/a##b.mp4 is shown as it is.");
+    if (ui_.TextShortened("C:/media/Films/A very long folder name that does not fit in a narrow window/The film (2026).mkv", 0.f, UIContext::Shorten::Start))
+        ui_.SetItemTooltip("C:/media/Films/A very long folder name that does not fit in a narrow window/The film (2026).mkv");
     ui_.TextDisabled("Grey text");
     ui_.SameLine();
     ui_.TextColored(Vec4(1.f, .22f, .16f, 1.f), "and a warning");

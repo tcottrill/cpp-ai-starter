@@ -117,6 +117,14 @@ public:
     // right edge of the window, child, column or cell when it is 0. In a popup or an
     // auto-sized window, which takes its width from its contents, 0 asks for up to 480.
     void TextWrapped(const char* text, float wrapWidth = 0.f);
+    // What to leave out of a text that is too long: its end, or its start (a path, where the
+    // file name matters most). "..." stands in its place.
+    enum class Shorten { End, Start };
+    // One line kept to `width` (0: to the right edge), shortened when it does not fit.
+    // Returns true when something was left out, to offer a tooltip with the whole text.
+    bool TextShortened(const char* text, float width = 0.f, Shorten part = Shorten::End);
+    // The shortened text itself, for your own drawing.
+    std::string ShortenText(const char* text, float width, Shorten part = Shorten::End) const;
 
     // Widgets up to EndDisabled are drawn in the theme's disabled look and take no pointer,
     // keyboard or controller input; a focused one loses the focus. Scrolling still works.
@@ -259,6 +267,12 @@ public:
     void NextColumn();
     void EndColumns();
     Rect2D LastItemRect() const;
+    // Two widgets with the same name in the same place (loop bodies without PushId) share
+    // their state and answer for each other. Each such name is logged once; this is how many
+    // widgets of the last finished frame had the id of an earlier one.
+    size_t DuplicateIds() const;
+    // Draws a red frame around them. Off by default.
+    void MarkDuplicateIds(bool enabled);
     UIId LastItemId() const;
     struct ListClipper { int begin = 0, end = 0; };
     // Advances to the first visible row. EndList accounts for skipped tail rows.
@@ -266,9 +280,12 @@ public:
     void EndList(int count, float rowHeight);
 
     void OpenPopup(UIId id);
+    // Opens it at the pointer instead of below the last widget, as a right-click menu does.
+    void OpenPopupAtPointer(UIId id);
     bool BeginPopup(UIId id);
     bool BeginPopupModal(UIId id, const char* title);
     void EndPopup();
+    // A right click on the last widget opens it, at the pointer.
     bool BeginPopupContextItem(const char* id = "context");
     void CloseCurrentPopup();
     bool IsPopupOpen(UIId id) const;

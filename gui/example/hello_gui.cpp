@@ -91,6 +91,7 @@ namespace
     {
         int  x = -10000, y = -10000;       // client pixels; far away while the pointer is outside
         bool left = false, right = false, middle = false;
+        uint32_t leftPresses = 0, rightPresses = 0, middlePresses = 0;   // so a quick tap is not lost
         int  wheel = 0;                    // running counter, 120 per notch
         bool focused = true;
         bool assumeFocused = false;        // the input script feeds events by hand, whatever has the focus
@@ -107,6 +108,9 @@ namespace
         s.leftDown = g_in.left;
         s.rightDown = g_in.right;
         s.middleDown = g_in.middle;
+        s.leftPresses = g_in.leftPresses;
+        s.rightPresses = g_in.rightPresses;
+        s.middlePresses = g_in.middlePresses;
         s.wheelAccum = g_in.wheel;
         s.clientWidth = ws.clientWidth;
         s.clientHeight = ws.clientHeight;
@@ -169,6 +173,9 @@ namespace
             if (button == PointerButton::Left)   g_in.left = pressed;
             if (button == PointerButton::Right)  g_in.right = pressed;
             if (button == PointerButton::Middle) g_in.middle = pressed;
+            if (pressed && button == PointerButton::Left)   ++g_in.leftPresses;
+            if (pressed && button == PointerButton::Right)  ++g_in.rightPresses;
+            if (pressed && button == PointerButton::Middle) ++g_in.middlePresses;
         }
         void OnPointerWheel(double, double dy) override
         {
@@ -882,6 +889,10 @@ namespace
             inputSteps_.push_back([this]() { Press(); });
             inputSteps_.push_back([this]() { Release(); });
             Check([this]() { return demo_.Clicks() == 1; }, "a click on the skinned button counted once");
+            // A tap: pressed and released before the next frame is drawn.
+            inputSteps_.push_back([this]() { Press(); Release(); });
+            Check([this]() { return demo_.Clicks() == 2; }, "a press and release within one frame is a click");
+            Check([this]() { return demo_.Context().DuplicateIds() == 0; }, "no two widgets share an id");
             // A checkbox: starts checked, one click clears it.
             inputSteps_.push_back([this, rects]() { Aim(rects().check); });
             inputSteps_.push_back([this]() { Press(); });

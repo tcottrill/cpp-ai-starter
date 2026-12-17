@@ -38,6 +38,7 @@ namespace
             fontBackend_ = winfont::UseGL();
             if (!fontBackend_ || !renderer_.Init())
                 return false;
+            renderer_.SetSmoothShapes(true);
             contextUp_ = true;
             return true;
         }

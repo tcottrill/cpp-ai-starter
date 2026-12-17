@@ -29,6 +29,13 @@ struct UIInputSample
     bool focused = true;
     uint32_t keyMods = 0;
     double timeSeconds = 0.0;
+    // How often each button has gone down since the program started: count every press
+    // in the window's button event. Then a press and release between two frames (a tap on
+    // a touch screen or pad, or any click while a frame takes long) is still a click.
+    // Left at 0, only what the buttons are at the moment of the sample is seen.
+    uint32_t leftPresses = 0;
+    uint32_t rightPresses = 0;
+    uint32_t middlePresses = 0;
 };
 using UIInputSampler = UIInputSample (*)(bool asOpenGLCoords);
 void UIInput_SetSampler(UIInputSampler sampler);
@@ -147,6 +154,7 @@ struct UIInputState
 	bool prevLeftDown = false;
 	bool prevRightDown = false;
 	bool prevMiddleDown = false;
+	uint32_t seenPresses[3] = {};   // left, right, middle: presses already handed out
 
 	int rawWheelLast = 0;
 	UICoordinates::Tracker coordinates;

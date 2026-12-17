@@ -67,6 +67,13 @@ public:
     int  GetScreenHeight() const { return screenH_; }
     void SetFramebufferScale(float sx, float sy);
 
+    // Smooth edges on circles, rounded rectangles and slanted lines, and straight
+    // borders and thin lines of whole screen pixels at any framebuffer scale
+    // (core/ui_shapes.h). Off by default: shapes are then drawn exactly as before
+    // this existed. Turn it on once after Init.
+    void SetSmoothShapes(bool enabled) { smoothShapes_ = enabled; }
+    bool SmoothShapes() const { return smoothShapes_; }
+
     // Called by the host once per frame, before the first Render.
     void SetFrameContext(VkContext& ctx, VkCommandBuffer cmd,
         uint32_t imageIndex, uint32_t frameIndex);
@@ -175,6 +182,8 @@ private:
     // Framebuffer scale (see SetFramebufferScale). 1.0 in the RT
     // pass; window/canvas in the native-resolution UI pass. Applied to the
     // viewport (BeginRenderPass) and scissor (ApplyScissorForClip).
+    bool smoothShapes_ = false;
+    float PixelSize() const { return 2.0f / (fbScaleX_ + fbScaleY_); }   // a screen pixel in UI units
     float fbScaleX_      = 1.0f;
     float fbScaleY_      = 1.0f;
 

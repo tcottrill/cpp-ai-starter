@@ -61,7 +61,10 @@ void UIContext::Begin(float dt)
     p.tooltip.BeginFrame();
     ++frame_; p.dt=std::max(0.f,dt); p.draw.Clear(); p.hot=0; p.lastId=0;
     if (p.inspector && p.inspector->Enabled() && !p.inspector->DeferredCapture()) p.inspector->BeginFrame();
-    p.consumed=p.input->inputConsumed;
+    p.consumed=p.input->inputConsumed; p.revealFocus=false;
+    p.lastDuplicates=p.duplicates; p.duplicates=0;
+    if(frame_%1024==0)
+        for(auto it=p.seenIds.begin();it!=p.seenIds.end();) { if(it->second+1<frame_) it=p.seenIds.erase(it); else ++it; }
     p.items.clear(); p.layouts.clear(); p.popupScopes.clear(); p.scope=0;
     p.ids.resize(1); p.menuBar=false;
     p.labelWidths.clear();
@@ -177,6 +180,8 @@ bool UIContextImpl::Interact(UIId id, const Rect2D& rect, bool text, bool horizo
     SealItem();
     items.push_back({id,scope,rect,text,horizontal,vertical,currentWindow}); lastId=id; last=rect;
     items.back().skipNav=Disabled();
+    NoteId(id,rect);
+    if(revealFocus && focus==id) { revealFocus=false; owner.ScrollToItem(); }
     if(Disabled() && active==id) active=0;   // disabled while it was pressed
     if(focusNext) { focusNext=false; if(!Disabled()) { focus=id; focusedWindow=currentWindow; } }
     if(!Allowed()) return false;
@@ -227,6 +232,7 @@ void UIContextImpl::Navigate()
         auto it=std::find(candidates.begin(),candidates.end(),focus);
         int index=it==candidates.end() ? (direction>0 ? -1 : 0) : (int)(it-candidates.begin());
         focus=candidates[(index+direction+(int)candidates.size())%candidates.size()];
+        revealFocus=true;
         current=std::find_if(previous.begin(),previous.end(),[&](const Item& i){return i.id==focus;});
         if (current != previous.end())
             focusedWindow = current->window;
@@ -410,6 +416,10 @@ UIContext::ListClipper UIContext::ClipList(int count,float rowHeight)
     if(count<=0 || rowHeight<=0) return {};
     int first=std::clamp((int)std::floor((l.bounds.y-l.y)/rowHeight),0,count);
     int last=std::clamp((int)std::ceil((l.bounds.y+l.bounds.height-l.y)/rowHeight),first,count);
+    // With the focus in this list the rows just outside are submitted too, so the keyboard
+    // can step onto them; the list then scrolls to the focused one.
+    if(l.child && p.focus)
+        if(const auto* focused=p.PreviousItem(p.focus)) if(focused->scope==l.id) { first=std::max(0,first-1); last=std::min(count,last+1); }
     l.y+=first*rowHeight; l.rowBottom=l.y; return {first,last};
 }
 void UIContext::EndList(int count,float rowHeight)
@@ -435,6 +445,13 @@ void UIContext::OpenPopup(UIId id)
     UIContextImpl::Popup popup; popup.id=id; popup.parent=parent; popup.anchor=p.last; popup.restoreFocus=p.focus;
     popup.opened=frame_; p.Place(popup);
     p.popups.push_back(popup); p.focus=0; p.active=0; p.input->inputConsumed=true;
+}
+void UIContext::OpenPopupAtPointer(UIId id)
+{
+    auto& p=*impl_; const Rect2D last=p.last;
+    p.last=Rect2D((float)p.input->mouse.pos.x,(float)p.input->mouse.pos.y,0.f,0.f);
+    OpenPopup(id);
+    p.last=last;
 }
 // Sizes a popup from its contents as measured by the previous EndPopup (an
 // estimate until then) and places it: modals centred, others at their anchor
@@ -525,7 +542,7 @@ void UIContext::EndPopup()
 bool UIContext::BeginPopupContextItem(const char* id)
 {
     const auto popupId=GetId(id); auto& p=*impl_;
-    if(p.Allowed() && p.Hover(p.last) && p.input->mouse.rightPressed) OpenPopup(popupId);
+    if(p.Allowed() && p.Hover(p.last) && p.input->mouse.rightPressed) OpenPopupAtPointer(popupId);
     return BeginPopup(popupId);
 }
 void UIContext::CloseCurrentPopup()
@@ -639,6 +656,16 @@ const UIContextImpl::Item* UIContextImpl::PreviousItem(UIId id) const
     for(const auto& item:previous) if(item.id==id) return &item;
     return nullptr;
 }
+void UIContextImpl::NoteId(UIId id,const Rect2D& rect)
+{
+    uint64_t& seen=seenIds[id];
+    if(seen!=owner.frame_) { seen=owner.frame_; return; }
+    ++duplicates;
+    if(markDuplicates) draw.AddBorder(rect,Vec4(1.f,.02f,.02f,1.f),2.f,UIDrawLayer::ContentFront,100);
+    if(reportedIds.insert(id).second)
+        LOG_WARN("gui: two widgets have the same id (\"%s\"); put PushId / PopId around them or give one a \"##name\"",
+            itemLabel ? itemLabel : "");
+}
 // Fixes what the newest widget ended this frame as, before a later one can take the focus.
 void UIContextImpl::SealItem()
 {
@@ -662,6 +689,8 @@ void UIContextImpl::GripInteract(UIId id,const Rect2D& rect)
     items.back().skipNav=true;
     if(focus==id) { focus=keepFocus==id ? 0 : keepFocus; if(focus) focusedWindow=keepWindow; }
 }
+size_t UIContext::DuplicateIds() const { return impl_->lastDuplicates; }
+void UIContext::MarkDuplicateIds(bool enabled) { impl_->markDuplicates=enabled; }
 bool UIContext::IsItemHovered(bool evenDisabled) const { return impl_->Hover(impl_->last,evenDisabled); }
 bool UIContext::IsItemFocused() const { return impl_->lastId && impl_->focus==impl_->lastId && !impl_->Disabled(); }
 bool UIContext::IsItemActive() const { const auto* item=impl_->CurrentItem(); return item && impl_->Engaged(*item); }

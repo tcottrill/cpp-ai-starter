@@ -78,6 +78,33 @@ int main()
     assert(input.mouse.leftDoubleClicked);
     input.Reset();
     assert(input.keyMods == 0 && !input.mouse.leftDoubleClicked);
+
+    // A press and release between two frames is still a click, one frame long.
+    sample = UIInputSample{};
+    sample.clientWidth = sample.clientHeight = 100;
+    sample.leftPresses = 7;   // the program has been running for a while
+    UIInputState taps;
+    taps.BeginFrame();
+    assert(!taps.mouse.leftDown && !taps.mouse.leftPressed);
+    sample.leftPresses = 8;
+    taps.BeginFrame();
+    assert(taps.mouse.leftPressed && taps.mouse.leftDown && !taps.mouse.leftReleased);
+    taps.BeginFrame();
+    assert(!taps.mouse.leftPressed && !taps.mouse.leftDown && taps.mouse.leftReleased);
+    taps.BeginFrame();
+    assert(!taps.mouse.leftPressed && !taps.mouse.leftReleased);
+    // An ordinary press and hold is seen once.
+    sample.leftPresses = 9; sample.leftDown = true;
+    taps.BeginFrame(); assert(taps.mouse.leftPressed);
+    taps.BeginFrame(); assert(!taps.mouse.leftPressed && taps.mouse.leftDown);
+    // Released and pressed again between two frames: the first press ends, then the second starts.
+    sample.leftPresses = 10;
+    taps.BeginFrame(); assert(taps.mouse.leftReleased && !taps.mouse.leftDown);
+    taps.BeginFrame(); assert(taps.mouse.leftPressed && taps.mouse.leftDown);
+    // Presses made while the window did not have the focus are not replayed.
+    sample.leftPresses = 15; sample.leftDown = false; sample.focused = false;
+    taps.BeginFrame(); sample.focused = true; taps.BeginFrame(); taps.BeginFrame();
+    assert(!taps.mouse.leftDown && !taps.mouse.leftPressed);
     UIInput_SetSampler(nullptr);
     UIPlatform_Set(nullptr);
     assert(UIPlatform_Get()->GetClipboardText(text) && text == u8"clipboard \u03bb \U0001f600");

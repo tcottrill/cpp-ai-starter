@@ -478,7 +478,8 @@ bool UIContext::SelectableText(const char* label, const char* shown, bool select
     const bool clicked = c.Interact(GetId(label), rect);
     UIEmit_StatefulRect(c.draw, rect, Visual(c, selected), c.theme->row.colors, c.theme->row.borderThickness,
         UIDrawLayer::ContentBack, 0, UIDrawLayer::ContentFront, 0);
-    c.Text(UIHelpers_ApplyPadding(rect, UIEdgeSizes(p.left, 0, p.right, 0)), text, selected);
+    const Rect2D inner = UIHelpers_ApplyPadding(rect, UIEdgeSizes(p.left, 0, p.right, 0));
+    c.Text(inner, inner.width > 0.f ? ShortenText(text.c_str(), inner.width + .5f) : text, selected);
     return clicked;
 }
 

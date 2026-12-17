@@ -4,6 +4,7 @@
 #include "ui_context.h"
 #include "ui_text_input.h"
 #include "ui_tooltip.h"
+#include "ui_shapes.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -973,6 +974,164 @@ namespace
         Check(!open, "the X in the title bar closes the window");
         frame(700, 500);
     }
+
+    void RoundTwo()
+    {
+        // ---- duplicate names ----
+        {
+            Screen f;
+            bool same = true;
+            int clicks = 0;
+            f.body = [&] {
+                for (int i = 0; i < 3; ++i)
+                {
+                    if (!same) f.ui.PushId(i);
+                    clicks += f.ui.Button("Delete");
+                    if (!same) f.ui.PopId();
+                }
+            };
+            f.Idle(); f.Idle();
+            Check(f.ui.DuplicateIds() == 2, "widgets with the same name in one place are counted");
+            same = false; f.Idle(); f.Idle();
+            Check(f.ui.DuplicateIds() == 0, "PushId around them makes them different");
+        }
+        // ---- shortened text ----
+        {
+            Screen f;
+            const std::string name = "A very long film title that does not fit (2026).mkv";
+            bool cut = false, fits = true;
+            float room = 160.f;
+            f.body = [&] {
+                cut = f.ui.TextShortened(name.c_str(), room);
+                fits = f.ui.TextShortened("short", room);
+                f.ui.SetNextItemWidth(150.f);
+                f.ui.SelectableText("##row", name.c_str());
+            };
+            f.Idle();
+            const std::string end = f.ui.ShortenText(name.c_str(), room), start = f.ui.ShortenText(name.c_str(), room, UIContext::Shorten::Start);
+            Check(cut && !fits && f.Find(end.c_str()), "a text too long for its place is shortened, a short one is not");
+            Check(end.size() > 8 && end.substr(end.size() - 3) == "..." && name.compare(0, end.size() - 3, end, 0, end.size() - 3) == 0 &&
+                f.ui.CalcTextSize(end.c_str()).x <= room, "the end is replaced by dots and the rest fits");
+            Check(start.substr(0, 3) == "..." && start.substr(start.size() - 4) == ".mkv" && f.ui.CalcTextSize(start.c_str()).x <= room,
+                "a path can lose its start instead");
+            Check(f.ui.ShortenText("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", 30.f).find("\xC3.") == std::string::npos,
+                "a character is never cut in half");
+            bool row = false;
+            for (const auto& cmd : f.ui.DrawList().Commands())
+                row = row || (cmd.type == UIDrawCommandType::Text && cmd.text.text.size() < name.size() - 4 && cmd.text.text != end &&
+                    cmd.text.text.compare(0, 6, "A very") == 0);
+            Check(row, "a row too narrow for its text shows it shortened");
+        }
+        // ---- a right-click menu opens at the pointer ----
+        {
+            Screen f;
+            Rect2D wide;
+            f.body = [&] {
+                f.ui.SetNextItemWidth(600.f);
+                f.ui.Selectable("Row");
+                wide = f.ui.LastItemRect();
+                if (f.ui.BeginPopupContextItem()) { f.ui.MenuItem("Remove"); f.ui.EndPopup(); }
+            };
+            f.Idle();
+            f.Reset(); f.input.mouse.pos = { 400, (int)wide.y + 5 }; f.input.mouse.rightPressed = f.input.mouse.anyPressed = true; f.Frame();
+            f.Reset(); f.input.mouse.pos = { 400, (int)wide.y + 5 }; f.Frame(); f.Frame();
+            const auto* item = f.Find("Remove");
+            Check(item && item->rect.x >= 400.f && item->rect.x < 440.f && item->rect.y < wide.y + 40.f, "a right-click menu opens at the pointer");
+        }
+        // ---- the focus stays in view ----
+        {
+            Screen f;
+            Rect2D list, focused;
+            bool clipped = false;
+            f.body = [&] {
+                list = Rect2D(0, 0, 0, 0);
+                f.ui.BeginChild("list", Vec2(300, 120));
+                const auto row = [&](int i) {
+                    f.ui.PushId(i);
+                    f.ui.Selectable("Row");
+                    if (f.ui.IsItemFocused()) focused = f.ui.LastItemRect();
+                    f.ui.PopId();
+                };
+                if (clipped)
+                {
+                    const float stride = 40.f;
+                    const auto rows = f.ui.ClipList(100, stride);
+                    for (int i = rows.begin; i < rows.end; ++i) row(i);
+                    f.ui.EndList(100, stride);
+                }
+                else for (int i = 0; i < 30; ++i) row(i);
+                f.ui.EndChild();
+            };
+            f.Idle();
+            for (int i = 0; i < 20; ++i) f.Nav(UINavigationKey::Down);
+            f.Idle(); f.Idle();
+            const float top = g_uiTheme.panel.titleHeight;
+            Check(focused.y >= 0.f && focused.y + focused.height <= top + 200.f, "a list scrolls to the row the keyboard moved to");
+            clipped = true;
+            Screen g;
+            g.body = f.body;
+            int at = -1;
+            g.body = [&] {
+                g.ui.BeginChild("long", Vec2(300, 120));
+                const auto rows = g.ui.ClipList(100, 40.f);
+                for (int i = rows.begin; i < rows.end; ++i)
+                {
+                    g.ui.PushId(i);
+                    g.ui.SetNextItemRect(Rect2D(20, g.ui.CurrentScrollY() * 0.f + 60.f + i * 40.f - g.ui.CurrentScrollY(), 200, 36));
+                    g.ui.Selectable("Row");
+                    if (g.ui.IsItemFocused()) at = i;
+                    g.ui.PopId();
+                }
+                g.ui.EndList(100, 40.f);
+                g.ui.EndChild();
+            };
+            g.Idle();
+            for (int i = 0; i < 12; ++i) g.Nav(UINavigationKey::Down);
+            Check(at >= 10, "the keyboard can walk past the visible rows of a clipped list");
+        }
+        // ---- smooth shapes ----
+        {
+            struct V { float x, y, r, g, b, a; };
+            const auto coverage = [](const std::vector<V>& v, float px, float py) {   // at one point, summed over triangles
+                float best = 0.f;
+                for (size_t i = 0; i + 2 < v.size(); i += 3)
+                {
+                    const V &a = v[i], &b = v[i + 1], &c = v[i + 2];
+                    const float d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+                    if (std::abs(d) < 1e-7f) continue;
+                    const float u = ((b.y - c.y) * (px - c.x) + (c.x - b.x) * (py - c.y)) / d;
+                    const float w = ((c.y - a.y) * (px - c.x) + (a.x - c.x) * (py - c.y)) / d;
+                    if (u >= -1e-4f && w >= -1e-4f && u + w <= 1.0001f) best = (std::max)(best, u * a.a + w * b.a + (1 - u - w) * c.a);
+                }
+                return best;
+            };
+            const Vec4 white(1, 1, 1, 1);
+            std::vector<V> v;
+            UIShapes::RoundRect(v, Rect2D(10, 10, 40, 20), white, white, 6.f, 1.f);
+            Check(coverage(v, 30, 20) > .999f && coverage(v, 30, 10.5f) > .999f && coverage(v, 30, 9.5f) < .001f,
+                "a straight edge on a pixel border stays sharp");
+            const float corner = coverage(v, 11.5f, 11.5f);
+            Check(corner > .05f && corner < .95f, "a pixel on the curve is partly covered");
+            v.clear();
+            UIShapes::RoundRectBorder(v, Rect2D(10, 10, 40, 20), white, 1.f, 6.f, 1.f);
+            Check(coverage(v, 30, 10.5f) > .99f && coverage(v, 30, 11.5f) < .01f && coverage(v, 30, 20) < .001f, "a one pixel round border is one pixel wide");
+            v.clear();
+            UIShapes::Circle(v, Vec2(20, 20), 8.f, white, 0, 1.f);
+            Check(coverage(v, 20, 20) > .999f && coverage(v, 20, 12.f) > .4f && coverage(v, 20, 12.f) < .6f, "half a pixel of a circle's edge is half covered");
+            v.clear();
+            UIShapes::Line(v, Vec2(0, 0), Vec2(30, 20), white, 2.f, 1.f);
+            Check(coverage(v, 15, 10) > .999f && !v.empty() && UIShapes::IsSlanted(Vec2(0, 0), Vec2(3, 2)) && !UIShapes::IsSlanted(Vec2(0, 0), Vec2(3, 0)), "a slanted line is covered in its middle");
+            bool whole = true;
+            for (int i = 0; i < 20; ++i)   // a one unit line at 75% and 150%
+                for (const float scale : { .75f, 1.5f })
+                {
+                    const Rect2D r = UIShapes::SnapThinRect(Rect2D((float)i, 5.f, 1.f, 50.f), 1.f / scale);
+                    const float left = r.x * scale, width = r.width * scale;
+                    whole = whole && std::abs(left - std::round(left)) < .01f && std::abs(width - (scale < 1.f ? 1.f : 2.f)) < .01f && Near(r.height, 50.f);
+                }
+            Check(whole, "a thin line has the same whole number of pixels wherever it is");
+        }
+    }
 }
 int main(int argc, char** argv)
 {
@@ -981,7 +1140,7 @@ int main(int argc, char** argv)
     g_uiFonts.ui = Font_GetDefaultHandle();
     Trees(); Multiline(); LabelColumnsAndFloatingFill(); RadioAndImages(); Lists(); ScrollingMultiSelect(); Tabs(); Combo(); TooltipAndProgress();
     ColumnsWithComboAndTabs();
-    DisabledWidgets(); PlainText(); ItemState(); NumbersWithLimits(); FocusAndScroll(); Tables(); MainMenuAndClose();
+    DisabledWidgets(); PlainText(); ItemState(); NumbersWithLimits(); FocusAndScroll(); Tables(); MainMenuAndClose(); RoundTwo();
     std::printf("Core widgets: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

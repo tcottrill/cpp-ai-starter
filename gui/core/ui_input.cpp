@@ -5,6 +5,20 @@
 namespace
 {
     UIInputSampler sampler = nullptr;
+
+    // The button as this frame sees it. Presses the program has counted but no frame has
+    // shown yet are handed out one at a time: down in one frame, up in the next.
+    bool ButtonDown(bool down, uint32_t presses, uint32_t& seen, bool before, bool focused)
+    {
+        if (!focused || presses < seen)
+            seen = presses;
+        if (presses == seen)
+            return down;
+        if (before)
+            return false;   // the press before this one ends first
+        ++seen;
+        return true;
+    }
 }
 
 void UIInput_SetSampler(UIInputSampler value)
@@ -33,6 +47,9 @@ void UIInputState::BeginFrame(bool asOpenGLCoords, int logicalW, int logicalH)
 		prevLeftDown = ms.leftDown;
 		prevRightDown = ms.rightDown;
 		prevMiddleDown = ms.middleDown;
+		seenPresses[0] = ms.leftPresses;
+		seenPresses[1] = ms.rightPresses;
+		seenPresses[2] = ms.middlePresses;
 
 		rawWheelLast = ms.wheelAccum;
 		initialized = true;
@@ -50,9 +67,9 @@ void UIInputState::BeginFrame(bool asOpenGLCoords, int logicalW, int logicalH)
 	mouse.coordinatesChanged = motion.mappingChanged;
 	mouse.moved = (mouse.dx != 0) || (mouse.dy != 0);
 
-	mouse.leftDown = ms.leftDown;
-	mouse.rightDown = ms.rightDown;
-	mouse.middleDown = ms.middleDown;
+	mouse.leftDown = ButtonDown(ms.leftDown, ms.leftPresses, seenPresses[0], prevLeftDown, ms.focused);
+	mouse.rightDown = ButtonDown(ms.rightDown, ms.rightPresses, seenPresses[1], prevRightDown, ms.focused);
+	mouse.middleDown = ButtonDown(ms.middleDown, ms.middlePresses, seenPresses[2], prevMiddleDown, ms.focused);
 
 	mouse.leftPressed = (mouse.leftDown && !prevLeftDown);
 	mouse.rightPressed = (mouse.rightDown && !prevRightDown);
