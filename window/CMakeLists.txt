@@ -118,6 +118,11 @@ if(SHARED_WINDOW_BUILD_TESTS)
   sw_add_test(linux_monitor_order_test)
   sw_add_test(linux_args_test)
 
+  # Clipboard and dropped files against a second X11 program. It replaces the
+  # clipboard of the display it runs on: use xvfb-run.
+  sw_add_test(x11_exchange_test)
+  set_tests_properties(x11_exchange_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+
   # The smallest Linux program on the module (the README points at it): built
   # to prove the pieces fit, never run by ctest.
   add_executable(linux_example tests/linux_example_main.cpp)
