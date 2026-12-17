@@ -1022,7 +1022,8 @@ namespace
                     cmd.text.text.compare(0, 6, "A very") == 0);
             Check(row, "a row too narrow for its text shows it shortened");
         }
-        // ---- a right-click menu opens at the pointer ----
+        // ---- a right-click menu opens below its widget, or at the pointer when asked ----
+        for (const bool atPointer : { false, true })
         {
             Screen f;
             Rect2D wide;
@@ -1030,13 +1031,15 @@ namespace
                 f.ui.SetNextItemWidth(600.f);
                 f.ui.Selectable("Row");
                 wide = f.ui.LastItemRect();
+                if (atPointer && f.ui.IsItemHovered() && f.input.mouse.rightPressed) f.ui.OpenPopupAtPointer(f.ui.GetId("context"));
                 if (f.ui.BeginPopupContextItem()) { f.ui.MenuItem("Remove"); f.ui.EndPopup(); }
             };
             f.Idle();
             f.Reset(); f.input.mouse.pos = { 400, (int)wide.y + 5 }; f.input.mouse.rightPressed = f.input.mouse.anyPressed = true; f.Frame();
             f.Reset(); f.input.mouse.pos = { 400, (int)wide.y + 5 }; f.Frame(); f.Frame();
             const auto* item = f.Find("Remove");
-            Check(item && item->rect.x >= 400.f && item->rect.x < 440.f && item->rect.y < wide.y + 40.f, "a right-click menu opens at the pointer");
+            if (atPointer) Check(item && item->rect.x >= 400.f && item->rect.x < 440.f && item->rect.y < wide.y + 40.f, "OpenPopupAtPointer opens a menu at the pointer");
+            else Check(item && item->rect.x < 60.f && item->rect.y >= wide.y + wide.height, "a right-click menu opens below its widget");
         }
         // ---- the focus stays in view ----
         {

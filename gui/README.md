@@ -146,7 +146,7 @@ A host that installs its own `UITextureBackend` needs neither `png_loader` nor `
 | `BeginMainMenuBar`, `GetMainViewport()->WorkPos` / `WorkSize` | `BeginMainMenuBar`, `WorkArea()` |
 | `Begin(name, &open)` | `BeginWindow(name, rect, flags, open)`; only while `open` is true |
 | `SetItemDefaultFocus`, `SetKeyboardFocusHere`, `SetScrollHereY` | `SetItemDefaultFocus()`, `FocusNextItem()` before the widget, `ScrollToItem()` after it |
-| `OpenPopup` at the mouse, `BeginPopupContextItem` | `OpenPopupAtPointer(id)`, `BeginPopupContextItem` |
+| `OpenPopup` at the mouse, `BeginPopupContextItem` | `OpenPopupAtPointer(id)`; `BeginPopupContextItem` opens below the widget |
 | clipped text, `RenderTextEllipsis` | `TextShortened(text, width, part)` and `ShortenText`; rows and table headers shorten by themselves |
 | id conflict highlight | logged once per name; `DuplicateIds()`, `MarkDuplicateIds(true)` |
 | `GetContentRegionAvail`, `Dummy`, `SeparatorText` | `ContentAvailable`, `Dummy`, `SeparatorText` |

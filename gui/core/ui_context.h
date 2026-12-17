@@ -280,12 +280,13 @@ public:
     void EndList(int count, float rowHeight);
 
     void OpenPopup(UIId id);
-    // Opens it at the pointer instead of below the last widget, as a right-click menu does.
+    // Opens it at the pointer instead of below the last widget: for a right click on a large
+    // area, a picture for one.
     void OpenPopupAtPointer(UIId id);
     bool BeginPopup(UIId id);
     bool BeginPopupModal(UIId id, const char* title);
     void EndPopup();
-    // A right click on the last widget opens it, at the pointer.
+    // A right click on the last widget opens it, below that widget.
     bool BeginPopupContextItem(const char* id = "context");
     void CloseCurrentPopup();
     bool IsPopupOpen(UIId id) const;

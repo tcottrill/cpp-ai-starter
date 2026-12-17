@@ -542,7 +542,7 @@ void UIContext::EndPopup()
 bool UIContext::BeginPopupContextItem(const char* id)
 {
     const auto popupId=GetId(id); auto& p=*impl_;
-    if(p.Allowed() && p.Hover(p.last) && p.input->mouse.rightPressed) OpenPopupAtPointer(popupId);
+    if(p.Allowed() && p.Hover(p.last) && p.input->mouse.rightPressed) OpenPopup(popupId);
     return BeginPopup(popupId);
 }
 void UIContext::CloseCurrentPopup()
