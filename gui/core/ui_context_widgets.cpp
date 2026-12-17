@@ -75,6 +75,73 @@ namespace
         UIEmitTextInput(c.draw, state, Font(c), rect, grey, input, style);
     }
 
+    bool AcceptInteger(uint32_t c) { return (c >= '0' && c <= '9') || c == '-'; }
+    bool AcceptDecimal(uint32_t c) { return AcceptInteger(c) || c == '.'; }
+
+    UITextInputStyle WithFlags(UITextInputStyle style, unsigned flags)
+    {
+        style.readOnly = (flags & UIField_ReadOnly) != 0;
+        style.secret = (flags & UIField_Password) != 0;
+        if (flags & UIField_Integer) style.accept = AcceptInteger;
+        if (flags & UIField_Decimal) style.accept = AcceptDecimal;
+        return style;
+    }
+
+    // A password field: the mouse and the picture work on a line of dots, one for each
+    // character, the keyboard on the real text.
+    void EditSecret(UIContextImpl& c, UIId id, UITextInputState& state, const Rect2D& rect, const UITextInputStyle& style)
+    {
+        const auto toDot = [&](int at)
+        {
+            int dots = 0;
+            for (int i = 0; i < at && i < static_cast<int>(state.text.size()); i = UITextInput_Utf8NextStart(state.text, i)) ++dots;
+            return dots;
+        };
+        const auto fromDot = [&](int dots)
+        {
+            int at = 0;
+            while (dots-- > 0 && at < static_cast<int>(state.text.size())) at = UITextInput_Utf8NextStart(state.text, at);
+            return at;
+        };
+        const auto dotted = [&]
+        {
+            UITextInputState shown = state;
+            shown.text.assign(static_cast<size_t>(toDot(static_cast<int>(state.text.size()))), '*');
+            shown.caret = toDot(state.caret);
+            shown.anchor = state.anchor < 0 ? -1 : toDot(state.anchor);
+            UITextInput_ClearHistory(shown);
+            return shown;
+        };
+
+        auto mouse = c.WidgetInput();
+        auto keys = mouse;
+        mouse.textEvents.clear();
+        mouse.typedCodepoints.clear();
+        mouse.pressedEditKeys.clear();
+        keys.mouse.leftPressed = keys.mouse.leftReleased = keys.mouse.leftDown = keys.mouse.leftDoubleClicked = false;
+        keys.mouse.wheelDelta = 0;
+        keys.hitClips.push_back({ 0, 0, 0, 0 });
+
+        UITextInputState shown = dotted();
+        shown.focused = c.focus == id && c.Allowed();
+        const int caret = shown.caret, anchor = shown.anchor;
+        UITextInputHandleInput(shown, mouse, rect, Font(c), c.dt, false, style, *c.theme, false);
+        state.focused = shown.focused;
+        state.blinkPhase = shown.blinkPhase;
+        state.selecting = shown.selecting;
+        state.selectionMouseX = shown.selectionMouseX;
+        state.selectionMouseY = shown.selectionMouseY;
+        if (shown.caret != caret) state.caret = fromDot(shown.caret);
+        if (shown.anchor != anchor) state.anchor = shown.anchor < 0 ? -1 : fromDot(shown.anchor);
+        UITextInputHandleInput(state, keys, rect, Font(c), 0.f, false, style, *c.theme, false);
+        if (c.Allowed() && c.focus == id && !state.focused) c.focus = 0;
+
+        shown = dotted();
+        UITextInputAutoScrollToCaret(shown, Font(c), rect, style);
+        state.scrollbar = shown.scrollbar;
+        UIEmitTextInput(c.draw, shown, Font(c), rect, *c.theme, mouse, style);
+    }
+
     template<class T> std::string Number(T value)
     {
         char text[64];
@@ -318,6 +385,27 @@ bool UIContext::Button(const char* label)
     return clicked;
 }
 
+bool UIContext::RepeatButton(const char* label)
+{
+    struct Held { float time = 0.f, next = 0.f; };
+    const bool chosen = Button(label);
+    auto& c = *impl_;
+    auto& held = GetState<Held>(c.lastId);
+    if (c.active != c.lastId)   // not held by the mouse: the keyboard, or a press too short to see
+        return chosen && (!c.input->mouse.leftReleased || c.items.back().tapped);
+    if (IsItemActivated())
+    {
+        held.time = 0.f;
+        held.next = .4f;
+        return true;
+    }
+    if (c.hot != c.lastId) return false;   // dragged off it: pause
+    held.time += c.dt;
+    if (held.time < held.next) return false;
+    held.next = (std::max)(held.next + .08f, held.time);   // once a frame at most, also when frames are slow
+    return true;
+}
+
 bool UIContext::Checkbox(const char* label, bool& value)
 {
     UIContextImpl::InspectionScope inspection(*impl_, label);
@@ -382,6 +470,11 @@ bool UIContext::InputText(const char* label, std::string& value)
 
 bool UIContext::InputTextWithHint(const char* label, const char* hint, std::string& value)
 {
+    return InputText(label, value, 0u, hint);
+}
+
+bool UIContext::InputText(const char* label, std::string& value, unsigned flags, const char* hint)
+{
     UIContextImpl::InspectionScope inspection(*impl_, label);
     auto& c = *impl_;
     const UIId id = GetId(label);
@@ -402,7 +495,9 @@ bool UIContext::InputTextWithHint(const char* label, const char* hint, std::stri
             [](const auto& event) { return event.type == UITextInputEvents::EventType::EditKey && event.value == UIEditKey::Enter; }));
     if (enter)
         c.submittedId = id;
-    Edit(c, id, state, rect, EditStyle(c));
+    const UITextInputStyle fieldStyle = WithFlags(EditStyle(c), flags);
+    if ((flags & UIField_Password) && !c.Disabled()) EditSecret(c, id, state, rect, fieldStyle);
+    else Edit(c, id, state, rect, fieldStyle);
     if (hint && *hint && state.text.empty())
     {
         const float inset = UITextInput_InsetX(EditStyle(c), rect);
@@ -415,7 +510,7 @@ bool UIContext::InputTextWithHint(const char* label, const char* hint, std::stri
     return c.Edited(edited);
 }
 
-bool UIContext::InputTextMultiline(const char* label, std::string& value, Vec2 size)
+bool UIContext::InputTextMultiline(const char* label, std::string& value, Vec2 size, unsigned flags)
 {
     UIContextImpl::InspectionScope inspection(*impl_, label);
     auto& c = *impl_;
@@ -445,7 +540,7 @@ bool UIContext::InputTextMultiline(const char* label, std::string& value, Vec2 s
     style.labelScale = c.theme->textScale;
     style.multiline = true;
     style.showPrompt = false;
-    Edit(c, id, state, rect, style);
+    Edit(c, id, state, rect, WithFlags(style, flags & ~static_cast<unsigned>(UIField_Password)));
 
     const bool changed = state.text != value;
     value = state.text;

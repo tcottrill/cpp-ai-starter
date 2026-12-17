@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include "ui_platform.h"
+#include "ui_draw_order.h"
 
 ScreenTheme g_screenTheme;
 UIDrawList g_uiDrawList;
@@ -1135,6 +1137,228 @@ namespace
             Check(whole, "a thin line has the same whole number of pixels wherever it is");
         }
     }
+
+    void FieldKinds()
+    {
+        Screen f;
+        std::string fixed = "read me", secret = "p\xC3\xA4ss", number = "12";
+        Rect2D a, b, c;
+        f.body = [&] {
+            f.ui.InputText("##a", fixed, UIField_ReadOnly); a = f.ui.LastItemRect();
+            f.ui.InputText("##b", secret, UIField_Password); b = f.ui.LastItemRect();
+            f.ui.InputText("##c", number, UIField_Integer, "Number"); c = f.ui.LastItemRect();
+        };
+        const auto key = [&](uint32_t vk, uint32_t mods = 0) {
+            f.Reset(); f.input.mouse.pos = { -100, -100 };
+            f.input.textEvents.push_back({ UITextInputEvents::EventType::EditKey, vk, mods }); f.Frame();
+        };
+        const auto type = [&](uint32_t cp) {
+            f.Reset(); f.input.mouse.pos = { -100, -100 };
+            f.input.textEvents.push_back({ UITextInputEvents::EventType::Character, cp, 0 }); f.Frame();
+        };
+        f.Idle();
+        f.Press(a); f.Release(a);
+        type('x'); key(UIEditKey::Backspace); key('A', UI_KEYMOD_CTRL); key('X', UI_KEYMOD_CTRL); key('V', UI_KEYMOD_CTRL);
+        std::string clip;
+        Check(fixed == "read me" && UIPlatform_Get()->GetClipboardText(clip) && clip == "read me", "a read-only field can be copied, not changed");
+        f.Press(b); f.Release(b);
+        Check(f.Find("****") && !f.Find(secret.c_str()), "a password shows one dot for each character");
+        key(UIEditKey::End); type('!'); key(UIEditKey::Left); key(UIEditKey::Backspace);
+        Check(secret == "p\xC3\xA4s!", "a password is edited like any text");
+        key('A', UI_KEYMOD_CTRL); key('C', UI_KEYMOD_CTRL);
+        Check(UIPlatform_Get()->GetClipboardText(clip) && clip == "read me", "a password cannot be copied");
+        f.Press(c); f.Release(c); key(UIEditKey::End);
+        type('a'); type('3'); type('.');
+        Check(number == "123", "a number field takes digits only");
+        UIPlatform_Get()->SetClipboardText("x4y5"); key('V', UI_KEYMOD_CTRL);
+        Check(number == "12345", "also when pasting");
+    }
+
+    void RepeatAndWindows()
+    {
+        Screen f;
+        int count = 0;
+        Rect2D r;
+        f.body = [&] { count += f.ui.RepeatButton("+"); r = f.ui.LastItemRect(); };
+        f.Idle();
+        f.Press(r);
+        Check(count == 1, "a repeat button answers at the press");
+        for (int i = 0; i < 60; ++i) f.Hold((int)r.x + 4, (int)r.y + 4);   // about a second
+        Check(count >= 6 && count <= 11, "and again and again while it is held");
+        const int before = count;
+        f.Release(r);
+        Check(count == before, "the release is not one more");
+        f.Nav(UINavigationKey::Accept);
+        Check(count == before + 1, "the keyboard presses it once");
+
+        UIContext ui;
+        UIInputState input;
+        ui.Bind(input, g_uiTheme, g_uiFonts);
+        ui.SetCanvasSize(Vec2(800, 600));
+        unsigned top = UIWindow_NoInput;
+        int clicks = 0;
+        Rect2D button;
+        float alpha = -1.f;
+        const auto frame = [&](bool press, bool release) {
+            input = UIInputState{};
+            input.mouse.pos = { (int)(button.x + 5), (int)(button.y + 5) };
+            input.mouse.leftPressed = input.mouse.leftDown = press; input.mouse.leftReleased = release;
+            ui.Begin(.016f);
+            ui.SetNextWindowOpacity(.25f);
+            ui.BeginWindow("Notice", Rect2D(0, 0, 400, 300), top | UIWindow_OnTop | UIWindow_NoSavedLayout);
+            ui.Button("Covering");
+            ui.EndWindow();
+            ui.BeginWindow("Below", Rect2D(0, 0, 400, 300), UIWindow_NoSavedLayout | UIWindow_Movable);
+            if (ui.Button("Click me")) ++clicks;
+            button = ui.LastItemRect();
+            ui.EndWindow();
+            ui.End();
+        };
+        frame(false, false); frame(false, false); frame(true, false); frame(false, true);
+        Check(clicks == 1, "clicks go through a window without input");
+        UIDrawOrder order;
+        order.Build(ui.DrawList());
+        std::string last;
+        for (size_t i = 0; i < order.Size(); ++i)
+        {
+            const auto& cmd = order.At(ui.DrawList(), i);
+            if (cmd.type == UIDrawCommandType::Text) last = cmd.text.text;
+        }
+        for (const auto& cmd : ui.DrawList().Commands())
+            if (alpha < 0.f && cmd.type == UIDrawCommandType::Rect && Near(cmd.rect.rect.width, 400.f)) alpha = cmd.rect.style.fillColor.w;
+        Check(last == "Covering", "a window that stays on top is drawn last, also after a click below it");
+        Check(Near(alpha, UITheme_FloatingFill(g_uiTheme).w * .25f), "SetNextWindowOpacity makes the panel see-through");
+        top = 0;
+        frame(false, false); frame(false, false); frame(true, false); frame(false, true);
+        Check(clicks == 1, "without that flag the window on top takes the click");
+    }
+
+    void Shortcuts()
+    {
+        Screen f;
+        int open = 0, play = 0, seek = 0, step = 0;
+        std::string text;
+        Rect2D field;
+        UIId first = 0, popup = 0;
+        bool arrows = true;
+        f.body = [&] {
+            f.ui.Button("First"); first = f.ui.LastItemId();
+            f.ui.Button("Second");
+            f.ui.InputText("##t", text); field = f.ui.LastItemRect();
+            open += f.ui.Shortcut("Ctrl+O");
+            play += f.ui.Shortcut("Space");
+            step += f.ui.Shortcut(",");
+            if (arrows) seek += f.ui.Shortcut("Down", true);
+            popup = f.ui.GetId("p");
+            if (f.ui.BeginPopup(popup)) { f.ui.Button("In popup"); f.ui.EndPopup(); }
+        };
+        const auto key = [&](uint32_t vk, uint32_t mods = 0, bool repeat = false, bool navDown = false) {
+            f.Reset(); f.input.mouse.pos = { -100, -100 };
+            f.input.keyPresses.push_back({ vk, mods, repeat });
+            if (navDown) f.input.pressedNavigationKeys = { UINavigationKey::Down };
+            f.Frame();
+        };
+        f.Idle();
+        key('O', UI_KEYMOD_CTRL); key('O'); key('O', UI_KEYMOD_CTRL | UI_KEYMOD_SHIFT);
+        Check(open == 1, "a shortcut answers to exactly its keys");
+        key(0x20); key(0x20, 0, true); key(0xBC);
+        Check(play == 1 && step == 1, "a held key counts once, names and signs are understood");
+        key(UIEditKey::Down); key(UIEditKey::Down, 0, true);
+        Check(seek == 2, "unless repeats are asked for");
+        f.ui.SetFocus(first); f.Idle();
+        key(UIEditKey::Down, 0, false, true);
+        Check(seek == 3 && f.ui.FocusedId() == first, "an arrow used as a shortcut does not move the focus as well");
+        arrows = false; f.Idle(); f.Idle();
+        key(UIEditKey::Down, 0, false, true);
+        Check(f.ui.FocusedId() != first, "an arrow nobody asked for does");
+        f.Press(field); f.Release(field); f.Idle();
+        key(0x20); key('O', UI_KEYMOD_CTRL);
+        Check(play == 1 && open == 2, "while typing, only keys the field has no use for are shortcuts");
+        f.ui.SetFocus(0); f.Idle();
+        f.ui.OpenPopup(popup); f.Idle(); key(0x20);
+        Check(play == 1, "no shortcuts while a menu is open");
+    }
+
+    void ArrowsGoWhereTheyPoint()
+    {
+        Screen f;
+        UIId id[6] = {};
+        f.body = [&] {   // a grid of 2 rows and 3 columns, submitted column by column
+            for (int x = 0; x < 3; ++x)
+                for (int y = 0; y < 2; ++y)
+                {
+                    f.ui.PushId(x * 2 + y);
+                    f.ui.SetNextItemRect(Rect2D(40.f + x * 100.f, 80.f + y * 50.f, 80.f, 30.f));
+                    f.ui.Button("x");
+                    id[y * 3 + x] = f.ui.LastItemId();
+                    f.ui.PopId();
+                }
+        };
+        f.Idle(); f.ui.SetFocus(id[0]); f.Idle();
+        f.Nav(UINavigationKey::Right); const bool right = f.ui.FocusedId() == id[1];
+        f.Nav(UINavigationKey::Right); const bool right2 = f.ui.FocusedId() == id[2];
+        f.Nav(UINavigationKey::Down); const bool down = f.ui.FocusedId() == id[5];
+        f.Nav(UINavigationKey::Left); const bool left = f.ui.FocusedId() == id[4];
+        f.Nav(UINavigationKey::Up); const bool up = f.ui.FocusedId() == id[1];
+        Check(right && right2 && down && left && up, "arrow keys go to the nearest widget in their direction");
+        f.ui.SetFocus(id[0]); f.Idle(); f.Nav(UINavigationKey::Next);
+        Check(f.ui.FocusedId() == id[3], "Tab still follows the order of the program");
+    }
+
+    void SortedAndLongTables()
+    {
+        Screen f;
+        int column = -1, picked = -1, rows = 0, submitted = 0;
+        bool descending = false, changed = false, doubled = false;
+        Rect2D table, firstRow;
+        f.body = [&] {
+            f.ui.BeginTable("t", 3, UITable_Borders, 500.f, 200.f);
+            f.ui.TableColumn("Name"); f.ui.TableColumn("Length"); f.ui.TableColumn("Note", 0.f, false);
+            changed = f.ui.TableHeaderRow(column, descending);
+            const auto range = f.ui.TableClipRows(5000);
+            submitted = range.end - range.begin;
+            for (int i = range.begin; i < range.end; ++i)
+            {
+                f.ui.PushId(i);
+                f.ui.TableNextRow();
+                if (f.ui.TableRowSelectable("##row", picked == i)) picked = i;
+                if (f.ui.IsItemDoubleClicked()) doubled = true;
+                if (i == 0) firstRow = f.ui.LastItemRect();
+                f.ui.TableNextColumn(); f.ui.Text(("Film " + std::to_string(i)).c_str());
+                f.ui.TableNextColumn(); f.ui.Text("90 min");
+                f.ui.TableNextColumn(); f.ui.Text("-");
+                f.ui.PopId();
+            }
+            f.ui.EndTable();
+            table = f.ui.LastItemRect();
+            rows = range.begin;
+        };
+        f.Idle(); f.Idle(); f.Idle();
+        Check(Near(table.height, 200.f) && Near(table.width, 500.f), "a table of fixed height has that size");
+        Check(submitted > 3 && submitted < 20, "of five thousand rows only the visible ones are submitted");
+        const Rect2D name = f.Find("Name")->rect, length = f.Find("Length")->rect, note = f.Find("Note")->rect;
+        f.Press(name); Check(!changed, "a header waits for the release"); f.Release(name);
+        Check(changed && column == 0 && !descending, "a click on a header sorts by it, upwards");
+        f.Press(name); f.Release(name);
+        Check(changed && column == 0 && descending, "a second click turns the order round");
+        f.Press(length); f.Release(length);
+        Check(column == 1 && !descending, "another header starts upwards again");
+        f.Press(note); f.Release(note);
+        Check(column == 1, "a column that cannot be sorted ignores the click");
+        const Rect2D third(firstRow.x, firstRow.y + 2 * firstRow.height, firstRow.width, firstRow.height);
+        f.Press(third); f.Release(third);
+        Check(picked == 2, "a click anywhere in a row selects it");
+        f.Reset(); f.At(third); f.input.mouse.leftPressed = f.input.mouse.leftDown = f.input.mouse.leftDoubleClicked = true; f.Frame();
+        Check(doubled, "a row answers to a double click");
+        f.Release(third);
+        const float header = f.Find("Name")->rect.y;
+        f.Reset(); f.At(third); f.input.mouse.wheelDelta = -120 * 5; f.Frame(); f.Idle();
+        const auto* zero = f.Find("Film 0");
+        Check(Near(f.Find("Name")->rect.y, header) && (!zero || zero->rect.y < header + 10.f), "the rows scroll, the header stays");
+        for (int i = 0; i < 25; ++i) f.Nav(UINavigationKey::Down);
+        bool stuck = f.ui.FocusedId() == 0;
+        Check(!stuck && rows > 15, "the keyboard walks down a long table and the table follows");
+    }
 }
 int main(int argc, char** argv)
 {
@@ -1144,6 +1368,7 @@ int main(int argc, char** argv)
     Trees(); Multiline(); LabelColumnsAndFloatingFill(); RadioAndImages(); Lists(); ScrollingMultiSelect(); Tabs(); Combo(); TooltipAndProgress();
     ColumnsWithComboAndTabs();
     DisabledWidgets(); PlainText(); ItemState(); NumbersWithLimits(); FocusAndScroll(); Tables(); MainMenuAndClose(); RoundTwo();
+    FieldKinds(); RepeatAndWindows(); Shortcuts(); ArrowsGoWhereTheyPoint(); SortedAndLongTables();
     std::printf("Core widgets: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

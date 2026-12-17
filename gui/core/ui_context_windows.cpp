@@ -223,10 +223,12 @@ void UIContextImpl::PrepareWindows()
         if (!window->inputReady)
             continue;
         if(modalWindow && id!=modalWindow)continue;
-        if ((Contains(VisibleRect(*window, *theme), x, y) || Edges(*window, x, y)) && window->rank >= highest)
+        if (window->flags & UIWindow_NoInput)
+            continue;
+        if ((Contains(VisibleRect(*window, *theme), x, y) || Edges(*window, x, y)) && Rank(*window) >= highest)
         {
             pointerWindow = id;
-            highest = window->rank;
+            highest = Rank(*window);
         }
     }
     // The main menu bar lies over the windows.
@@ -321,6 +323,11 @@ void UIContext::SetNextWindowRect(const Rect2D& rect)
 {
     impl_->nextWindowRect = rect;
     impl_->nextWindowRectSet = true;
+}
+
+void UIContext::SetNextWindowOpacity(float opacity)
+{
+    impl_->nextWindowOpacity = std::isfinite(opacity) ? std::clamp(opacity, 0.f, 1.f) : 1.f;
 }
 
 void UIContext::SetNextWindowMinSize(Vec2 size)
@@ -440,15 +447,20 @@ bool UIContextImpl::BeginStatefulWindow(const char* label, const Rect2D& rect, u
     owner.PushId(label);
     bool* const open = windowOpen;
     windowOpen = nullptr;
-    draw.PushStack(UIDrawLayer::Content, window.rank);
+    draw.PushStack(UIDrawLayer::Content, Rank(window));
+    const float opacity = nextWindowOpacity;
+    nextWindowOpacity = 1.f;
     if(id==modalWindow)draw.AddRect(Rect2D(0,0,canvasSize.x,canvasSize.y),theme->overlay.modalDimColor,UIDrawLayer::Background);
     const auto visible = VisibleRect(window, *theme);
     const size_t inspectStart = draw.Size();
     const bool focusedLook = id == focusedWindow;
-    if (!(flags & UIWindow_NoBackground) && !UIWindowArt_DrawBody(draw, visible, focusedLook))
+    if (!(flags & UIWindow_NoBackground) && (opacity < 1.f || !UIWindowArt_DrawBody(draw, visible, focusedLook)))
     {
-        draw.AddRect(visible, UITheme_FloatingFill(*theme), UIDrawLayer::PanelBack);
-        draw.AddBorder(visible, theme->panel.colors.normalBorder, theme->panel.borderThickness, UIDrawLayer::PanelChrome);
+        Vec4 fill = UITheme_FloatingFill(*theme), border = theme->panel.colors.normalBorder;
+        fill.w *= opacity;
+        border.w *= opacity;
+        draw.AddRect(visible, fill, UIDrawLayer::PanelBack);
+        draw.AddBorder(visible, border, theme->panel.borderThickness, UIDrawLayer::PanelChrome);
     }
     const float title = TitleHeight(window, *theme);
     if (title > 0.f)

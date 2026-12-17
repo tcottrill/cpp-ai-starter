@@ -135,6 +135,28 @@ inline void UIInput_SetNavSuppressed(bool suppressed)
 inline bool UIInput_NavSuppressed() { return UIInputNavDetail::g_suppressed; }
 
 // -----------------------------------------------------------------------------
+// Every key press, for UIContext::Shortcut. The host pushes it from the window's
+// key-down event, beside whatever else it does with the key. key is a Win32
+// virtual-key value, as for edit keys.
+// -----------------------------------------------------------------------------
+struct UIKeyPress
+{
+	uint32_t key = 0;
+	uint32_t mods = 0;      // UI_KEYMOD_*
+	bool repeat = false;    // the keyboard's own repeat of a held key
+};
+namespace UIKeyEvents
+{
+	inline std::vector<UIKeyPress>& Queue()
+	{
+		static std::vector<UIKeyPress> presses;
+		return presses;
+	}
+	inline void Push(uint32_t key, uint32_t mods, bool repeat = false) { Queue().push_back({ key, mods, repeat }); }
+	inline void Clear() { Queue().clear(); }
+}
+
+// -----------------------------------------------------------------------------
 // UIInputState
 // Small UI input bridge.
 // Call BeginFrame() once per frame before using any UI helpers.
@@ -159,6 +181,7 @@ struct UIInputState
 	int rawWheelLast = 0;
 	UICoordinates::Tracker coordinates;
 	UICoordinates::WheelTracker wheel;
+	std::vector<UIKeyPress> keyPresses;      // UIKeyEvents, taken by Shortcut
 	std::vector<uint32_t> typedCodepoints;   // filled each frame from WM_CHAR
 	std::vector<uint32_t> pressedEditKeys;   // filled each frame from WM_KEYDOWN
 	std::vector<UITextInputEvents::Event> textEvents; // ordered WM_CHAR / edit-key stream
@@ -186,6 +209,8 @@ struct UIInputState
 		coordinates.Reset();
 		wheel.Reset();
 		inputConsumed = false;
+		keyPresses.clear();
+		UIKeyEvents::Clear();
 		textEvents.clear();
 		typedCodepoints.clear();
 		pressedEditKeys.clear();

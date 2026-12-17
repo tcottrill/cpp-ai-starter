@@ -61,7 +61,8 @@ void UIContext::Begin(float dt)
     p.tooltip.BeginFrame();
     ++frame_; p.dt=std::max(0.f,dt); p.draw.Clear(); p.hot=0; p.lastId=0;
     if (p.inspector && p.inspector->Enabled() && !p.inspector->DeferredCapture()) p.inspector->BeginFrame();
-    p.consumed=p.input->inputConsumed; p.revealFocus=false;
+    p.consumed=p.input->inputConsumed; p.revealFocus=false; p.nextWindowOpacity=1.f;
+    p.lastAskedKeys.swap(p.askedKeys); p.askedKeys.clear();
     p.lastDuplicates=p.duplicates; p.duplicates=0;
     if(frame_%1024==0)
         for(auto it=p.seenIds.begin();it!=p.seenIds.end();) { if(it->second+1<frame_) it=p.seenIds.erase(it); else ++it; }
@@ -87,6 +88,7 @@ void UIContext::Begin(float dt)
             if(p.input->ActionPressed(actions[i]) && !Has(p.nav,key)) p.nav.push_back(key);
         }
     }
+    p.ReleaseShortcutKeys(held);
     p.repeat.Append(p.dt,held,p.nav);
     // Win32's legacy picker mapping calls Backspace "Back". In a focused
     // editor the ordered edit stream owns it; controller ui_back stays Cancel.
@@ -180,6 +182,7 @@ bool UIContextImpl::Interact(UIId id, const Rect2D& rect, bool text, bool horizo
     SealItem();
     items.push_back({id,scope,rect,text,horizontal,vertical,currentWindow}); lastId=id; last=rect;
     items.back().skipNav=Disabled();
+    if(currentWindow && popupScopes.empty()) if(const auto* w=FindWindow(currentWindow)) if(w->flags&UIWindow_NoInput) items.back().skipNav=true;
     NoteId(id,rect);
     if(revealFocus && focus==id) { revealFocus=false; owner.ScrollToItem(); }
     if(Disabled() && active==id) active=0;   // disabled while it was pressed
@@ -197,6 +200,32 @@ bool UIContextImpl::Interact(UIId id, const Rect2D& rect, bool text, bool horizo
     if(active==id && input->mouse.leftReleased) { clicked=over; active=0; items.back().tapped=over && input->mouse.leftPressed; }
     if(focus==id && Has(nav,UINavigationKey::Accept)) clicked=true;
     return clicked;
+}
+const UIContextImpl::Item* UIContextImpl::Nearest(const Item& from,UINavigationKey key,const std::vector<UIId>& among) const
+{
+    const bool vertical=key==UINavigationKey::Up || key==UINavigationKey::Down;
+    if(!vertical && key!=UINavigationKey::Left && key!=UINavigationKey::Right) return nullptr;
+    const float sign=key==UINavigationKey::Down || key==UINavigationKey::Right ? 1.f : -1.f;
+    // Along the direction (a) and across it (c): start and size of a rectangle.
+    const auto a0=[&](const Rect2D& r){return vertical ? r.y : r.x;};
+    const auto an=[&](const Rect2D& r){return vertical ? r.height : r.width;};
+    const auto c0=[&](const Rect2D& r){return vertical ? r.x : r.y;};
+    const auto cn=[&](const Rect2D& r){return vertical ? r.width : r.height;};
+    const Rect2D& f=from.rect;
+    const Item* best=nullptr; float bestScore=0.f;
+    for(const auto& item:previous) {
+        if(item.id==from.id || item.skipNav || item.rect.width<=0.f || item.rect.height<=0.f) continue;
+        if(std::find(among.begin(),among.end(),item.id)==among.end()) continue;
+        const Rect2D& r=item.rect;
+        const float ahead=sign>0.f ? a0(r)-(a0(f)+an(f)) : a0(f)-(a0(r)+an(r));
+        if(ahead<-.5f*std::min(an(r),an(f))) continue;        // not on that side
+        const float aside=std::max({0.f,c0(r)-(c0(f)+cn(f)),c0(f)-(c0(r)+cn(r))});
+        if(!vertical && aside>0.f) continue;                  // sideways stays in the row
+        const float start=std::abs(c0(r)-c0(f));
+        const float score=std::max(0.f,ahead)+2.f*aside+.05f*start;
+        if(!best || score<bestScore) { best=&item; bestScore=score; }
+    }
+    return best;
 }
 void UIContextImpl::Navigate()
 {
@@ -229,6 +258,14 @@ void UIContextImpl::Navigate()
             if(key==UINavigationKey::Left) direction=-1;
         }
         if(!direction) continue;
+        // An arrow goes to the nearest widget on that side. With none there it goes on in
+        // the order the widgets were submitted, as Next and Previous always do.
+        if(current!=previous.end())
+            if(const Item* nearest=Nearest(*current,key,candidates)) {
+                focus=nearest->id; revealFocus=true; focusedWindow=nearest->window;
+                current=std::find_if(previous.begin(),previous.end(),[&](const Item& i){return i.id==focus;});
+                continue;
+            }
         auto it=std::find(candidates.begin(),candidates.end(),focus);
         int index=it==candidates.end() ? (direction>0 ? -1 : 0) : (int)(it-candidates.begin());
         focus=candidates[(index+direction+(int)candidates.size())%candidates.size()];
@@ -417,9 +454,10 @@ UIContext::ListClipper UIContext::ClipList(int count,float rowHeight)
     int first=std::clamp((int)std::floor((l.bounds.y-l.y)/rowHeight),0,count);
     int last=std::clamp((int)std::ceil((l.bounds.y+l.bounds.height-l.y)/rowHeight),first,count);
     // With the focus in this list the rows just outside are submitted too, so the keyboard
-    // can step onto them; the list then scrolls to the focused one.
+    // can step onto them; the list then scrolls to the focused one. Two, because the scroll
+    // shows one frame later than the step.
     if(l.child && p.focus)
-        if(const auto* focused=p.PreviousItem(p.focus)) if(focused->scope==l.id) { first=std::max(0,first-1); last=std::min(count,last+1); }
+        if(const auto* focused=p.PreviousItem(p.focus)) if(focused->scope==l.id) { first=std::max(0,first-2); last=std::min(count,last+2); }
     l.y+=first*rowHeight; l.rowBottom=l.y; return {first,last};
 }
 void UIContext::EndList(int count,float rowHeight)
@@ -778,4 +816,95 @@ bool UIContext::BeginWindow(const char* id,const Rect2D& rect,unsigned flags,boo
 {
     impl_->windowOpen=&open;
     return impl_->BeginStatefulWindow(id,rect,flags|UIWindow_CloseButton);
+}
+
+// ---------------------------------------------------------------- shortcuts
+namespace {
+struct KeyName { const char* name; uint32_t key; };
+constexpr KeyName kKeyNames[] = {
+    {"SPACE",0x20},{"ENTER",UIEditKey::Enter},{"RETURN",UIEditKey::Enter},{"ESC",UIEditKey::Escape},{"ESCAPE",UIEditKey::Escape},
+    {"TAB",UIEditKey::Tab},{"BACKSPACE",UIEditKey::Backspace},{"DELETE",UIEditKey::Delete},{"DEL",UIEditKey::Delete},{"INSERT",0x2D},
+    {"LEFT",UIEditKey::Left},{"RIGHT",UIEditKey::Right},{"UP",UIEditKey::Up},{"DOWN",UIEditKey::Down},
+    {"HOME",UIEditKey::Home},{"END",UIEditKey::End},{"PAGEUP",UIEditKey::PageUp},{"PAGE UP",UIEditKey::PageUp},
+    {"PAGEDOWN",UIEditKey::PageDown},{"PAGE DOWN",UIEditKey::PageDown},
+    {",",0xBC},{"COMMA",0xBC},{".",0xBE},{"PERIOD",0xBE},{"-",0xBD},{"MINUS",0xBD},{"=",0xBB},{"PLUS",0xBB},
+    {";",0xBA},{"/",0xBF},{"`",0xC0},{"[",0xDB},{"\\",0xDC},{"]",0xDD},{"'",0xDE} };
+
+// "Ctrl+Shift+S" to a virtual key and modifiers; false for a name it does not know.
+bool ParseKeys(const char* text,uint32_t& key,uint32_t& mods)
+{
+    key=mods=0;
+    std::string rest=text ? text : "";
+    for(auto& c:rest) if(c>='a' && c<='z') c=(char)(c-'a'+'A');
+    for(;;) {
+        const size_t plus=rest.find('+');
+        if(plus==std::string::npos || plus==0) break;
+        const std::string part=rest.substr(0,plus);
+        if(part=="CTRL" || part=="CONTROL") mods|=UI_KEYMOD_CTRL;
+        else if(part=="SHIFT") mods|=UI_KEYMOD_SHIFT;
+        else if(part=="ALT") mods|=UI_KEYMOD_ALT;
+        else return false;
+        rest=rest.substr(plus+1);
+    }
+    if(rest=="+") { key=0xBB; return true; }
+    if(rest.size()==1 && ((rest[0]>='A' && rest[0]<='Z') || (rest[0]>='0' && rest[0]<='9'))) { key=(uint32_t)rest[0]; return true; }
+    if(rest.size()>=2 && rest.size()<=3 && rest[0]=='F' && rest[1]>='1' && rest[1]<='9') {
+        int number=rest[1]-'0';
+        if(rest.size()==3) { if(rest[2]<'0' || rest[2]>'9') return false; number=number*10+(rest[2]-'0'); }
+        if(number>24) return false;
+        key=0x70u+(uint32_t)(number-1); return true;
+    }
+    for(const auto& known:kKeyNames) if(rest==known.name) { key=known.key; return true; }
+    return false;
+}
+// What a focused text field does with the key itself.
+bool FieldUses(uint32_t key,uint32_t mods)
+{
+    if(key>=0x70 && key<0x88) return false;
+    if(!UIKeyMods_IsShortcut(mods)) return true;
+    for(const uint32_t used:{(uint32_t)'A',(uint32_t)'C',(uint32_t)'X',(uint32_t)'V',(uint32_t)'Z',(uint32_t)'Y',UIEditKey::Left,UIEditKey::Right,
+        UIEditKey::Up,UIEditKey::Down,UIEditKey::Home,UIEditKey::End,UIEditKey::Backspace,UIEditKey::Delete,UIEditKey::Enter})
+        if(key==used) return true;
+    return false;
+}
+bool NavigationFor(uint32_t key,UINavigationKey& out)
+{
+    switch(key) {
+    case UIEditKey::Left: out=UINavigationKey::Left; return true;
+    case UIEditKey::Right: out=UINavigationKey::Right; return true;
+    case UIEditKey::Up: out=UINavigationKey::Up; return true;
+    case UIEditKey::Down: out=UINavigationKey::Down; return true;
+    case UIEditKey::Home: out=UINavigationKey::Home; return true;
+    case UIEditKey::End: out=UINavigationKey::End; return true;
+    case UIEditKey::PageUp: out=UINavigationKey::PageUp; return true;
+    case UIEditKey::PageDown: out=UINavigationKey::PageDown; return true;
+    case UIEditKey::Enter: out=UINavigationKey::Accept; return true;
+    default: return false;
+    }
+}
+}
+bool UIContext::Shortcut(const char* keys,bool repeat)
+{
+    auto& p=*impl_; uint32_t key=0,mods=0;
+    if(!ParseKeys(keys,key,mods)) { assert(!"UIContext::Shortcut: unknown key name"); return false; }
+    p.askedKeys.push_back({key,mods});
+    if(p.consumed || !p.popups.empty() || p.modalWindow || p.Disabled()) return false;
+    if(UITextInputEvents::AnyFocused() && FieldUses(key,mods)) return false;
+    auto& presses=p.input->keyPresses; bool pressed=false;
+    for(auto it=presses.begin();it!=presses.end();) {
+        if(it->key==key && it->mods==mods && (repeat || !it->repeat)) { pressed=true; it=presses.erase(it); }
+        else ++it;
+    }
+    return pressed;
+}
+// A plain key the program uses as a shortcut does not also move the focus.
+void UIContextImpl::ReleaseShortcutKeys(std::vector<UINavigationKey>& heldKeys)
+{
+    if(!popups.empty() || modalWindow || UITextInputEvents::AnyFocused()) return;
+    for(const auto& asked:lastAskedKeys) {
+        UINavigationKey key;
+        if(asked.second!=0 || !NavigationFor(asked.first,key)) continue;
+        nav.erase(std::remove(nav.begin(),nav.end(),key),nav.end());
+        heldKeys.erase(std::remove(heldKeys.begin(),heldKeys.end(),key),heldKeys.end());
+    }
 }

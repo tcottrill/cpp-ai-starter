@@ -97,6 +97,16 @@ struct UITextInputStyle
 	// command prompts (Zork-style input).
 	bool  multiline = true;
 
+	// The text can be selected and copied but not changed.
+	bool  readOnly = false;
+
+	// A password: copying is refused. The caller shows dots instead of the text
+	// (UIContext::InputText with UIField_Password does).
+	bool  secret = false;
+
+	// Typed and pasted characters it returns false for are left out. Null: all.
+	bool  (*accept)(uint32_t codepoint) = nullptr;
+
 	// Scrollbar style (hit-slop, wheel step). See ui_scrollbar.h.
 	UIScrollbarStyle scrollbarStyle;
 };
@@ -845,7 +855,7 @@ static inline void UITextInputHandleInput(
 	// ---------------------------------------------------------------------
 	auto insertCodepoint = [&](uint32_t cp)
 	{
-		if (cp < 32 || cp == 127)
+		if (cp < 32 || cp == 127 || style.readOnly || (style.accept && !style.accept(cp)))
 			return;
 		std::string encoded;
 		UITextInput_AppendCodepointUtf8(encoded, cp);
@@ -895,17 +905,33 @@ static inline void UITextInputHandleInput(
 			}
 			if (vk == 'C' || vk == 'X')
 			{
+				if (style.secret)
+					continue;
 				const int first = (std::min)(state.caret, state.anchor);
 				const int last = (std::max)(state.caret, state.anchor);
 				if (last > first && UIPlatform_Get()->SetClipboardText(
-					state.text.substr((size_t)first, (size_t)(last - first))) && vk == 'X')
+					state.text.substr((size_t)first, (size_t)(last - first))) && vk == 'X' && !style.readOnly)
 					UITextInput_ReplaceSelection(state, "", false);
 				continue;
 			}
+			if (style.readOnly && (vk == 'V' || vk == 'Z' || vk == 'Y'))
+				continue;
 			if (vk == 'V')
 			{
 				std::string pasted;
-				if (UIPlatform_Get()->GetClipboardText(pasted))
+				const bool any = UIPlatform_Get()->GetClipboardText(pasted);
+				if (any && style.accept)
+				{
+					std::string kept;
+					for (const unsigned char* p = (const unsigned char*)pasted.c_str(); *p;)
+					{
+						const uint32_t cp = (uint32_t)winfont::Font::NextCodepoint(p);
+						if (style.accept(cp))
+							UITextInput_AppendCodepointUtf8(kept, cp);
+					}
+					pasted = kept;
+				}
+				if (any)
 					UITextInput_ReplaceSelection(state, UITextInput_CleanText(pasted, style.multiline), false);
 				continue;
 			}
@@ -916,6 +942,8 @@ static inline void UITextInputHandleInput(
 			}
 		}
 
+		if (style.readOnly && (vk == UIEditKey::Backspace || vk == UIEditKey::Delete || vk == UIEditKey::Enter))
+			continue;
 		switch (vk)
 		{
 		case UIEditKey::Backspace:

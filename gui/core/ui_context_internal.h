@@ -168,6 +168,8 @@ struct UIContextImpl
     std::vector<bool> disabledScopes;
     int disabledDepth = 0;
     bool focusNext = false;
+    std::vector<std::pair<uint32_t, uint32_t>> askedKeys, lastAskedKeys;   // Shortcut: key, modifiers
+    float nextWindowOpacity = 1.f;
     bool revealFocus = false;        // the keyboard moved the focus: scroll to the widget
     const char* itemLabel = nullptr; // of the widget being submitted
     std::unordered_map<UIId, uint64_t> seenIds;   // the frame each id was last submitted in
@@ -185,6 +187,10 @@ struct UIContextImpl
     {
         UIId id = 0;
         unsigned flags = 0;
+        std::vector<char> sortable;
+        float height = 0, gutter = 0, clipRow = 0, clipEnd = -1;
+        bool bodyOpen = false;
+        Vec4 rowFill{ 0.f, 0.f, 0.f, 0.f };
         bool fill = true, resolved = false, rowOpen = false, cellOpen = false, headerRow = false, hasHeader = false;
         float x = 0, top = 0, width = 0, y = 0, rowTop = 0, rowBottom = 0, headerBottom = 0, total = 0;
         int count = 0, column = -1, row = 0;
@@ -207,6 +213,9 @@ struct UIContextImpl
     bool BeginStatefulWindow(const char* id, const Rect2D& rect, unsigned flags);
     void EndStatefulWindow();
     bool Hover(const Rect2D& rect, bool evenDisabled = false) const;
+    static uint32_t Rank(const Window& window) { return window.rank + (window.flags & UIWindow_OnTop ? 0x40000000u : 0u); }
+    const Item* Nearest(const Item& from, UINavigationKey key, const std::vector<UIId>& among) const;
+    void ReleaseShortcutKeys(std::vector<UINavigationKey>& heldKeys);
     float RightEdge() const;
     float MenuTop() const { return mainMenuFrame && mainMenuFrame + 1 >= owner.frame_ ? mainMenuRect.height : 0.f; }
     // Item state (IsItem...).

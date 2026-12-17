@@ -24,7 +24,17 @@ enum UIWindowFlags : unsigned
     UIWindow_AutoSize = 1u << 4,
     UIWindow_NoSavedLayout = 1u << 5,
     UIWindow_CloseButton = 1u << 6,
-    UIWindow_NoBackground = 1u << 7     // no panel fill, art or border: only the contents are drawn
+    UIWindow_NoBackground = 1u << 7,    // no panel fill, art or border: only the contents are drawn
+    UIWindow_NoInput = 1u << 8,         // clicks go to what is behind it; the keyboard skips it
+    UIWindow_OnTop = 1u << 9            // in front of every window without this flag
+};
+
+enum UIFieldFlags : unsigned
+{
+    UIField_ReadOnly = 1u << 0,         // select and copy only
+    UIField_Password = 1u << 1,         // shown as dots, cannot be copied
+    UIField_Integer = 1u << 2,          // digits and a minus sign
+    UIField_Decimal = 1u << 3           // digits, minus and a point
 };
 
 enum UITableFlags : unsigned
@@ -81,6 +91,8 @@ public:
     void SetHeldNavigation(const std::vector<UINavigationKey>& keys);
 
     bool Button(const char* label);
+    // True at the press and again and again while it is held: volume up, next frame.
+    bool RepeatButton(const char* label);
     bool Checkbox(const char* label, bool& value);
     // format: a printf format for the number shown, with one conversion for a double
     // (SliderFloat, DragFloat: "%.2f s") or an int (SliderInt, DragInt: "%+d ms").
@@ -95,10 +107,13 @@ public:
     bool InputText(const char* label, std::string& value);
     // hint: grey text shown while the field is empty. Enter: see IsItemSubmitted.
     bool InputTextWithHint(const char* label, const char* hint, std::string& value);
+    // flags: UIFieldFlags.
+    bool InputText(const char* label, std::string& value, unsigned flags, const char* hint = nullptr);
     // Wrapped, scrollable multi-line editor with the shared selection,
     // clipboard and undo. Visible label (if any) sits on the row above.
     // size.x < 0 fills the container width; size.y <= 0 uses 120.
-    bool InputTextMultiline(const char* label, std::string& value, Vec2 size = Vec2(-1.f, 120.f));
+    bool InputTextMultiline(const char* label, std::string& value, Vec2 size = Vec2(-1.f, 120.f),
+        unsigned flags = 0);
     void Label(const char* label);
     bool Selectable(const char* label, bool selected = false);
     // A row whose text is shown as it is, for names that come from outside (a file name
@@ -170,11 +185,19 @@ public:
     // A cell takes any widgets, below each other or with SameLine; the tallest cell sets the
     // row's height. Columns size themselves to their contents and share the table's width
     // (UITable_ScrollX: they keep their own). width <= 0 fills the container.
-    bool BeginTable(const char* id, int columns, unsigned flags = 0, float width = 0.f);
+    // height > 0: that tall, the rows scroll and the header stays in place.
+    bool BeginTable(const char* id, int columns, unsigned flags = 0, float width = 0.f, float height = 0.f);
     // Names the next column, before the first row. width > 0: instead of the measured one.
-    void TableColumn(const char* label, float width = 0.f);
+    void TableColumn(const char* label, float width = 0.f, bool sortable = true);
     void TableHeaderRow();
+    // Headers that can be clicked. sortColumn (-1: none) and descending are yours; true when a
+    // click changed them, which is when you sort your data. A second click on the same header
+    // turns the order round.
+    bool TableHeaderRow(int& sortColumn, bool& descending);
     void TableNextRow();
+    // Makes the whole row one button: right after TableNextRow, before its first column.
+    // Widgets in the row still work. IsItemDoubleClicked and a tooltip may follow it.
+    bool TableRowSelectable(const char* id, bool selected = false);
     void TableNextColumn();             // after the last column it starts the next row
     void EndTable();
 
@@ -226,6 +249,9 @@ public:
     void EndWindow();
     void SetNextWindowRect(const Rect2D& rect);
     void SetNextWindowMinSize(Vec2 size);
+    // 0 to 1, for the panel behind the contents (text and widgets stay solid). Window art is
+    // not drawn below 1.
+    void SetNextWindowOpacity(float opacity);
     Rect2D WindowRect(const char* id) const;
     Rect2D CurrentWindowRect() const;
     void SetModalWindow(const char* id);
@@ -277,7 +303,19 @@ public:
     struct ListClipper { int begin = 0, end = 0; };
     // Advances to the first visible row. EndList accounts for skipped tail rows.
     ListClipper ClipList(int count, float rowHeight);
+    // The same for a table with very many rows, all of one height (0: one line of text):
+    // submit only rows begin .. end. Instead of looping over all of them, after the header.
+    ListClipper TableClipRows(int count, float rowHeight = 0.f);
     void EndList(int count, float rowHeight);
+
+    // True when this key combination was pressed: "Ctrl+O", "Space", "F5", "Shift+Left", ",".
+    // Write the same text beside the menu item, and ask here as well, because a closed menu
+    // submits no items:  if (ui.Shortcut("Ctrl+O")) Open();
+    // False while a menu or dialog is open, and while a text field has the keyboard (except for
+    // Ctrl combinations the field does not use, and F keys). Each press answers one call.
+    // A plain arrow, Home, End, Page or Enter key asked for here no longer moves the focus.
+    // repeat: also the keyboard's repeats of a held key.
+    bool Shortcut(const char* keys, bool repeat = false);
 
     void OpenPopup(UIId id);
     // Opens it at the pointer instead of below the last widget: for a right click on a large

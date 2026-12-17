@@ -862,6 +862,40 @@ namespace
         return x;
     }
 
+    float TextRowHeight(const UIContextImpl& c)
+    {
+        return (std::max)(c.Measure("Ag").y, c.theme->row.height) + 2 * kCellPadY;
+    }
+
+    // Room for the bar of TableScrollbar inside a table of fixed height.
+    float SideBarRoom(const UIContextImpl& c, const UIContextImpl::TableFrame& t)
+    {
+        return (t.flags & UITable_ScrollX) && t.total > t.width + .5f ? (std::max)(8.f, c.theme->scrollbar.width) + 2.f : 0.f;
+    }
+
+    // The scrolling part of a table of fixed height: everything below the header.
+    void OpenBody(UIContextImpl& c, UIContextImpl::TableFrame& t)
+    {
+        if (t.height <= 0.f || t.bodyOpen) return;
+        auto& l = c.layouts.back();
+        l.x = t.x;
+        l.y = t.y;
+        l.columns.clear();
+        c.owner.BeginChild("##rows", Vec2(t.width + t.gutter, (std::max)(1.f, t.top + t.height - SideBarRoom(c, t) - t.y)));
+        t.y = c.layouts.back().y;
+        t.bodyOpen = true;
+    }
+
+    void CloseBody(UIContextImpl& c, UIContextImpl::TableFrame& t)
+    {
+        if (t.clipEnd >= 0.f) t.y = t.clipEnd;
+        if (!t.bodyOpen) return;
+        c.layouts.back().rowBottom = t.y;
+        c.owner.EndChild();
+        t.bodyOpen = false;
+        t.y = t.top + t.height - SideBarRoom(c, t);
+    }
+
     void CloseCell(UIContextImpl& c, UIContextImpl::TableFrame& t)
     {
         if (!t.cellOpen) return;
@@ -877,11 +911,15 @@ namespace
         if (!t.rowOpen) return;
         CloseCell(c, t);
         t.rowOpen = false;
+        if (t.clipRow > 0.f && !t.headerRow) t.rowBottom = t.rowTop + t.clipRow;
         const Rect2D row(t.x, t.rowTop, t.width, t.rowBottom - t.rowTop);
         if (t.headerRow)
             c.draw.AddRect(row, Tint(c, .12f), UIDrawLayer::PanelBack);
         else if ((t.flags & UITable_RowBackground) && t.row % 2 == 1)
             c.draw.AddRect(row, Tint(c, .05f), UIDrawLayer::PanelBack);
+        if (t.rowFill.w > 0.f)
+            c.draw.AddRect(row, t.rowFill, UIDrawLayer::PanelBack, 1);
+        t.rowFill.w = 0.f;
         if (t.flags & UITable_Borders)
             c.draw.AddRect(Rect2D(t.x, t.rowBottom - 1.f, t.width, 1.f), Tint(c, .18f), UIDrawLayer::ContentFront);
         if (t.headerRow) t.headerBottom = t.rowBottom;
@@ -890,10 +928,11 @@ namespace
         t.y = t.rowBottom;
     }
 
-    void OpenRow(UIContextImpl& c, UIContextImpl::TableFrame& t)
+    void OpenRow(UIContextImpl& c, UIContextImpl::TableFrame& t, bool header = false)
     {
         ResolveColumns(c, t);
         CloseRow(c, t);
+        if (!header) OpenBody(c, t);
         t.rowOpen = true;
         t.column = -1;
         t.rowTop = t.y;
@@ -973,7 +1012,7 @@ namespace
     }
 }
 
-bool UIContext::BeginTable(const char* id, int columns, unsigned flags, float width)
+bool UIContext::BeginTable(const char* id, int columns, unsigned flags, float width, float height)
 {
     auto& c = *impl_;
     assert(columns > 0 && !c.layouts.empty());
@@ -989,26 +1028,30 @@ bool UIContext::BeginTable(const char* id, int columns, unsigned flags, float wi
     t.x = l.x;
     t.top = t.y = l.y;
     t.width = (std::max)(1.f, t.fill ? c.RightEdge() - l.x : width);
+    t.height = (std::max)(0.f, height);
+    t.gutter = t.height > 0.f ? c.theme->scrollbar.width + 4.f : 0.f;
+    t.width = (std::max)(1.f, t.width - t.gutter);
     GetState<UIContextImpl::TableState>(t.id);
     states_[t.id].persistent = true;   // the widths the user dragged outlive a closed window
-    const Rect2D area(t.x, t.y, t.width, kOpenEnd);
+    const Rect2D area(t.x, t.y, t.width + t.gutter, kOpenEnd);
     PushClippedLayout(c, area, area);
     c.tables.push_back(std::move(t));
     return true;
 }
 
-void UIContext::TableColumn(const char* label, float width)
+void UIContext::TableColumn(const char* label, float width, bool sortable)
 {
     auto& t = impl_->tables.back();
     assert(!t.resolved);   // before the first row
     t.labels.push_back(VisibleLabel(label));
     t.asked.push_back(width);
+    t.sortable.push_back(sortable);
 }
 
 void UIContext::TableHeaderRow()
 {
     auto& c = *impl_;
-    OpenRow(c, c.tables.back());
+    OpenRow(c, c.tables.back(), true);
     c.tables.back().headerRow = c.tables.back().hasHeader = true;
     for (int i = 0; i < c.tables.back().count; ++i)
     {
@@ -1017,6 +1060,91 @@ void UIContext::TableHeaderRow()
         const std::string label = static_cast<size_t>(i) < labels.size() ? labels[static_cast<size_t>(i)] : std::string();
         TextShortened(label.c_str());
     }
+}
+
+bool UIContext::TableHeaderRow(int& sortColumn, bool& descending)
+{
+    auto& c = *impl_;
+    OpenRow(c, c.tables.back(), true);
+    c.tables.back().headerRow = c.tables.back().hasHeader = true;
+    bool changed = false;
+    for (int i = 0; i < c.tables.back().count; ++i)
+    {
+        TableNextColumn();
+        const auto& t = c.tables.back();
+        const size_t at = static_cast<size_t>(i);
+        const std::string label = at < t.labels.size() ? t.labels[at] : std::string();
+        const bool sortable = at >= t.sortable.size() || t.sortable[at];
+        if (!sortable)
+        {
+            TextShortened(label.c_str());
+            continue;
+        }
+        constexpr float kArrow = 16.f;
+        const Rect2D cell(ColumnX(c, t, i), t.rowTop, t.widths[at], TextRowHeight(c));
+        const float room = (std::max)(1.f, t.widths[at] - 2 * kCellPadX - (sortColumn == i ? kArrow : 0.f));
+        PushId(i);
+        c.itemLabel = "table header";
+        const UIId id = GetId("##sort");
+        const bool clicked = c.Interact(id, cell);
+        PopId();
+        if (c.hot == id || c.focus == id)
+            c.draw.AddRect(cell, Tint(c, .14f), UIDrawLayer::PanelBack, 2);
+        TextShortened(label.c_str(), room);
+        c.ReportNaturalRight(cell.x + kCellPadX + c.Measure(label).x + kArrow);
+        if (clicked)
+        {
+            descending = sortColumn == i && !descending;
+            sortColumn = i;
+            changed = true;
+        }
+        if (sortColumn == i)
+        {
+            const float x = cell.x + cell.width - kCellPadX - 5.f, y = cell.y + cell.height * .5f, up = descending ? -2.5f : 2.5f;
+            c.draw.AddLine(Vec2(x - 4.f, y + up), Vec2(x, y - up), c.theme->bodyText, 1.5f, UIDrawLayer::ContentFront, 1);
+            c.draw.AddLine(Vec2(x, y - up), Vec2(x + 4.f, y + up), c.theme->bodyText, 1.5f, UIDrawLayer::ContentFront, 1);
+        }
+    }
+    return changed;
+}
+
+bool UIContext::TableRowSelectable(const char* id, bool selected)
+{
+    UIContextImpl::InspectionScope inspection(*impl_, id);
+    auto& c = *impl_;
+    auto& t = c.tables.back();
+    assert(t.rowOpen && t.column < 0);   // before the row's first column
+    const bool clicked = c.Interact(GetId(id), Rect2D(t.x, t.rowTop, t.width, t.clipRow > 0.f ? t.clipRow : TextRowHeight(c)));
+    t.rowFill = c.theme->row.colors.FillFor(Visual(c, selected));
+    return clicked;
+}
+
+UIContext::ListClipper UIContext::TableClipRows(int count, float rowHeight)
+{
+    auto& c = *impl_;
+    auto& t = c.tables.back();
+    ResolveColumns(c, t);
+    CloseRow(c, t);
+    OpenBody(c, t);
+    count = (std::max)(0, count);
+    t.clipRow = rowHeight > 0.f ? rowHeight : TextRowHeight(c);
+    t.clipEnd = t.y + count * t.clipRow;
+    const UIContextImpl::Layout* view = nullptr;   // what scrolls the table: its own body or a child around it
+    for (auto it = c.layouts.rbegin(); it != c.layouts.rend() && !view; ++it)
+        if (it->child) view = &*it;
+    if (!view) return { 0, count };
+    int first = std::clamp(static_cast<int>(std::floor((view->bounds.y - t.y) / t.clipRow)), 0, count);
+    int last = std::clamp(static_cast<int>(std::ceil((view->bounds.y + view->bounds.height - t.y) / t.clipRow)), first, count);
+    if (c.focus)   // two rows more on each side for the keyboard, as in ClipList
+        if (const auto* focused = c.PreviousItem(c.focus))
+            if (focused->scope == view->id)
+            {
+                first = (std::max)(0, first - 2);
+                last = (std::min)(count, last + 2);
+            }
+    t.y += first * t.clipRow;
+    t.row = first;
+    return { first, last };
 }
 
 void UIContext::TableNextRow()
@@ -1044,6 +1172,8 @@ void UIContext::EndTable()
     auto t = c.tables.back();
     ResolveColumns(c, t);
     CloseRow(c, t);
+    OpenBody(c, t);   // an empty table still has its height
+    CloseBody(c, t);
     const float bottom = t.y;
     if (t.flags & UITable_Borders)
     {
@@ -1059,7 +1189,7 @@ void UIContext::EndTable()
     PopId();
     float natural = 0.f;
     for (const float w : t.natural) natural += w + 2 * kCellPadX;
-    const Rect2D rect = c.Allocate(t.fill ? -1.f : t.width, t.y - t.top);
+    const Rect2D rect = c.Allocate(t.fill ? -1.f : t.width + t.gutter, t.y - t.top);
     if (t.fill) c.ReportNaturalRight(rect.x + natural);
     c.lastId = 0;
 }
