@@ -41,6 +41,7 @@ inline void NoLog(const Args&...) {}
 
 #include <algorithm>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -53,9 +54,17 @@ inline void NoLog(const Args&...) {}
 // would put "hero 10" before "hero 2".
 using json = nlohmann::ordered_json;
 
+namespace sprite_anim {
+
 // -----------------------------------------------------------------------------
 // Helpers
 // -----------------------------------------------------------------------------
+
+static std::string PathText(const std::filesystem::path& p)
+{
+    const auto u8 = p.generic_u8string();   // char in C++17, char8_t in C++20
+    return std::string(u8.begin(), u8.end());
+}
 
 static std::string StripPathAndExtension(const std::string& s)
 {
@@ -106,6 +115,65 @@ struct RawSlice {
     std::string name;
     std::vector<RawSliceKey> keys;
 };
+
+// Adds the slice keys that matter to an animation made of sheet frames
+// from..to. A key holds until the next key of its slice, so the key in effect
+// at `from` (the latest one at or before it) is carried in as frame 0; keys
+// after `from` keep their place. A slice whose first key is after `to` adds
+// nothing.
+void AppendSlices(const std::vector<RawSlice>& rawSlices, int from, int to, SpriteAnimData& data)
+{
+    auto emit = [&](const RawSlice& rs, const RawSliceKey& key, int animFrame) {
+        AnimSlice as;
+        as.name       = rs.name;
+        as.frameIndex = animFrame;
+        as.x = key.x;  as.y = key.y;
+        as.w = key.w;  as.h = key.h;
+        as.pivot    = key.pivot;
+        as.hasPivot = key.hasPivot;
+        data.slices.push_back(as);
+    };
+
+    for (const RawSlice& rs : rawSlices) {
+        const RawSliceKey* carried = nullptr;
+        for (const RawSliceKey& key : rs.keys) {
+            if (key.frame <= from && (!carried || key.frame >= carried->frame))
+                carried = &key;
+        }
+        if (carried)
+            emit(rs, *carried, 0);
+        for (const RawSliceKey& key : rs.keys) {
+            if (key.frame > from && key.frame <= to)
+                emit(rs, key, key.frame - from);
+        }
+    }
+}
+
+// Aseprite's per-tag "repeat": absent, "0" or 0 is for ever (returns 0); a
+// count is a string such as "3", or a number from other exporters.
+int ParseRepeat(const json& tag)
+{
+    if (!tag.contains("repeat"))
+        return 0;
+    const json& r = tag.at("repeat");
+    if (r.is_number_integer()) {
+        const long long n = r.get<long long>();
+        return n > 0 ? (int)std::min<long long>(n, 1000000) : 0;
+    }
+    if (r.is_string()) {
+        const std::string s = r.get<std::string>();
+        if (s.empty() || s == "infinite")
+            return 0;
+        long long n = 0;
+        for (char c : s) {
+            if (c < '0' || c > '9')
+                return 1;            // not a count: keep the old meaning, play once
+            n = std::min<long long>(n * 10 + (c - '0'), 1000000);
+        }
+        return (int)n;
+    }
+    return 0;
+}
 
 // Builds the animations of one parsed document into `out`. Returns the number
 // of animations, 0 when the document has no frames. Throws a json exception
@@ -226,7 +294,12 @@ int BuildAnimations(const json& j,
 
     int animCount = 0;
 
-    if (!hasMeta || !j.at("meta").contains("frameTags")) {
+    // Aseprite writes "frameTags": [] for a sheet without tags; other tools
+    // leave the member out. Both mean the same.
+    const bool hasTags = hasMeta && j.at("meta").contains("frameTags")
+                      && !(j.at("meta").at("frameTags").is_array() && j.at("meta").at("frameTags").empty());
+
+    if (!hasTags) {
         // No tags -- create a single animation named "default" from all frames.
         LOG_INFO("SpriteAnimManager: no frameTags in %s, creating 'default' anim",
                  sourceName.c_str());
@@ -243,20 +316,7 @@ int BuildAnimations(const json& j,
             data->frames.push_back(af);
         }
 
-        for (const auto& rs : rawSlices) {
-            for (const auto& rsk : rs.keys) {
-                if (rsk.frame >= 0 && rsk.frame < (int)rawFrames.size()) {
-                    AnimSlice as;
-                    as.name       = rs.name;
-                    as.frameIndex = rsk.frame;
-                    as.x = rsk.x;  as.y = rsk.y;
-                    as.w = rsk.w;  as.h = rsk.h;
-                    as.pivot    = rsk.pivot;
-                    as.hasPivot = rsk.hasPivot;
-                    data->slices.push_back(as);
-                }
-            }
-        }
+        AppendSlices(rawSlices, 0, (int)rawFrames.size() - 1, *data);
 
         data->UpdateTotalDuration();
         out.push_back(data);
@@ -276,21 +336,12 @@ int BuildAnimations(const json& j,
             // a string like "1", "3", etc.). Some exporters write a JSON
             // number instead of a string -- accept both.
             //
-            // v1 treats any finite repeat value as "play once and stop"
-            // (looping=false). Cycle counts > 1 are collapsed to 1 for
-            // now; per-instance cycle tracking would be future work.
-            if (tag.contains("repeat")) {
-                const auto& r = tag.at("repeat");
-                bool finite = false;
-                if (r.is_string()) {
-                    const std::string s = r.get<std::string>();
-                    if (!s.empty() && s != "0" && s != "infinite") {
-                        finite = true;
-                    }
-                } else if (r.is_number_integer()) {
-                    finite = (r.get<int>() != 0);
-                }
-                if (finite) data->looping = false;
+            // A count plays that many passes and stops; the instance keeps
+            // the tally (SpriteAnimData::repeatCount).
+            const int repeat = ParseRepeat(tag);
+            if (repeat > 0) {
+                data->looping = false;
+                data->repeatCount = repeat;
             }
 
             int from = tag.value("from", 0);
@@ -320,30 +371,17 @@ int BuildAnimations(const json& j,
                 data->frames.push_back(af);
             }
 
-            for (const auto& rs : rawSlices) {
-                for (const auto& rsk : rs.keys) {
-                    if (rsk.frame >= from && rsk.frame <= to) {
-                        AnimSlice as;
-                        as.name       = rs.name;
-                        as.frameIndex = rsk.frame - from;
-                        as.x = rsk.x;  as.y = rsk.y;
-                        as.w = rsk.w;  as.h = rsk.h;
-                        as.pivot    = rsk.pivot;
-                        as.hasPivot = rsk.hasPivot;
-                        data->slices.push_back(as);
-                    }
-                }
-            }
+            AppendSlices(rawSlices, from, to, *data);
 
             data->UpdateTotalDuration();
             out.push_back(data);
             animCount++;
 
-            LOG_INFO("SpriteAnimManager: loaded anim '%s' [%d-%d] %d frames dir=%s loop=%s",
+            LOG_INFO("SpriteAnimManager: loaded anim '%s' [%d-%d] %d frames dir=%s repeat=%d (0 = for ever)",
                      data->name.c_str(), from, to,
                      (int)data->frames.size(),
                      directionText.c_str(),
-                     data->looping ? "yes" : "once");
+                     data->looping ? 0 : data->repeatCount);
         }
     }
 
@@ -356,18 +394,19 @@ int BuildAnimations(const json& j,
 // Library population
 // =============================================================================
 
-int SpriteAnimManager::LoadFromAsepriteJson(const std::string& jsonPath,
+int SpriteAnimManager::LoadFromAsepriteJson(const std::filesystem::path& jsonPath,
                                             const SpriteIdLookup& lookup)
 {
+    const std::string shown = PathText(jsonPath);
     std::ifstream file(jsonPath, std::ios::binary);
     if (!file.is_open()) {
-        LOG_ERROR("SpriteAnimManager: cannot open JSON: %s", jsonPath.c_str());
+        LOG_ERROR("SpriteAnimManager: cannot open JSON: %s", shown.c_str());
         return 0;
     }
 
     std::ostringstream text;
     text << file.rdbuf();
-    return LoadFromAsepriteJsonString(text.str(), lookup, jsonPath);
+    return LoadFromAsepriteJsonString(text.str(), lookup, shown);
 }
 
 int SpriteAnimManager::LoadFromAsepriteJsonString(const std::string& jsonText,
@@ -500,3 +539,5 @@ void SpriteAnimManager::Update(float dt, SpriteAnimInstance::EventCallback cb)
         Play(next, true, leftover);
     }
 }
+
+} // namespace sprite_anim

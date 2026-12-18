@@ -110,8 +110,7 @@ bool TextureGL::Create(const uint8_t* rgba, size_t byteCount, int width, int hei
     image.height = height;
     image.sourceChannels = 4;
     image.rgba.assign(rgba, rgba + byteCount);
-    if (options.flipRows)
-        FlipRows(image);
+    detail::PrepareForUpload(image.rgba.data(), image.width, image.height, options);
     return Upload(image, options, name);
 }
 
@@ -183,9 +182,9 @@ bool TextureGL::Update(const uint8_t* rgba, size_t byteCount)
         return false;
     }
     DropErrors();
-    if (options_.flipRows) {
+    if (options_.flipRows || options_.premultiply) {
         std::vector<uint8_t> flipped(rgba, rgba + byteCount);
-        FlipRows(flipped.data(), width_, height_);
+        detail::PrepareForUpload(flipped.data(), width_, height_, options_);
         UploadLevel0(id_, width_, height_, flipped.data());
     } else {
         UploadLevel0(id_, width_, height_, rgba);

@@ -30,6 +30,17 @@
 // the texels to linear light when it samples them. ColorSpace::Linear is for
 // data (normal maps, masks, lookup tables): no conversion.
 //
+// Alpha. Pictures come out of the decoders with straight alpha: a transparent
+// texel still has a colour. A linear filter and the mip chain blend that
+// colour into the texels beside it, which shows as a dark or light fringe
+// round a sprite. Options::premultiply multiplies each colour by its alpha
+// before the upload (and so before the mips are made), which removes the
+// fringe. A premultiplied texture is drawn with the blend factors
+// ONE, ONE_MINUS_SRC_ALPHA, not SRC_ALPHA, ONE_MINUS_SRC_ALPHA. For
+// ColorSpace::SRGB the multiply is done in linear light and the result stored
+// as sRGB again, so it is right after the GPU's conversion; for
+// ColorSpace::Linear the bytes are multiplied as they are.
+//
 // One thread: the inventory and the two texture classes are for the thread
 // that owns the graphics context. ReadImage, ReadImageFromZip and DecodeImage
 // touch no shared state and may run on any thread.
@@ -63,6 +74,7 @@ struct Options {
     Wrap       wrap = Wrap::Clamp;
     bool       mips = true;        // a full mip chain; false = one level
     bool       flipRows = false;   // bottom row of the picture at v = 0
+    bool       premultiply = false; // colour times alpha before the upload (see "Alpha")
 };
 
 // Options for pixel art: nearest filter, one level, clamp, sRGB.
@@ -108,6 +120,13 @@ bool ReadImageFromZip(const std::filesystem::path& zipFile, std::string_view ent
 void FlipRows(uint8_t* rgba, int width, int height);
 inline void FlipRows(Image& image) { FlipRows(image.rgba.data(), image.width, image.height); }
 
+// Multiplies every colour by its alpha, in place; alpha is unchanged. Rounded
+// to the nearest value. With ColorSpace::SRGB the colours are taken as sRGB
+// and multiplied in linear light; with ColorSpace::Linear as plain numbers.
+// Doing it twice multiplies twice: do not use it on pixels that are
+// premultiplied already.
+void PremultiplyAlpha(uint8_t* rgba, int width, int height, ColorSpace colorSpace);
+
 // Levels in a full mip chain: 1 for 1x1, 2 for 2x2, 11 for 1024x600. 0 for a
 // size that is not positive.
 uint32_t MipLevelCount(int width, int height);
@@ -142,7 +161,9 @@ void   LogInventory();
 namespace detail {
 uint64_t InventoryAdd(std::string_view name, int width, int height, uint32_t mipLevels, Api api);
 void     InventoryRemove(uint64_t serial);
-// Decodes what `source` names and applies flipRows. Logs the failure.
+// What every upload path does to the pixels first: premultiply, then flipRows.
+void     PrepareForUpload(uint8_t* rgba, int width, int height, const Options& options);
+// Decodes what `source` names and prepares it for upload. Logs the failure.
 bool     ReadForUpload(const std::filesystem::path& file, const Options& options, Image& out, const char* who);
 bool     ReadForUploadFromZip(const std::filesystem::path& zipFile, std::string_view entry, const Options& options,
                               Image& out, std::string& name, const char* who);

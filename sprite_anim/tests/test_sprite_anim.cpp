@@ -14,6 +14,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -29,6 +30,8 @@
 #endif
 
 namespace {
+
+using namespace sprite_anim;
 
 using Strings = std::vector<std::string>;
 
@@ -513,7 +516,7 @@ void TestCallbacksThatChangeTheInstance()
     SpriteAnimInstance inst;
     inst.Bind(small);
     int calls = 0;
-    inst.Update(50.0f, [&](const std::string&) { calls++; inst.Bind(large); });
+    inst.Update(1.0f, [&](const std::string&) { calls++; inst.Bind(large); });
     CHECK(calls == 1);
     CHECK(inst.GetData() == large);
     CHECK(inst.GetCurrentFrameIndex() == 9);
@@ -524,7 +527,7 @@ void TestCallbacksThatChangeTheInstance()
     // An event callback pauses: playback stays on the frame of the event.
     SpriteAnimInstance paused;
     paused.Bind(small);
-    paused.Update(50.0f, [&](const std::string&) { paused.Pause(); });
+    paused.Update(1.0f, [&](const std::string&) { paused.Pause(); });
     CHECK(paused.GetCurrentFrameIndex() == 1);
     CHECK(!paused.IsPlaying());
 
@@ -746,7 +749,7 @@ void TestSlicesFlipsDrawState()
     inst.SetFlipX(true);
     inst.Update(0.25f);                      // frame 1
     CHECK(inst.FindSlice("hitbox") != nullptr);
-    CHECK(inst.FindSlice("hand") == nullptr);
+    CHECK(inst.FindSlice("hand") == h);                  // keyed on frame 0, still in effect
     CHECK(inst.GetFlipX() && !inst.GetFlipY());
     CHECK(inst.GetDrawState(s));
     CHECK(s.spriteId == 101 && s.frameIndex == 1 && s.flipX && !s.flipY);
@@ -1073,8 +1076,11 @@ void TestJsonArrayForm()
         CHECK(a && a->x == 1 && a->y == 2 && a->w == 10 && a->h == 20 && !a->hasPivot);
         const AnimSlice* b = walk->FindSlice("hitbox", 2);
         CHECK(b && b->x == 3 && b->w == 12 && b->hasPivot && near(b->pivot, Vec2(6.0f, 11.0f)));
-        CHECK(walk->FindSlice("hitbox", 1) == nullptr);
-        CHECK(walk->FindSlice("hand", 0) == nullptr);
+        CHECK(walk->FindSlice("hitbox", 1) == a);        // a key holds until the next one
+        // "hand" is keyed on sheet frame 0 only: it is carried into every tag.
+        const AnimSlice* carried = walk->FindSlice("hand", 0);
+        CHECK(carried && carried->x == 7 && carried->frameIndex == 0);
+        CHECK(walk->FindSlice("hand", 2) == carried);
     }
 
     auto attack = m.GetAnimationData("attack");
@@ -1083,6 +1089,7 @@ void TestJsonArrayForm()
         CHECK(attack->GetFrameCount() == 3);
         CHECK(attack->direction == AnimDirection::Reverse);
         CHECK(!attack->looping);                         // "repeat": "1" is play once
+        CHECK(attack->repeatCount == 1);
         CHECK(attack->frames[0].spriteId == 13 && attack->frames[2].spriteId == 15);
         CHECK(near(attack->frames[2].duration, 0.1f));   // no "duration": 100 ms
         CHECK(attack->FindSlice("hitbox", 1) != nullptr);
@@ -1098,6 +1105,7 @@ void TestJsonArrayForm()
 
     auto twice = m.GetAnimationData("twice");            // numeric repeat
     CHECK(twice && !twice->looping && twice->GetFrameCount() == 1);
+    CHECK(twice && twice->repeatCount == 2);
 
     auto wide = m.GetAnimationData("wide");              // range clamped to the sheet
     CHECK(wide && wide->GetFrameCount() == 6);
@@ -1107,7 +1115,8 @@ void TestJsonArrayForm()
     CHECK(m.GetCurrentSpriteId() == 15);                 // reverse starts on its last frame
     m.Update(0.1f + 0.05f + 0.01f);
     CHECK(m.GetCurrentSpriteId() == 13);
-    CHECK(m.FindSlice("hitbox") == nullptr);
+    // Sheet frame 3: the hitbox key of sheet frame 2 is the one in effect.
+    CHECK(m.FindSlice("hitbox") != nullptr && m.FindSlice("hitbox")->x == 1);
     m.Update(1.0f);
     CHECK(m.IsFinished());
     CHECK(m.GetCurrentSpriteId() == 13);
@@ -1196,11 +1205,14 @@ void TestJsonNoTags()
     CHECK(sd && sd->slices.size() == 1);     // the key for frame 7 is outside the sheet
     CHECK(sd && sd->FindSlice("box", 1) != nullptr);
 
-    // An empty frameTags list is a sheet with no animations: nothing is loaded.
+    // An empty frameTags list is what Aseprite writes for a sheet without
+    // tags: the same "default" animation as with no frameTags member.
     SpriteAnimManager e;
     CHECK(e.LoadFromAsepriteJsonString(
-        R"({ "frames": [ { "filename": "a" } ], "meta": { "frameTags": [] } })") == 0);
-    CHECK(e.GetAnimationNames().empty());
+        R"({ "frames": [ { "filename": "a" }, { "filename": "b" } ], "meta": { "frameTags": [] } })") == 1);
+    CHECK(e.GetAnimationNames() == (Strings{ "default" }));
+    auto ed = e.GetAnimationData("default");
+    CHECK(ed && ed->GetFrameCount() == 2 && ed->looping);
 }
 
 void TestJsonFailures()
@@ -1307,12 +1319,389 @@ void CheckLogFile(const std::string& logPath)
     const std::string log = text.str();
     CHECK(log.find("animation 'missing' not found") != std::string::npos);
     CHECK(log.find("JSON error in bad document") != std::string::npos);
-    CHECK(log.find("loaded anim 'walk' [2-4] 3 frames dir=pingpong loop=yes") != std::string::npos);
+    CHECK(log.find("loaded anim 'walk' [2-4] 3 frames dir=pingpong repeat=0") != std::string::npos);
+    CHECK(log.find("loaded anim 'twice' [0-0] 1 frames dir=forward repeat=2") != std::string::npos);
     CHECK(log.find("cannot open JSON") != std::string::npos);
 }
 #endif
 
 } // namespace
+
+// ---------------------------------------------------------------------------
+// Repeat counts
+// ---------------------------------------------------------------------------
+
+static void TestRepeatCount()
+{
+    // Three passes of two frames, then finished on the last frame.
+    auto data = MakeAnim("r3", { 0.25f, 0.25f }, AnimDirection::Forward, false);
+    data->repeatCount = 3;
+    SpriteAnimInstance inst;
+    int completions = 0;
+    inst.SetCompletionCallback([&](const std::string&) { completions++; });
+    inst.Bind(data);
+    CHECK(StepFrames(inst, 0.25f, 5) == (std::vector<int>{ 1, 0, 1, 0, 1 }));
+    CHECK(inst.IsPlaying() && !inst.IsFinished() && completions == 0);
+    inst.Update(0.25f);                          // the end of the third pass
+    CHECK(inst.IsFinished() && !inst.IsPlaying());
+    CHECK(inst.GetCurrentFrameIndex() == 1);
+    CHECK(completions == 1);
+    CHECK(near(inst.GetProgress(), 1.0f));
+    inst.Update(5.0f);
+    CHECK(completions == 1 && inst.GetCurrentFrameIndex() == 1);
+
+    // Reset starts the count again.
+    inst.Reset();
+    inst.Update(1.25f);                          // five frame times: still in pass three
+    CHECK(inst.IsPlaying() && inst.GetCurrentFrameIndex() == 1);
+    inst.Update(0.25f);
+    CHECK(inst.IsFinished() && completions == 2);
+
+    // One large step covers every pass and fires the events of each.
+    auto ev = MakeAnim("r2e", { 0.25f, 0.25f }, AnimDirection::Forward, false, { "a", "b" });
+    ev->repeatCount = 2;
+    SpriteAnimInstance evi;
+    Strings got;
+    evi.Bind(ev);
+    evi.Update(100.0f, [&](const std::string& e) { got.push_back(e); });
+    CHECK(got == (Strings{ "b", "a", "b" }));
+    CHECK(evi.IsFinished());
+
+    // A loop override of false is one pass, whatever the count; true is for ever.
+    SpriteAnimInstance once;
+    once.Bind(data);
+    once.SetLoopOverride(false);
+    once.Update(0.5f);
+    CHECK(once.IsFinished() && once.GetCurrentFrameIndex() == 1);
+    SpriteAnimInstance forever;
+    forever.Bind(data);
+    forever.SetLoopOverride(true);
+    forever.Update(0.25f * 7.0f);
+    CHECK(forever.IsPlaying() && forever.GetCurrentFrameIndex() == 1);
+
+    // Reverse: 2, 1, 0, then round again, resting on frame 0.
+    auto rev = MakeAnim("rev2", { 0.25f, 0.25f, 0.25f }, AnimDirection::Reverse, false);
+    rev->repeatCount = 2;
+    SpriteAnimInstance ri;
+    ri.Bind(rev);
+    CHECK(ri.GetCurrentFrameIndex() == 2);
+    CHECK(StepFrames(ri, 0.25f, 5) == (std::vector<int>{ 1, 0, 2, 1, 0 }));
+    CHECK(ri.IsPlaying());
+    ri.Update(0.25f);
+    CHECK(ri.IsFinished() && ri.GetCurrentFrameIndex() == 0);
+
+    // PingPong: one pass is there and back; two passes do not double frame 0.
+    auto ping = MakeAnim("ping2", { 0.25f, 0.25f, 0.25f }, AnimDirection::PingPong, false);
+    ping->repeatCount = 2;
+    SpriteAnimInstance pi;
+    pi.Bind(ping);
+    CHECK(StepFrames(pi, 0.25f, 8) == (std::vector<int>{ 1, 2, 1, 0, 1, 2, 1, 0 }));
+    CHECK(pi.IsPlaying());
+    pi.Update(0.25f);
+    CHECK(pi.IsFinished() && pi.GetCurrentFrameIndex() == 0);
+
+    // A count below 1 is one pass. The count is ignored while looping is true.
+    auto zero = MakeAnim("zero", { 0.25f, 0.25f }, AnimDirection::Forward, false);
+    zero->repeatCount = 0;
+    SpriteAnimInstance zi;
+    zi.Bind(zero);
+    zi.Update(0.5f);
+    CHECK(zi.IsFinished());
+    auto loop = MakeAnim("loop", { 0.25f, 0.25f }, AnimDirection::Forward, true);
+    loop->repeatCount = 2;
+    SpriteAnimInstance li;
+    li.Bind(loop);
+    li.Update(0.25f * 9.0f);
+    CHECK(li.IsPlaying() && li.GetCurrentFrameIndex() == 1);
+
+    // From JSON: "repeat" as a string and as a number, through the manager.
+    SpriteAnimManager m;
+    CHECK(m.LoadFromAsepriteJsonString(R"({
+      "frames": [ { "filename": "a", "duration": 250 }, { "filename": "b", "duration": 250 } ],
+      "meta": { "frameTags": [
+        { "name": "three", "from": 0, "to": 1, "repeat": "3" },
+        { "name": "two",   "from": 0, "to": 1, "repeat": 2 },
+        { "name": "ever",  "from": 0, "to": 1 },
+        { "name": "zero",  "from": 0, "to": 1, "repeat": 0 },
+        { "name": "odd",   "from": 0, "to": 1, "repeat": "soon" },
+        { "name": "huge",  "from": 0, "to": 1, "repeat": "99999999999999999999" } ] } })") == 6);
+    CHECK(m.GetAnimationData("three")->repeatCount == 3 && !m.GetAnimationData("three")->looping);
+    CHECK(m.GetAnimationData("two")->repeatCount == 2 && !m.GetAnimationData("two")->looping);
+    CHECK(m.GetAnimationData("ever")->looping);
+    CHECK(m.GetAnimationData("zero")->looping);
+    CHECK(m.GetAnimationData("odd")->repeatCount == 1 && !m.GetAnimationData("odd")->looping);
+    CHECK(m.GetAnimationData("huge")->repeatCount == 1000000);
+    CHECK(m.Play("three"));
+    m.Update(1.25f);
+    CHECK(m.IsPlaying());
+    m.Update(0.25f);
+    CHECK(m.IsFinished());
+
+    // PlayWithFollowup plays the first animation once, whatever its count.
+    CHECK(m.PlayWithFollowup("three", "ever"));
+    m.Update(0.5f);
+    CHECK(m.GetActiveName() == "ever" && m.IsPlaying());
+}
+
+// ---------------------------------------------------------------------------
+// The starting frame's event
+// ---------------------------------------------------------------------------
+
+static void TestStartEvent()
+{
+    auto data = MakeAnim("s", { 0.25f, 0.25f }, AnimDirection::Forward, true, { "first", "second" });
+    Strings got;
+    auto record = [&](const std::string& e) { got.push_back(e); };
+
+    // Off by default: the starting frame is not "entered".
+    SpriteAnimInstance off;
+    CHECK(!off.GetFireStartEvent());
+    off.Bind(data);
+    off.Update(0.0f, record);
+    off.Update(0.25f, record);
+    CHECK(got == (Strings{ "second" }));
+    got.clear();
+
+    // On: the first Update fires it, once, before any step.
+    SpriteAnimInstance on;
+    on.SetFireStartEvent(true);
+    CHECK(on.GetFireStartEvent());
+    on.Bind(data);
+    on.Update(0.0f, record);
+    CHECK(got == (Strings{ "first" }));
+    on.Update(0.0f, record);
+    CHECK(got == (Strings{ "first" }));
+    on.Update(0.5f, record);                      // on to frame 1 and round to frame 0
+    CHECK(got == (Strings{ "first", "second", "first" }));
+    got.clear();
+
+    // In one large first step it comes before the frames stepped over.
+    on.Reset();
+    on.Update(0.25f, record);
+    CHECK(got == (Strings{ "first", "second" }));
+    got.clear();
+
+    // A reverse animation starts on its last frame.
+    SpriteAnimInstance rev;
+    rev.SetFireStartEvent(true);
+    rev.Bind(MakeAnim("sr", { 0.25f, 0.25f }, AnimDirection::Reverse, true, { "first", "second" }));
+    rev.Update(0.0f, record);
+    CHECK(got == (Strings{ "second" }));
+    got.clear();
+
+    // Seeking and stopping are not starts.
+    on.SeekFrame(0);
+    on.Play();
+    on.Update(0.0f, record);
+    on.Stop();
+    on.Play();
+    on.Update(0.0f, record);
+    CHECK(got.empty());
+
+    // An Update with no callback uses the start up: it does not fire later.
+    on.Reset();
+    on.Update(0.0f);
+    on.Update(0.0f, record);
+    CHECK(got.empty());
+
+    // A paused instance fires when it is played and updated.
+    on.Reset();
+    on.Pause();
+    on.Update(0.25f, record);
+    CHECK(got.empty());
+    on.Play();
+    on.Update(0.0f, record);
+    CHECK(got == (Strings{ "first" }));
+    got.clear();
+
+    // The callback may bind other data: the step stops there.
+    auto other = MakeAnim("other", { 0.25f, 0.25f, 0.25f });
+    SpriteAnimInstance swap;
+    swap.SetFireStartEvent(true);
+    swap.Bind(data);
+    swap.Update(10.0f, [&](const std::string&) { swap.Bind(other); });
+    CHECK(swap.GetData() == other && swap.GetCurrentFrameIndex() == 0 && near(swap.GetTimer(), 0.0f));
+
+    // Through the manager: Play is a start, also of the same animation again.
+    SpriteAnimManager m;
+    m.GetInstance().SetFireStartEvent(true);
+    m.AddAnimationData(data);
+    CHECK(m.Play("s"));
+    m.Update(0.0f, record);
+    CHECK(got == (Strings{ "first" }));
+    CHECK(m.Play("s"));
+    m.Update(0.0f, record);
+    CHECK(got == (Strings{ "first", "first" }));
+    CHECK(m.Play("s", false));                    // already playing: not a start
+    m.Update(0.0f, record);
+    CHECK(got == (Strings{ "first", "first" }));
+}
+
+// ---------------------------------------------------------------------------
+// A stalled frame on a looping animation
+// ---------------------------------------------------------------------------
+
+static void TestStallSkipsWholeLoops()
+{
+    // Four frames of 0.25: one pass is exactly 1 second.
+    const std::vector<float> d = { 0.25f, 0.25f, 0.25f, 0.25f };
+    const Strings tags = { "a", "b", "c", "d" };
+    Strings got;
+    auto record = [&](const std::string& e) { got.push_back(e); };
+    CHECK(SpriteAnimInstance::kMaxLoops == 4);
+
+    // Under four passes every loop is replayed and every event fires.
+    SpriteAnimInstance small;
+    small.Bind(MakeAnim("st", d, AnimDirection::Forward, true, tags));
+    small.Update(3.75f, record);
+    CHECK(got.size() == 15);
+    CHECK(small.GetCurrentFrameIndex() == 3 && near(small.GetTimer(), 0.0f));
+    got.clear();
+
+    // Four passes or more: the whole passes are dropped. 100.5 seconds lands
+    // where 0.5 seconds would, and only those two events fire.
+    SpriteAnimInstance big;
+    big.Bind(MakeAnim("st", d, AnimDirection::Forward, true, tags));
+    big.Update(100.5f, record);
+    CHECK(got == (Strings{ "b", "c" }));
+    CHECK(big.GetCurrentFrameIndex() == 2 && near(big.GetTimer(), 0.0f));
+    CHECK(big.IsPlaying() && !big.IsFinished());
+    got.clear();
+
+    // Exactly four passes from a frame start: the same frame, no events.
+    big.Update(4.0f, record);
+    CHECK(got.empty());
+    CHECK(big.GetCurrentFrameIndex() == 2 && near(big.GetTimer(), 0.0f));
+
+    // The frame reached is the one small steps reach. Reverse and ping-pong too.
+    const AnimDirection dirs[3] = { AnimDirection::Forward, AnimDirection::Reverse, AnimDirection::PingPong };
+    for (AnimDirection dir : dirs) {
+        auto data = MakeAnim("cmp", { 0.25f, 0.5f, 0.25f, 0.125f }, dir, true);
+        SpriteAnimInstance stepped, jumped;
+        stepped.Bind(data);
+        jumped.Bind(data);
+        stepped.Update(0.375f);                    // start both part way in
+        jumped.Update(0.375f);
+        for (int i = 0; i < 400; i++)
+            stepped.Update(0.125f);                // 50 seconds in small steps
+        jumped.Update(50.0f);
+        CHECK(jumped.GetCurrentFrameIndex() == stepped.GetCurrentFrameIndex());
+        CHECK(near(jumped.GetTimer(), stepped.GetTimer()));
+        // And they stay in step afterwards (ping-pong keeps its direction).
+        CHECK(StepFrames(jumped, 0.125f, 12) == StepFrames(stepped, 0.125f, 12));
+    }
+
+    // A play-once animation is not shortened: it finishes and fires its events.
+    SpriteAnimInstance once;
+    once.Bind(MakeAnim("once", d, AnimDirection::Forward, false, tags));
+    once.Update(100.5f, record);
+    CHECK(got == (Strings{ "b", "c", "d" }));
+    CHECK(once.IsFinished() && once.GetCurrentFrameIndex() == 3);
+    got.clear();
+
+    // A loop override decides, not the data.
+    SpriteAnimInstance forced;
+    forced.Bind(MakeAnim("once", d, AnimDirection::Forward, false, tags));
+    forced.SetLoopOverride(true);
+    forced.Update(100.5f, record);
+    CHECK(got == (Strings{ "b", "c" }));
+    CHECK(forced.IsPlaying());
+    got.clear();
+
+    // Frames without a duration make a pass of no length: nothing to skip, no hang.
+    SpriteAnimInstance flat;
+    flat.Bind(MakeAnim("flat", { 0.0f, 0.0f }, AnimDirection::Forward, true));
+    flat.Update(1000.0f);
+    CHECK(flat.IsPlaying());
+}
+
+// ---------------------------------------------------------------------------
+// Slice keys hold until the next key
+// ---------------------------------------------------------------------------
+
+static void TestSliceKeysHold()
+{
+    auto data = MakeAnim("h", { 0.25f, 0.25f, 0.25f, 0.25f, 0.25f });
+    auto add = [&](const char* name, int frame, int x) {
+        AnimSlice s;
+        s.name = name;
+        s.frameIndex = frame;
+        s.x = x;
+        data->slices.push_back(s);
+    };
+    add("box", 3, 30);                           // out of order on purpose
+    add("box", 1, 10);
+    add("late", 4, 40);
+
+    CHECK(data->FindSlice("box", 0) == nullptr);             // before its first key
+    CHECK(data->FindSlice("box", 1) && data->FindSlice("box", 1)->x == 10);
+    CHECK(data->FindSlice("box", 2) && data->FindSlice("box", 2)->x == 10);
+    CHECK(data->FindSlice("box", 3) && data->FindSlice("box", 3)->x == 30);
+    CHECK(data->FindSlice("box", 4) && data->FindSlice("box", 4)->x == 30);
+    CHECK(data->FindSlice("late", 3) == nullptr);
+    CHECK(data->FindSlice("late", 4) != nullptr);
+    CHECK(data->FindSlice("none", 4) == nullptr);
+
+    // From JSON. "body" is keyed on sheet frames 1 and 4, "tip" on 5 only.
+    SpriteAnimManager m;
+    CHECK(m.LoadFromAsepriteJsonString(R"({
+      "frames": [ { "filename": "0" }, { "filename": "1" }, { "filename": "2" },
+                  { "filename": "3" }, { "filename": "4" }, { "filename": "5" } ],
+      "meta": {
+        "frameTags": [ { "name": "early", "from": 0, "to": 2 },
+                       { "name": "mid",   "from": 2, "to": 3 },
+                       { "name": "late",  "from": 3, "to": 5 } ],
+        "slices": [
+          { "name": "body", "keys": [ { "frame": 4, "bounds": { "x": 40, "y": 0, "w": 1, "h": 1 } },
+                                      { "frame": 1, "bounds": { "x": 10, "y": 0, "w": 1, "h": 1 } } ] },
+          { "name": "tip",  "keys": [ { "frame": 5, "bounds": { "x": 50, "y": 0, "w": 1, "h": 1 } } ] } ] } })") == 3);
+
+    auto early = m.GetAnimationData("early");                // sheet frames 0..2
+    CHECK(early->FindSlice("body", 0) == nullptr);
+    CHECK(early->FindSlice("body", 1) && early->FindSlice("body", 1)->x == 10);
+    CHECK(early->FindSlice("body", 2) && early->FindSlice("body", 2)->x == 10);
+    CHECK(early->FindSlice("tip", 2) == nullptr);            // its first key is after the tag
+
+    auto mid = m.GetAnimationData("mid");                    // sheet frames 2..3: no key inside
+    CHECK(mid->slices.size() == 1);                          // the key of frame 1, carried in
+    CHECK(mid->FindSlice("body", 0) && mid->FindSlice("body", 0)->x == 10);
+    CHECK(mid->FindSlice("body", 1) && mid->FindSlice("body", 1)->x == 10);
+
+    auto late = m.GetAnimationData("late");                  // sheet frames 3..5
+    CHECK(late->FindSlice("body", 0) && late->FindSlice("body", 0)->x == 10);
+    CHECK(late->FindSlice("body", 1) && late->FindSlice("body", 1)->x == 40);
+    CHECK(late->FindSlice("body", 2) && late->FindSlice("body", 2)->x == 40);
+    CHECK(late->FindSlice("tip", 1) == nullptr);
+    CHECK(late->FindSlice("tip", 2) && late->FindSlice("tip", 2)->x == 50);
+
+    // The instance asks for the frame it is on.
+    CHECK(m.Play("late"));
+    CHECK(m.FindSlice("body") && m.FindSlice("body")->x == 10);
+    m.GetInstance().SeekFrame(2);
+    CHECK(m.FindSlice("body") && m.FindSlice("body")->x == 40);
+}
+
+// ---------------------------------------------------------------------------
+// A file whose name is outside ASCII
+// ---------------------------------------------------------------------------
+
+static void TestJsonUnicodePath(const std::string& scratch)
+{
+    const std::filesystem::path file =
+        std::filesystem::path(scratch) / std::filesystem::path(L"h\u00E9ros_\u56FE.json");
+    {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out << R"({ "frames": [ { "filename": "a" }, { "filename": "b" } ] })";
+    }
+    SpriteAnimManager m;
+    CHECK(m.LoadFromAsepriteJson(file) == 1);
+    CHECK(m.HasAnimation("default"));
+
+    // A missing file fails cleanly through the same overload.
+    CHECK(m.LoadFromAsepriteJson(std::filesystem::path(scratch) / L"\u56FE_missing.json") == 0);
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+}
 
 int main(int argc, char** argv)
 {
@@ -1347,6 +1736,11 @@ int main(int argc, char** argv)
     TestJsonNoTags();
     TestJsonFailures();
     TestJsonFromFile(scratch);
+    TestRepeatCount();
+    TestStartEvent();
+    TestStallSkipsWholeLoops();
+    TestSliceKeysHold();
+    TestJsonUnicodePath(scratch);
 
 #if defined(SPRITE_ANIM_TEST_SYS_LOG)
     if (logOpen)

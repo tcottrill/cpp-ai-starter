@@ -472,11 +472,11 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 
 ## sprite_anim
 
-**What it is.** Sprite animation in the shape Aseprite exports, in plain C++17: `sprite_anim_defs.h` (data: `SpriteAnimFrame`, `AnimSlice`, `SpriteAnimData`, `AnimDirection`), `sprite_anim_instance.h` (header-only playback, `SpriteAnimInstance`) and `sprite_anim_manager.h/.cpp` (`SpriteAnimManager`: a named library, one active animation, the Aseprite JSON loader). It draws nothing and knows no renderer. No namespace; the names are the engine's. MIT. Source: `sprite_anim\README.md`.
+**What it is.** Sprite animation in the shape Aseprite exports, in plain C++17: `sprite_anim_defs.h` (data: `SpriteAnimFrame`, `AnimSlice`, `SpriteAnimData`, `AnimDirection`), `sprite_anim_instance.h` (header-only playback, `SpriteAnimInstance`) and `sprite_anim_manager.h/.cpp` (`SpriteAnimManager`: a named library, one active animation, the Aseprite JSON loader). It draws nothing and knows no renderer. Namespace `sprite_anim`; the type names are the engine's. MIT. Source: `sprite_anim\README.md`.
 
 **Use it for.** Playing frame animations from a sprite sheet: per-frame durations, tags played forward, reverse or ping-pong, events on frames, slices for hitboxes and pivots, an attack that returns to idle when it ends.
 
-**Entry points.** `SpriteAnimManager::LoadFromAsepriteJson(path, lookup)`, `LoadFromAsepriteJsonString(text, lookup, sourceName)`, `AddAnimationData`, `Play(name, restart, startTime)`, `PlayWithFollowup(name, followup)`, `Update(dt, eventCallback)`, `GetDrawState(SpriteAnimDrawState&)`, `FindSlice`, `GetProgress`, `GetInstance`. `SpriteAnimInstance::Bind`, `Play`, `Pause`, `Stop`, `Reset`, `SeekFrame`, `Update`, `SetTimeScale`, `SetLoopOverride`, `SetFlipX/Y`, `SetCompletionCallback`, `GetCurrentSpriteId`, `GetDrawState`. `SpriteIdLookup` is `std::function<int(const std::string& frameName)>`.
+**Entry points.** `SpriteAnimManager::LoadFromAsepriteJson(path, lookup)`, `LoadFromAsepriteJsonString(text, lookup, sourceName)`, `AddAnimationData`, `Play(name, restart, startTime)`, `PlayWithFollowup(name, followup)`, `Update(dt, eventCallback)`, `GetDrawState(SpriteAnimDrawState&)`, `FindSlice`, `GetProgress`, `GetInstance`. `SpriteAnimInstance::Bind`, `Play`, `Pause`, `Stop`, `Reset`, `SeekFrame`, `Update`, `SetTimeScale`, `SetLoopOverride`, `SetFlipX/Y`, `SetCompletionCallback`, `SetFireStartEvent`, `GetCurrentSpriteId`, `GetDrawState`. `SpriteAnimData::repeatCount` is the number of passes a non-looping animation plays. `SpriteIdLookup` is `std::function<int(const std::string& frameName)>`.
 
 **How to integrate.** Compile `sprite_anim_manager.cpp` (C++ exceptions on); the other three files are headers. Include paths: this folder, `math` (`MathUtils.h`), a folder with nlohmann `json.hpp` (`gui\third_party` has it) and `sys_log`. Link `sys_log.cpp`, or define `SPRITE_ANIM_NO_LOG` for the manager file. Give the loader a lookup from frame name to the program's sprite id, and draw from `GetDrawState` each frame.
 
@@ -487,13 +487,14 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 - It draws nothing: `GetDrawState` gives the sprite id, frame index, flips and pivot; position, colour, scale and rotation are the program's.
 - `SpriteAnimData` is shared and must not change while bound. Call `UpdateTotalDuration()` on hand-built data; `AddAnimationData` and the loader do it.
 - A finished play-once animation rests on its last frame (forward) or frame 0 (reverse and ping-pong).
-- The event callback fires once per frame entered, in order, also across several frames in one `Update`. The completion callback fires once and never for a looping animation.
-- A very large `dt` on a looping animation steps through every loop and fires every event; clamp `dt` after a stall.
+- The event callback fires once per frame entered, in order, also across several frames in one `Update`. The starting frame's event fires only after `SetFireStartEvent(true)` (off by default). The completion callback fires once, after the last pass, and never for a looping animation.
+- One `Update` that covers 4 or more whole passes of a looping animation skips them: it lands on the right frame and only the events of the remainder fire. A program that must not lose an event to a stall clamps `dt`.
 - `Play` and `PlayWithFollowup` return false for an unknown name and change nothing. `Play` clears the followup and the loop override.
-- Loader: one animation per `meta.frameTags` entry; with no `frameTags` member, one looping `default` animation; an empty `frameTags` list loads nothing. A failed load logs, returns 0 and leaves the library unchanged.
-- `LoadFromAsepriteJson(path)` opens the path in the ANSI code page on Windows; for Unicode paths read the file and call `LoadFromAsepriteJsonString`.
-- `sprite_anim_defs.h` declares the global alias `Vec2`, the same one as `math\rect2d.h`.
-- It differs from the engine's original in several places (ping-pong with two frames, `GetProgress`, loader frame order, error handling); `sprite_anim\README.md` lists them.
+- Loader: one animation per `meta.frameTags` entry; with no tags (no member, or an empty list as Aseprite writes it), one looping `default` animation. A tag's `repeat` count becomes `repeatCount`. A failed load logs, returns 0 and leaves the library unchanged.
+- A slice key holds until the next key of the same slice, and the loader carries the key in effect into each tag; `FindSlice` is null only before a slice's first key.
+- `LoadFromAsepriteJson` takes a `std::filesystem::path`; build it from wide or `char8_t` text for names outside the system code page.
+- For ping-pong one pass is there and back; that rule for `repeat` has not been compared with Aseprite's own preview.
+- It differs from the engine's original in several places (namespace, untagged sheets, slices, repeat counts, stalls, two-frame ping-pong, `GetProgress`, loader frame order, error handling); `sprite_anim\README.md` lists them.
 
 ---
 
@@ -564,7 +565,7 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 
 **Use it for.** Loading sprites, atlases, backgrounds and data textures; a texture whose pixels change every frame (`Update`); a debug list of what is loaded and how much memory it takes. It replaces per-program texture classes built on stb_image.
 
-**Entry points.** `tex::Options{ colorSpace, filter, wrap, mips, flipRows }`, `tex::PixelArt()`. Without a GPU: `ReadImage`, `ReadImageFromZip`, `DecodeImage` into `tex::Image`, `DetectFormat`, `FlipRows`, `MipLevelCount`. `TextureGL`: `Load(file, options)`, `LoadFromZip`, `LoadFromMemory`, `Create(rgba, byteCount, w, h, options, name)`, `Update`, `Destroy`, `Bind(unit)`, `id()`. `TextureVK`: the same with a `VkContext&` first, and `vk()`, `view()`, `sampler()`. Inventory: `Inventory()`, `LiveCount()`, `EstimatedBytes()`, `LiveCountNamed(name)`, `LogInventory()`.
+**Entry points.** `tex::Options{ colorSpace, filter, wrap, mips, flipRows, premultiply }`, `tex::PixelArt()`. Without a GPU: `ReadImage`, `ReadImageFromZip`, `DecodeImage` into `tex::Image`, `DetectFormat`, `FlipRows`, `PremultiplyAlpha`, `MipLevelCount`. `TextureGL`: `Load(file, options)`, `LoadFromZip`, `LoadFromMemory`, `Create(rgba, byteCount, w, h, options, name)`, `Update`, `Destroy`, `Bind(unit)`, `id()`. `TextureVK`: the same with a `VkContext&` first, and `vk()`, `view()`, `sampler()`. Inventory: `Inventory()`, `LiveCount()`, `EstimatedBytes()`, `LiveCountNamed(name)`, `LogInventory()`.
 
 **How to integrate.** Compile `texture.cpp` and the file for the program's API (`texture_gl.cpp` or `texture_vk.cpp`), with `png_loader`, `zip_reader`, `jpeg_loader`, `webp_loader` and `sys_log` compiled and on the include path (`TEXTURE_NO_JPEG` / `TEXTURE_NO_WEBP` leave a decoder out). OpenGL: the program writes a one-line `texture_gl_loader.h` that includes its OpenGL 4.5 loader, as with `gui_gl_loader.h` in `gui`. Vulkan: `vk_core` and its include paths; include `texture_vk.h` before any other Vulkan header.
 
@@ -574,6 +575,7 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 
 - The top row of the picture is at v = 0 on both APIs (upright in a Y-down space). `Options::flipRows` gives the older OpenGL order. `gui`'s own OpenGL atlas loader uses the older order; do not share UV tables between them without checking.
 - The default format is sRGB: render to an sRGB target, and use `ColorSpace::Linear` for data textures.
+- Alpha is straight by default. For sprites drawn with a linear filter or mips set `Options::premultiply` (no colour fringe at the edges) and blend with `ONE, ONE_MINUS_SRC_ALPHA`.
 - A destructor frees the texture: destroy every `TextureGL` while the context is current and every `TextureVK` before `VK_Shutdown`.
 - A failed `Load*` or `Create` logs one line, returns false and leaves the object empty; the texture it held before is gone.
 - The inventory is a list, not a cache: loading a file twice makes two textures.

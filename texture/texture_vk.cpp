@@ -89,8 +89,7 @@ bool TextureVK::Create(VkContext& ctx, const uint8_t* rgba, size_t byteCount, in
     image.height = height;
     image.sourceChannels = 4;
     image.rgba.assign(rgba, rgba + byteCount);
-    if (options.flipRows)
-        FlipRows(image);
+    detail::PrepareForUpload(image.rgba.data(), image.width, image.height, options);
     return Upload(ctx, image, options, name);
 }
 
@@ -137,9 +136,9 @@ bool TextureVK::Update(const uint8_t* rgba, size_t byteCount)
         return false;
     }
     bool ok;
-    if (options_.flipRows) {
+    if (options_.flipRows || options_.premultiply) {
         std::vector<uint8_t> flipped(rgba, rgba + byteCount);
-        FlipRows(flipped.data(), width(), height());
+        detail::PrepareForUpload(flipped.data(), width(), height(), options_);
         ok = VK_UpdateTexture(*ctx_, texture_, flipped.data(), byteCount);
     } else {
         ok = VK_UpdateTexture(*ctx_, texture_, rgba, byteCount);

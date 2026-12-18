@@ -17,11 +17,15 @@
 //
 // This file has NO backend dependencies. It is pure data. It needs only
 // MathUtils.h from the math module (for the 2D vector type).
+//
+// Everything is in namespace sprite_anim.
 // -----------------------------------------------------------------------------
 
 #include <string>
 #include <vector>
 #include "MathUtils.h"
+
+namespace sprite_anim {
 
 using Vec2 = aae::math::vec2;
 
@@ -51,8 +55,10 @@ struct SpriteAnimFrame {
 
 // -----------------------------------------------------------------------------
 // AnimSlice
-// Rectangle region on a specific frame, parsed from Aseprite's "slices" block.
+// One key of a named rectangle, parsed from Aseprite's "slices" block.
 // Useful for hitboxes, hurtboxes, and attachment points.
+// A key holds from its frame until the next key of the same name, as in
+// Aseprite: a slice keyed on frame 0 only is there on every frame.
 // The frame index here is relative to the animation (0 = first frame of tag),
 // not the global sheet frame index.
 // -----------------------------------------------------------------------------
@@ -78,6 +84,10 @@ struct SpriteAnimData {
     std::vector<SpriteAnimFrame> frames;
     AnimDirection                direction = AnimDirection::Forward;
     bool                         looping = true;
+    // Used only when looping is false: how many passes play before the
+    // animation finishes (1 = play once). One pass is the frames once, or
+    // there and back for PingPong. Values below 1 count as 1.
+    int                          repeatCount = 1;
     std::vector<AnimSlice>       slices;
 
     // Cached to prevent per-frame loop in GetProgress()
@@ -91,12 +101,17 @@ struct SpriteAnimData {
         return (int)frames.size();
     }
 
+    // The key of `sliceName` in effect on `animFrame`: the one with the
+    // latest frame at or before it. Null before the slice's first key, and
+    // for a name the animation does not have.
     const AnimSlice* FindSlice(const std::string& sliceName, int animFrame) const {
+        const AnimSlice* best = nullptr;
         for (const auto& s : slices) {
-            if (s.name == sliceName && s.frameIndex == animFrame)
-                return &s;
+            if (s.name == sliceName && s.frameIndex <= animFrame
+             && (!best || s.frameIndex >= best->frameIndex))
+                best = &s;
         }
-        return nullptr;
+        return best;
     }
 
     // Call this after populating frames. SpriteAnimManager::AddAnimationData
@@ -108,3 +123,5 @@ struct SpriteAnimData {
             totalDuration += f.duration;
     }
 };
+
+} // namespace sprite_anim

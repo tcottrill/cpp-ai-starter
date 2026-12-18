@@ -464,6 +464,63 @@ static void FailsCleanly()
     CHECK_EQ(glGetError(), (GLenum)GL_NO_ERROR);
 }
 
+static void Premultiplies()
+{
+    // Two texels: half transparent, and opaque.
+    const std::vector<uint8_t> px = { 200, 100, 50, 128,  10, 20, 30, 255 };
+    const std::vector<uint8_t> want = { 100, 50, 25, 128,  10, 20, 30, 255 };
+    tex::Options o;
+    o.colorSpace = tex::ColorSpace::Linear;
+    o.mips = false;
+    o.premultiply = true;
+    std::vector<uint8_t> got;
+
+    tex::TextureGL t;
+    CHECK(t.Create(px.data(), px.size(), 2, 1, o));
+    CHECK(t.options().premultiply);
+    CHECK(ReadLevel(t, 0, got));
+    CHECK(got == want);
+
+    // Update multiplies too: it takes straight alpha like Create.
+    const std::vector<uint8_t> next = { 255, 255, 255, 0,  200, 100, 50, 128 };
+    CHECK(t.Update(next.data(), next.size()));
+    CHECK(ReadLevel(t, 0, got));
+    CHECK(got == (std::vector<uint8_t>{ 0, 0, 0, 0,  100, 50, 25, 128 }));
+
+    // From a file, with the rows flipped as well.
+    const std::vector<uint8_t> rows = { 200, 100, 50, 128,      // row 0
+                                        10, 20, 30, 255 };      // row 1
+    const std::vector<uint8_t> png = PngOf(rows, 1, 2);
+    o.flipRows = true;
+    CHECK(t.LoadFromMemory(png.data(), png.size(), o, "pm"));
+    CHECK(ReadLevel(t, 0, got));
+    CHECK(got == (std::vector<uint8_t>{ 10, 20, 30, 255,  100, 50, 25, 128 }));
+
+    // The fringe this option is for. A white opaque texel beside a
+    // transparent one whose hidden colour is black: the 1x1 mip level is their
+    // average. Straight alpha keeps half the black; premultiplied, the
+    // colour divided by the alpha is still white.
+    const std::vector<uint8_t> edge = { 255, 255, 255, 255,  0, 0, 0, 0 };
+    tex::Options mips;
+    mips.colorSpace = tex::ColorSpace::Linear;
+    tex::TextureGL straight;
+    CHECK(straight.Create(edge.data(), edge.size(), 2, 1, mips));
+    CHECK(ReadLevel(straight, 1, got));
+    CHECK(got.size() == 4 && Near(got[0], 128, 2) && Near(got[3], 128, 2));
+    // A hidden colour that is not black shows the difference.
+    const std::vector<uint8_t> red = { 255, 255, 255, 255,  255, 0, 0, 0 };
+    CHECK(straight.Create(red.data(), red.size(), 2, 1, mips));
+    CHECK(ReadLevel(straight, 1, got));
+    CHECK(got.size() == 4 && Near(got[0], 255, 2) && Near(got[1], 128, 2));     // red has leaked in
+    mips.premultiply = true;
+    tex::TextureGL pre;
+    CHECK(pre.Create(red.data(), red.size(), 2, 1, mips));
+    CHECK(ReadLevel(pre, 1, got));
+    CHECK(got.size() == 4 && Near(got[0], 128, 2) && Near(got[1], 128, 2) && Near(got[2], 128, 2)
+          && Near(got[3], 128, 2));                                             // white at half alpha
+    CHECK_EQ(glGetError(), (GLenum)GL_NO_ERROR);
+}
+
 static void Moves()
 {
     const std::vector<uint8_t> px = Pixels4x2();
@@ -525,6 +582,7 @@ int main()
     LoadsFiles();
     Updates();
     FailsCleanly();
+    Premultiplies();
     Moves();
 
     CHECK_EQ(tex::LiveCount(), 0);

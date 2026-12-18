@@ -28,10 +28,17 @@
 //     (the end frames are not doubled).
 //   - A finished non-looping animation rests on the last frame it showed:
 //     frame N-1 for Forward, frame 0 for Reverse and for PingPong.
+//   - A non-looping animation plays SpriteAnimData::repeatCount passes, then
+//     finishes. A loop override of false means one pass, whatever the count.
 //   - The event callback fires once for each frame ENTERED that has an event
 //     tag, in order, also when one Update steps over several frames. The frame
 //     an animation starts on is not "entered", so its tag fires only when a
-//     loop comes back to it.
+//     loop comes back to it; SetFireStartEvent(true) makes the first Update
+//     after a start fire it as well.
+//   - After a stall. When one Update of a looping animation covers kMaxLoops
+//     whole passes or more, the whole passes are skipped: the animation lands
+//     on the frame it would have reached, and only the events of what is left
+//     (less than one pass) fire. Shorter steps replay every loop and event.
 //   - A callback may call anything on this instance, including Bind.
 //   - A negative time scale does not play backward; the timer just runs down
 //     and nothing advances until it is positive again.
@@ -41,6 +48,8 @@
 #include <functional>
 #include <memory>
 #include "sprite_anim_defs.h"
+
+namespace sprite_anim {
 
 // -----------------------------------------------------------------------------
 // SpriteAnimDrawState
@@ -81,6 +90,8 @@ public:
         m_playing = false;
         m_finished = false;
         m_pingForward = true;
+        m_passesDone = 0;
+        m_startPending = false;
     }
 
     std::shared_ptr<const SpriteAnimData> GetData() const { return m_data; }
@@ -101,8 +112,13 @@ public:
         m_playing = false;
         m_finished = false;
         m_pingForward = true;
+        m_passesDone = 0;
+        m_startPending = false;
     }
-    void Stop()  { m_playing = false; m_finished = false; m_currentFrame = 0; m_timer = 0.0f; }
+    void Stop() {
+        m_playing = false; m_finished = false; m_currentFrame = 0; m_timer = 0.0f;
+        m_pingForward = true; m_passesDone = 0; m_startPending = false;
+    }
 
     void Reset(float startTime = 0.0f) {
         // For Reverse anims the natural starting frame is the LAST one in
@@ -119,6 +135,8 @@ public:
         m_finished = false;
         m_playing = true;
         m_pingForward = true;
+        m_passesDone = 0;
+        m_startPending = true;
     }
 
     void SetTimeScale(float scale) { m_timeScale = scale; }
@@ -135,6 +153,16 @@ public:
 
     void SetCompletionCallback(CompletionCallback cb) { m_completionCb = cb; }
 
+    // Off by default. When on, the first Update after a start (Bind of new
+    // data, Reset, or the manager's Play with restart) fires the event tag of
+    // the frame the animation starts on, before any time is added.
+    void SetFireStartEvent(bool fire) { m_fireStartEvent = fire; }
+    bool GetFireStartEvent() const    { return m_fireStartEvent; }
+
+    // One Update of a looping animation that covers this many whole passes or
+    // more skips them (see "After a stall" at the top of this file).
+    static constexpr int kMaxLoops = 4;
+
     // -----------------------------------------------------------------
     // Update
     // -----------------------------------------------------------------
@@ -147,7 +175,6 @@ public:
         const float step = deltaTime * m_timeScale;
         if (!std::isfinite(step))
             return;
-        m_timer += step;
 
         // Own the data for the length of this call: a callback may bind other
         // data, and the loop must not go on reading frames that are no longer
@@ -156,6 +183,40 @@ public:
         const auto& frames = data->frames;
         const int frameCount = (int)frames.size();
         const bool shouldLoop = m_hasLoopOverride ? m_loopOverride : data->looping;
+        // Passes a non-looping animation plays. An override of false is "once".
+        const int passes = (m_hasLoopOverride || data->repeatCount < 1) ? 1 : data->repeatCount;
+
+        if (m_startPending) {
+            m_startPending = false;
+            if (m_fireStartEvent && eventCb && !frames[Index(m_currentFrame)].eventTag.empty()) {
+                eventCb(frames[Index(m_currentFrame)].eventTag);
+                // The callback bound other data, or stopped playback.
+                if (m_data != data || !m_playing || m_finished)
+                    return;
+            }
+        }
+
+        m_timer += step;
+
+        // After a stall: whole passes of a looping animation bring it back to
+        // the frame and direction it is on now, so they can be dropped.
+        if (shouldLoop) {
+            const float pass = PassDuration(*data);
+            if (pass > 0.0f && m_timer >= pass * (float)kMaxLoops)
+                m_timer = std::fmod(m_timer, pass);
+        }
+
+        // True when the animation goes round again at an end: always when
+        // looping, otherwise until the passes are used up.
+        auto again = [&]() {
+            if (shouldLoop)
+                return true;
+            if (m_passesDone + 1 < passes) {
+                m_passesDone++;
+                return true;
+            }
+            return false;
+        };
 
         // Frames without a duration use up no time. Count the steps over them
         // so an animation made only of such frames cannot loop forever.
@@ -182,7 +243,7 @@ public:
             case AnimDirection::Forward:
                 m_currentFrame++;
                 if (m_currentFrame >= frameCount) {
-                    if (shouldLoop) {
+                    if (again()) {
                         m_currentFrame = 0;
                     } else {
                         m_currentFrame = frameCount - 1;
@@ -193,7 +254,7 @@ public:
 
             case AnimDirection::Reverse:
                 if (m_currentFrame == 0) {
-                    if (shouldLoop) {
+                    if (again()) {
                         m_currentFrame = frameCount - 1;
                     } else {
                         atEnd = true;
@@ -213,7 +274,7 @@ public:
                     }
                 } else {
                     if (m_currentFrame == 0) {
-                        if (shouldLoop) {
+                        if (again()) {
                             // Turn at the bottom: frame 0 is not shown twice.
                             m_pingForward = true;
                             m_currentFrame = (frameCount >= 2) ? 1 : 0;
@@ -292,6 +353,7 @@ public:
     // How far through one pass the animation is, 0..1, rising in play order
     // for every direction. One pass is the frames once (Forward, Reverse) or
     // there and back, 0 .. N-1 .. 0 (PingPong). A finished animation reports 1.
+    // With a repeat count it starts again from 0 on each pass.
     float GetProgress() const {
         if (!m_data || m_data->frames.empty())
             return 0.0f;
@@ -358,6 +420,23 @@ public:
 private:
     static size_t Index(int frame) { return static_cast<size_t>(frame); }
 
+    // Time one whole pass of a looping animation takes: every frame once, or
+    // for PingPong every frame twice except the two end frames. Frames with a
+    // duration of zero or less count as zero, as in Update.
+    static float PassDuration(const SpriteAnimData& data) {
+        const auto& frames = data.frames;
+        const size_t count = frames.size();
+        float total = 0.0f;
+        for (const auto& f : frames)
+            total += (f.duration > 0.0f) ? f.duration : 0.0f;
+        if (data.direction == AnimDirection::PingPong && count >= 2) {
+            const float first = frames[0].duration > 0.0f ? frames[0].duration : 0.0f;
+            const float last  = frames[count - 1].duration > 0.0f ? frames[count - 1].duration : 0.0f;
+            total = total * 2.0f - first - last;
+        }
+        return total;
+    }
+
     std::shared_ptr<const SpriteAnimData> m_data;
     int    m_currentFrame  = 0;
     float  m_timer         = 0.0f;
@@ -369,6 +448,11 @@ private:
     bool   m_flipY         = false;
     bool   m_hasLoopOverride = false;
     bool   m_loopOverride    = true;
+    bool   m_fireStartEvent  = false;
+    bool   m_startPending    = false;
+    int    m_passesDone      = 0;
 
     CompletionCallback m_completionCb;
 };
+
+} // namespace sprite_anim

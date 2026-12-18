@@ -23,14 +23,14 @@
 //   MySheet sheet;
 //   sheet.Load("data/player.json");
 //
-//   SpriteAnimManager anim;
+//   sprite_anim::SpriteAnimManager anim;
 //   anim.LoadFromAsepriteJson("data/player.json",
 //       [&](const std::string& frameName) { return sheet.IdByName(frameName); });
 //   anim.Play("idle");
 //
 //   Per frame:
 //     anim.Update(dt);
-//     SpriteAnimDrawState s;
+//     sprite_anim::SpriteAnimDrawState s;
 //     if (anim.GetDrawState(s))
 //         sheet.Draw(x, y, s.spriteId, s.flipX, s.flipY);
 //
@@ -38,6 +38,7 @@
 // SPRITE_ANIM_NO_LOG for sprite_anim_manager.cpp to build without it.
 // -----------------------------------------------------------------------------
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -45,6 +46,8 @@
 #include <vector>
 
 #include "sprite_anim_instance.h"
+
+namespace sprite_anim {
 
 class SpriteAnimManager {
 public:
@@ -59,20 +62,27 @@ public:
     // -----------------------------------------------------------------
 
     // Parse an Aseprite JSON spritesheet export and build one SpriteAnimData
-    // per frameTag found in meta.frameTags. With no meta.frameTags at all,
-    // one looping animation named "default" is made from every frame.
+    // per frameTag found in meta.frameTags. With no tags (no meta.frameTags,
+    // or an empty list, which is what Aseprite writes for a sheet without
+    // tags), one looping animation named "default" is made from every frame.
+    //
+    // A tag's "repeat" count becomes SpriteAnimData::repeatCount: the tag
+    // plays that many passes and finishes. No "repeat", or 0, loops for ever.
     //
     // Sprite ids come from `lookup`, called once per frame of the sheet. With
     // an empty lookup the sprite id is the frame's position in the sheet
     // (0 for the first frame).
     //
-    // jsonPath is opened as it is given (std::ifstream). Animations already
-    // in the library stay, except those a loaded tag replaces by name.
+    // jsonPath is a std::filesystem::path, so any file name works on Windows
+    // when the path is built from wide or UTF-8 (char8_t) text. A plain
+    // std::string converts too, read in the system code page as before.
+    // Animations already in the library stay, except those a loaded tag
+    // replaces by name.
     //
     // Returns the number of animations loaded, or 0 on failure. A failure
     // (missing file, text that is not JSON, JSON of the wrong shape, no
     // frames) is logged and leaves the library as it was.
-    int LoadFromAsepriteJson(const std::string& jsonPath,
+    int LoadFromAsepriteJson(const std::filesystem::path& jsonPath,
                              const SpriteIdLookup& lookup = nullptr);
 
     // The same from JSON text in memory. sourceName is used in log lines only.
@@ -156,3 +166,5 @@ private:
     std::string        m_activeName;
     std::string        m_followupName;
 };
+
+} // namespace sprite_anim

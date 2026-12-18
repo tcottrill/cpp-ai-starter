@@ -5,8 +5,10 @@
 // Usage: texture_tests <jpeg_loader/tests/data> <webp_loader/tests/data>
 // The two folders hold the decoders' own test pictures and reference pixels.
 // sys_log is replaced by the stub below, which records every line.
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -414,11 +416,95 @@ static void KeepsInventory()
     tex::detail::InventoryRemove(d);
 }
 
+// The sRGB curve, written out again here so the test does not lean on the
+// module's own table.
+static double SrgbToLinear(double s) { return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4); }
+static double LinearToSrgb(double l) { return l <= 0.0031308 ? l * 12.92 : 1.055 * std::pow(l, 1.0 / 2.4) - 0.055; }
+
+static void PremultipliesAlpha()
+{
+    // Linear: plain multiply, rounded to nearest. Alpha itself never changes.
+    std::vector<uint8_t> px = {
+        200, 100, 50, 255,      // opaque: untouched
+        200, 100, 50, 128,
+        255, 255, 255, 1,
+        200, 100, 50, 0,        // transparent: colour gone
+    };
+    tex::PremultiplyAlpha(px.data(), 4, 1, tex::ColorSpace::Linear);
+    CHECK(px[0] == 200 && px[1] == 100 && px[2] == 50 && px[3] == 255);
+    CHECK(px[4] == 100 && px[5] == 50 && px[6] == 25 && px[7] == 128);     // 100.4, 50.2, 25.1
+    CHECK(px[8] == 1 && px[9] == 1 && px[10] == 1 && px[11] == 1);
+    CHECK(px[12] == 0 && px[13] == 0 && px[14] == 0 && px[15] == 0);
+
+    // sRGB: the multiply happens in linear light. Every colour and alpha pair
+    // is within one step of the exact value, opaque is untouched, and
+    // transparent is black.
+    int worst = 0;
+    bool opaqueSame = true, clearBlack = true, neverBrighter = true;
+    for (int a = 0; a < 256; a += 5) {
+        for (int c = 0; c < 256; ++c) {
+            uint8_t one[4] = { (uint8_t)c, (uint8_t)c, (uint8_t)c, (uint8_t)a };
+            tex::PremultiplyAlpha(one, 1, 1, tex::ColorSpace::SRGB);
+            const double exact = LinearToSrgb(SrgbToLinear(c / 255.0) * (a / 255.0)) * 255.0;
+            const int diff = std::abs((int)one[0] - (int)std::lround(exact));
+            if (diff > worst) worst = diff;
+            if (a == 255 && one[0] != c) opaqueSame = false;
+            if (a == 0 && one[0] != 0) clearBlack = false;
+            if (one[0] > c) neverBrighter = false;
+            if (one[0] != one[1] || one[1] != one[2] || one[3] != a) worst = 99;
+        }
+    }
+    CHECK(worst <= 1);
+    CHECK(opaqueSame);
+    CHECK(clearBlack);
+    CHECK(neverBrighter);
+
+    // Half alpha on white is brighter in sRGB than a plain multiply gives:
+    // half the light is about 188, not 128.
+    uint8_t white[4] = { 255, 255, 255, 128 };
+    tex::PremultiplyAlpha(white, 1, 1, tex::ColorSpace::SRGB);
+    CHECK(white[0] >= 187 && white[0] <= 189);
+
+    // Nothing to do, and nothing to crash on.
+    tex::PremultiplyAlpha(nullptr, 2, 2, tex::ColorSpace::SRGB);
+    tex::PremultiplyAlpha(white, 0, 1, tex::ColorSpace::Linear);
+    CHECK(white[3] == 128);
+
+    // The upload helpers premultiply first, then flip the rows.
+    std::vector<uint8_t> two = { 200, 200, 200, 128,      // row 0
+                                 100, 100, 100, 255 };    // row 1
+    tex::Options o;
+    o.colorSpace = tex::ColorSpace::Linear;
+    o.premultiply = true;
+    o.flipRows = true;
+    tex::detail::PrepareForUpload(two.data(), 1, 2, o);
+    CHECK(two[0] == 100 && two[3] == 255);                // row 1 first, untouched
+    CHECK(two[4] == 100 && two[7] == 128);                // row 0, multiplied
+    tex::Options plain;
+    tex::detail::PrepareForUpload(two.data(), 1, 2, plain);   // the default changes nothing
+    CHECK(two[0] == 100 && two[4] == 100 && two[7] == 128);
+
+    // A file read for upload with the option set comes back multiplied.
+    const uint8_t src[8] = { 200, 100, 50, 128,  10, 20, 30, 255 };
+    std::vector<uint8_t> file;
+    CHECK(png_loader::write_png_to_memory(file, 2, 1, 4, src));
+    tex::Image image;
+    tex::Options pm;
+    pm.colorSpace = tex::ColorSpace::Linear;
+    pm.premultiply = true;
+    CHECK(tex::detail::DecodeForUpload(file.data(), file.size(), pm, "pm", image, "Test"));
+    CHECK(image.rgba[0] == 100 && image.rgba[1] == 50 && image.rgba[2] == 25 && image.rgba[3] == 128);
+    CHECK(image.rgba[4] == 10 && image.rgba[7] == 255);
+    // DecodeImage itself never multiplies.
+    CHECK(tex::DecodeImage(file.data(), file.size(), image));
+    CHECK(image.rgba[0] == 200 && image.rgba[3] == 128);
+}
+
 static void OptionsDefaults()
 {
     const tex::Options o;
     CHECK(o.colorSpace == tex::ColorSpace::SRGB && o.filter == tex::Filter::Linear);
-    CHECK(o.wrap == tex::Wrap::Clamp && o.mips && !o.flipRows);
+    CHECK(o.wrap == tex::Wrap::Clamp && o.mips && !o.flipRows && !o.premultiply);
     const tex::Options p = tex::PixelArt();
     CHECK(p.filter == tex::Filter::Nearest && !p.mips && p.colorSpace == tex::ColorSpace::SRGB);
 }
@@ -447,6 +533,7 @@ int main(int argc, char** argv)
     ReadsZipEntries();
     UploadHelpersLog();
     KeepsInventory();
+    PremultipliesAlpha();
     OptionsDefaults();
 
     fs::remove_all(g_scratch, ec);

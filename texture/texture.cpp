@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <new>
@@ -219,6 +220,57 @@ void FlipRows(uint8_t* rgba, int width, int height)
         std::swap_ranges(top, top + row, bottom);
 }
 
+void PremultiplyAlpha(uint8_t* rgba, int width, int height, ColorSpace colorSpace)
+{
+    if (!rgba || width <= 0 || height <= 0)
+        return;
+    const size_t count = (size_t)width * (size_t)height;
+
+    if (colorSpace == ColorSpace::Linear) {
+        for (size_t i = 0; i < count; ++i) {
+            uint8_t* p = rgba + i * 4;
+            const unsigned a = p[3];
+            if (a == 255)
+                continue;
+            for (int c = 0; c < 3; ++c)
+                p[c] = (uint8_t)((p[c] * a + 127u) / 255u);
+        }
+        return;
+    }
+
+    // sRGB: to linear light, times alpha, back to sRGB.
+    // Built once, on first use; a function-local static is safe from any thread.
+    struct Table {
+        float value[256];
+        Table()
+        {
+            for (int v = 0; v < 256; ++v) {
+                const float s = (float)v / 255.0f;
+                value[v] = s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
+            }
+        }
+    };
+    static const Table table;
+    const float* toLinear = table.value;
+    for (size_t i = 0; i < count; ++i) {
+        uint8_t* p = rgba + i * 4;
+        const unsigned a = p[3];
+        if (a == 255)
+            continue;
+        if (a == 0) {
+            p[0] = p[1] = p[2] = 0;
+            continue;
+        }
+        const float alpha = (float)a / 255.0f;
+        for (int c = 0; c < 3; ++c) {
+            const float lin = toLinear[p[c]] * alpha;
+            const float s = lin <= 0.0031308f ? lin * 12.92f : 1.055f * std::pow(lin, 1.0f / 2.4f) - 0.055f;
+            const float scaled = s * 255.0f + 0.5f;
+            p[c] = (uint8_t)(scaled <= 0.0f ? 0.0f : (scaled >= 255.0f ? 255.0f : scaled));
+        }
+    }
+}
+
 uint32_t MipLevelCount(int width, int height)
 {
     if (width <= 0 || height <= 0)
@@ -313,6 +365,14 @@ std::string PathText(const std::filesystem::path& p)
     return std::string(u8.begin(), u8.end());
 }
 
+void PrepareForUpload(uint8_t* rgba, int width, int height, const Options& options)
+{
+    if (options.premultiply)
+        PremultiplyAlpha(rgba, width, height, options.colorSpace);
+    if (options.flipRows)
+        FlipRows(rgba, width, height);
+}
+
 bool ReadForUpload(const std::filesystem::path& file, const Options& options, Image& out, const char* who)
 {
     std::string why;
@@ -320,8 +380,7 @@ bool ReadForUpload(const std::filesystem::path& file, const Options& options, Im
         LOG_ERROR("%s: '%s': %s", who, PathText(file).c_str(), why.c_str());
         return false;
     }
-    if (options.flipRows)
-        FlipRows(out);
+    PrepareForUpload(out.rgba.data(), out.width, out.height, options);
     return true;
 }
 
@@ -334,8 +393,7 @@ bool ReadForUploadFromZip(const std::filesystem::path& zipFile, std::string_view
         LOG_ERROR("%s: '%s': %s", who, name.c_str(), why.c_str());
         return false;
     }
-    if (options.flipRows)
-        FlipRows(out);
+    PrepareForUpload(out.rgba.data(), out.width, out.height, options);
     return true;
 }
 
@@ -347,8 +405,7 @@ bool DecodeForUpload(const uint8_t* data, size_t size, const Options& options, s
         LOG_ERROR("%s: '%.*s': %s", who, (int)name.size(), name.data(), why.c_str());
         return false;
     }
-    if (options.flipRows)
-        FlipRows(out);
+    PrepareForUpload(out.rgba.data(), out.width, out.height, options);
     return true;
 }
 

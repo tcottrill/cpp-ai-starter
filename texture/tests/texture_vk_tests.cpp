@@ -349,6 +349,47 @@ static void FailsCleanly(VkContext& ctx)
     CHECK_EQ(tex::LiveCount(), 0);
 }
 
+static void Premultiplies(VkContext& ctx)
+{
+    // Two texels: half transparent, and opaque.
+    const std::vector<uint8_t> px = { 200, 100, 50, 128,  10, 20, 30, 255 };
+    const std::vector<uint8_t> want = { 100, 50, 25, 128,  10, 20, 30, 255 };
+    tex::Options o;
+    o.colorSpace = tex::ColorSpace::Linear;
+    o.mips = false;
+    o.premultiply = true;
+    std::vector<uint8_t> got;
+
+    tex::TextureVK t;
+    CHECK(t.Create(ctx, px.data(), px.size(), 2, 1, o));
+    CHECK(t.options().premultiply);
+    CHECK(ReadLevel(ctx, t.vk(), 0, got));
+    CHECK(got == want);
+
+    // Update multiplies too: it takes straight alpha like Create.
+    const std::vector<uint8_t> next = { 255, 255, 255, 0,  200, 100, 50, 128 };
+    CHECK(t.Update(next.data(), next.size()));
+    CHECK(ReadLevel(ctx, t.vk(), 0, got));
+    CHECK(got == (std::vector<uint8_t>{ 0, 0, 0, 0,  100, 50, 25, 128 }));
+
+    // From a file, with the rows flipped as well.
+    const std::vector<uint8_t> rows = { 200, 100, 50, 128,      // row 0
+                                        10, 20, 30, 255 };      // row 1
+    const std::vector<uint8_t> png = PngOf(rows, 1, 2);
+    o.flipRows = true;
+    CHECK(t.LoadFromMemory(ctx, png.data(), png.size(), o, "pm"));
+    CHECK(ReadLevel(ctx, t.vk(), 0, got));
+    CHECK(got == (std::vector<uint8_t>{ 10, 20, 30, 255,  100, 50, 25, 128 }));
+
+    // Without the option the texels are stored as given.
+    tex::Options straight;
+    straight.colorSpace = tex::ColorSpace::Linear;
+    straight.mips = false;
+    CHECK(t.Create(ctx, px.data(), px.size(), 2, 1, straight));
+    CHECK(ReadLevel(ctx, t.vk(), 0, got));
+    CHECK(got == px);
+}
+
 static void Moves(VkContext& ctx)
 {
     const std::vector<uint8_t> px = Pixels4x2();
@@ -432,6 +473,7 @@ int main(int argc, char** argv)
     LoadsFiles(ctx);
     Updates(ctx);
     FailsCleanly(ctx);
+    Premultiplies(ctx);
     Moves(ctx);
 
     // Everything is destroyed: nothing in the inventory, and once the deferred

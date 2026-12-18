@@ -17,8 +17,8 @@ A program takes `texture.*` and the pair for its API. The comment at the top of 
 
 Namespace `tex`.
 
-- **Options:** `Options{ colorSpace, filter, wrap, mips, flipRows }`. The default is sRGB, linear filter, clamp, a full mip chain, rows as stored. `PixelArt()` gives nearest filter and one level.
-- **Pixels without a GPU:** `ReadImage(file, image, &why)`, `ReadImageFromZip(zip, entry, image, &why)`, `DecodeImage(bytes, size, image, &why)`. `Image` holds `width`, `height`, `sourceChannels` and `rgba` (top row first). `DetectFormat`, `FlipRows`, `MipLevelCount`.
+- **Options:** `Options{ colorSpace, filter, wrap, mips, flipRows, premultiply }`. The default is sRGB, linear filter, clamp, a full mip chain, rows as stored, straight alpha. `PixelArt()` gives nearest filter and one level.
+- **Pixels without a GPU:** `ReadImage(file, image, &why)`, `ReadImageFromZip(zip, entry, image, &why)`, `DecodeImage(bytes, size, image, &why)`. `Image` holds `width`, `height`, `sourceChannels` and `rgba` (top row first). `DetectFormat`, `FlipRows`, `PremultiplyAlpha`, `MipLevelCount`.
 - **OpenGL:** `TextureGL::Load(file, options)`, `LoadFromZip(zip, entry, options)`, `LoadFromMemory(bytes, size, options, name)`, `Create(rgba, byteCount, width, height, options, name)`, `Update(rgba, byteCount)`, `Destroy()`, `Bind(unit)`, `id()`, `width()`, `height()`, `mipLevels()`, `name()`.
 - **Vulkan:** the same calls on `TextureVK`, with a `VkContext&` first in `Load*` and `Create`, and `vk()`, `view()`, `sampler()` instead of `id()` and `Bind`.
 - **Inventory:** `Inventory()`, `LiveCount()`, `EstimatedBytes()`, `LiveCountNamed(name)`, `LogInventory()`.
@@ -48,7 +48,7 @@ ship.Destroy();             // or let it go out of scope, before VK_Shutdown
 
 `tests\build_and_run.bat [c++17|c++20]` (MSVC, the module's files at `/W4 /WX`):
 
-- `texture_tests`: no GPU. Format detection, PNG, JPEG and WebP decoding against the decoders' own test pictures, bad and truncated data, files (one with a non-ASCII name), zip entries, row flipping, mip counts, the inventory.
+- `texture_tests`: no GPU. Format detection, PNG, JPEG and WebP decoding against the decoders' own test pictures, bad and truncated data, files (one with a non-ASCII name), zip entries, row flipping, premultiplied alpha against the sRGB formula, mip counts, the inventory.
 - `texture.cpp` compiled with both decoders switched off.
 - `texture_vk_tests`: a headless `vk_core` context; texels read back from the image. Run a second time with the validation layer. SKIP without a Vulkan 1.3 device or without the layer.
 - `texture_gl_tests`: an OpenGL 4.5 core context on a hidden window; texels and texture parameters read back. SKIP when the driver cannot make one.
@@ -64,7 +64,8 @@ Tested on Windows 11 with one NVIDIA GPU (OpenGL and Vulkan) and on Linux under 
 
 - **Rows.** The top row of the picture is at v = 0 on both APIs. That is upright in a Y-down space. Code written for the older OpenGL habit (bottom row at v = 0) sets `Options::flipRows`. The `gui` module's own OpenGL atlas loader uses that older order, so do not share UV tables between the two without checking.
 - **sRGB.** The default format converts texels to linear light when sampled. Render to an sRGB target (`GL_FRAMEBUFFER_SRGB` on OpenGL), and use `ColorSpace::Linear` for data such as normal maps and masks.
-- **Alpha is straight**, not premultiplied, as the decoders give it.
+- **Alpha is straight by default**, as the decoders give it. With a linear filter or mips, the hidden colour of transparent texels then blends into sprite edges as a fringe. `Options::premultiply` multiplies each colour by its alpha before the upload and before the mips are made, which removes it. Draw a premultiplied texture with the blend factors `ONE, ONE_MINUS_SRC_ALPHA`; with the usual `SRC_ALPHA, ONE_MINUS_SRC_ALPHA` it comes out too dark at the edges. For sRGB textures the multiply is done in linear light.
+- **`Update` takes straight alpha too** when the texture was made with `premultiply`: it multiplies again on every call. Do not pass pixels that are already premultiplied.
 - **Lifetime.** A texture's destructor frees it. On OpenGL that needs the context current, so destroy every `TextureGL` before the context; on Vulkan destroy every `TextureVK` before `VK_Shutdown`. A texture with static storage must be `Destroy()`ed by hand.
 - **Failure.** Every failed `Load*`, `Create` and `Update` logs one error line and returns false. A failed `Load*` or `Create` leaves the object empty, and the texture it held before the call is gone.
 - **Nearest with mips** blends nothing: the nearest level and the nearest texel. For pixel art use `PixelArt()`, which has one level.
