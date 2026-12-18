@@ -49,6 +49,7 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | `math` | Header-only 2D math in namespace `aae::math`: `vec2`/`vec3`/`vec4`, `mat2`/`mat4`, `ortho`; `Rect2D`; sRGB-to-linear colour helpers (`SRGB`, `SRGBHex`) | any (plain C++17) | a program needs vectors, matrices, an orthographic projection, a 2D rectangle or sRGB colour authoring and does not already have them |
 | `monitor_select` | Stable multi-monitor selection (`monsel`) | Windows | a Win32 program opens or restores a window on a chosen monitor |
 | `native_window` | Wayland window/input library with EGL binding (CMake) | Linux | a program needs its own Wayland window layer (normally reached through `window`) |
+| `physics2d` | 2D collision tests in namespace `aae::collision`: AABB, circle, segment, capsule, convex polygon, oriented box and ray; overlap, contact (normal, depth, point), raycast and swept circle or capsule; Y-up / Y-down helpers; deterministic trig, PCG32 random and state hash | any (plain C++17) | a game tests shapes against each other, needs a push-out normal, a raycast or a swept mover, or needs maths that replays the same on every machine. Never write new 2D collision tests |
 | `png_loader` | PNG decoder and encoder | Windows, Linux | a program loads or writes `.png` |
 | `rawinput` | Windows Raw Input for keyboards and mice, `key[]`, `mouse_b`, callbacks, per-device state; also the neutral `sys_input.h` | Windows (`sys_input.h` also Linux) | a Windows program needs keyboard/mouse state, several mice, or key codes |
 | `ref6502` | NMOS 6502 interpreter, callback memory, Klaus test runner | any (plain C11) | any task needs a 6502 CPU. Never write a new 6502 core |
@@ -304,13 +305,13 @@ In Git Bash set `MSYS_NO_PATHCONV=1` first or the path is rewritten. The script 
 
 ## math
 
-**What it is.** Three header-only files, standard library only: `MathUtils.h` (vectors, matrices, GLM-style helpers), `rect2d.h` (`Rect2D`) and `color_srgb.h` (sRGB to linear colour helpers). The types live in namespace `aae::math`; `Rect2D` is global and uses the global alias `Vec2` for `aae::math::vec2`. All three are MIT. Source: `math\README.md`.
+**What it is.** Four header-only files, standard library only: `MathUtils.h` (vectors, matrices, GLM-style helpers), `rect2d.h` (`Rect2D`), `circle.h` (the global `Circle` class, used by the older collision names in `physics2d`) and `color_srgb.h` (sRGB to linear colour helpers). The types live in namespace `aae::math`; `Rect2D` and `Circle` are global and use the global alias `Vec2` for `aae::math::vec2`. All four are MIT. Source: `math\README.md`.
 
 **Use it for.** Vector and matrix maths, an orthographic projection (`ortho`), 2D rectangles and hit tests, and authoring colours in sRGB for a renderer that works in linear light.
 
 **Entry points.** `aae::math::vec2`, `vec3`, `vec4` (and integer and double variants), `mat2`, `mat4` (column-major), `ortho`, `value_ptr`, `normalize`, `radians`, `degrees`; `Rect2D` (`contains`, `intersects`, `extendTo`); `SRGB(r,g,b,a)`, `SRGBHex(0xRRGGBB, a)`, `SRGBPackedToLinear`.
 
-**How to integrate.** Copy the three headers into one folder on the include path. `rect2d.h` and `color_srgb.h` include `MathUtils.h`.
+**How to integrate.** Copy the headers into one folder on the include path. `rect2d.h`, `circle.h` and `color_srgb.h` include `MathUtils.h`.
 
 **Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC). Linux: `g++ -std=c++17 -Wall -Wextra -I. tests/math_tests.cpp -o /tmp/t && /tmp/t`.
 
@@ -376,6 +377,30 @@ The tests are headless and cover scale rounding, URI/UTF-8 validation, event ord
 - Physical keys are evdev codes (no XKB +8 offset); symbols are XKB keysyms; text is UTF-8. Focus-enter keys marked `synchronized` seed held state and must not fire shortcuts.
 - Keep raw evdev/gamepad handling separate; pick one keyboard/mouse source per logical input path so events do not double-fire.
 - `window` depends on this module for its Wayland backend, and its `CMakeLists.txt` adds `..\native_window`; if the folder is missing the Wayland backend is turned off.
+
+---
+
+## physics2d
+
+**What it is.** 2D collision tests and the deterministic maths under them, in plain C++17 on `aae::math::vec2`: `collision2d.h/.cpp` (namespace `aae::collision`), `coords2d.h` (Y-up / Y-down and pixel / NDC helpers, header only), `det.h/.cpp` (namespace `aae::physics::det`), `fp_strict.h` (refuses fast-maths builds) and `collision_tests.h/.cpp` (the older function names as wrappers). No broad phase, no physics response. MIT. Source: `physics2d\README.md`.
+
+**Use it for.** Hit tests in a 2D game: do two shapes touch, how to push them apart, where a ray or a moving circle or capsule first hits. Maths that gives the same bits on every supported compiler, for replays and lockstep.
+
+**Entry points.** Shapes `AABB`, `Circle`, `Segment`, `Capsule`, `ConvexPolygon`, `OrientedBox` (`makeOrientedBox`), `Ray`. Tests `overlaps(a, b)`, `contains(shape, point)`, `collide(a, b, Contact&)`, `raycast(ray, shape, RayHit&)`, `cast(mover, translation, target, CastHit&)`. Helpers `closestPoint`, `boundsOf`, `corners`, `convexHull`. `coords2d.h`: `YAxis`, `flipY`, `convert`, `rectFromTopLeft`, `rectFromBottomLeft`, `windowToNdcGL`, `windowToNdcVulkan`, `windowToWorld`. `det.h`: `det::sin`, `det::cos`, `det::sincos`, `det::atan2`, `det::Random`, `det::Hash`.
+
+**How to integrate.** Copy the eight source files; compile `collision2d.cpp` and `det.cpp` (and `collision_tests.cpp` only for the older names). Put `math` on the include path (`MathUtils.h`; the older names also need `rect2d.h` and `circle.h`). Build with strict floating point: MSVC `/fp:precise`, GCC and Clang `-ffp-contract=off`, never fast maths.
+
+**Tests.** `tests\build_and_run.bat [test_name]` (MSVC, `/W4 /WX`, plain x64 and `/arch:AVX2`) and `sh tests/build_and_run_linux.sh [test_name]` (g++ or `CXX=clang++`): `test_collision2d`, `test_compat`, `test_det`, then the builds that must be refused. Both need the `math` folder beside this one.
+
+**Rules and traps.**
+
+- Nothing in it knows which way Y points; all shapes in one test must be in the same space. Convert with `coords2d.h`.
+- `Contact::normal` points from shape A toward shape B.
+- Polygons are convex, 3 or more points, either winding. `ConvexPolygon` is a view: keep the points alive.
+- `-ffp-contract=off` cannot be detected by `fp_strict.h` and is required on GCC and Clang.
+- `aae::collision::Circle` is not the global `Circle` class of `math\circle.h`; only the older names use the global one.
+- For anything a replay depends on use `det::` trig and `det::Random`, not the C library.
+- If it lacks a test or a shape, add it here and keep the tests passing.
 
 ---
 
@@ -678,6 +703,7 @@ Only combinations the modules' own docs support are listed.
 - `gui` for windows, menus, text fields and settings screens over the program's own frame: with `math`, `sys_log`, `utf8conv`, and `vk_core` plus `vk_pipeline_variants` (Vulkan) or a `glgen` loader behind a `gui_gl_loader.h` (OpenGL); the `input` mapper adapter for gamepad and keyboard actions.
 - Renderer: Vulkan through `vk_core` (pass `Presentation()` as `VkInitInfo::surface`; it creates the surface itself), or OpenGL on `win_get_window()` with a loader generated by `glgen`.
 - Images: `png_loader` (+ `zip_reader`), `jpeg_loader`, `webp_loader`.
+- 2D collision: `physics2d` with `math`, built with strict floating point.
 
 **Linux game or engine.**
 
@@ -730,6 +756,7 @@ Where the tests run:
 | `math` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -I. tests/math_tests.cpp -o /tmp/t && /tmp/t` |
 | `monitor_select` | `test\build.bat` (manual list tool) | not applicable |
 | `native_window` | not applicable | in WSL: `cmake -S /mnt/c/path/to/this/repo/native_window -B ~/build/native_window -G Ninja -DBUILD_TESTING=ON -DNATIVE_WINDOW_BUILD_EGL=ON`, build, `ctest --test-dir ~/build/native_window` (build under `~`, never under `/mnt/c`) |
+| `physics2d` | `tests\build_and_run.bat` (needs the `math` folder beside it) | `sh tests/build_and_run_linux.sh` |
 | `png_loader` | `tests\build_and_run.bat` | `g++ ... -I../zip_reader tests/png_loader_tests.cpp png_loader.cpp ../zip_reader/zip_reader.cpp ...` |
 | `rawinput` | `tests\build_and_run.bat` | not applicable |
 | `ref6502` | `build_klaus.bat` | none documented |

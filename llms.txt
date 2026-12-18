@@ -24,6 +24,7 @@ Read `AGENTS.md` first. It has a table of what each module is for, one section p
 - [math](math/README.md): header-only 2D math: vectors, matrices, ortho, Rect2D, sRGB colour helpers
 - [monitor_select](monitor_select/README.md): stable multi-monitor selection for Win32
 - [native_window](native_window/README.md): Wayland window and input library with EGL binding
+- [physics2d](physics2d/README.md): 2D collision tests with contacts, raycasts and swept movers; Y-up / Y-down helpers; deterministic trig, PCG32 random and state hash (needs math)
 - [png_loader](png_loader/README.md): PNG decoder and encoder (needs zip_reader)
 - [rawinput](rawinput/README.md): Windows Raw Input keyboards and mice, several devices
 - [ref6502](ref6502/README.md): NMOS 6502 interpreter in C11 with callback memory

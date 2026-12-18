@@ -42,6 +42,7 @@ examples\hello_window\build.bat run
 | [math](math/README.md) | Header-only 2D math in namespace `aae::math`: vectors, matrices, `ortho`, `Rect2D`, sRGB colour helpers | any (C++17) |
 | [monitor_select](monitor_select/README.md) | Monitor selection that stays stable when the driver re-enumerates displays | Windows |
 | [native_window](native_window/README.md) | Wayland window and input library with an EGL binding | Linux |
+| [physics2d](physics2d/README.md) | 2D collision tests (boxes, circles, segments, capsules, convex polygons, rays) with contacts, raycasts and swept movers; deterministic trig, random numbers and state hash | any (C++17) |
 | [png_loader](png_loader/README.md) | PNG decoder and encoder | Windows, Linux |
 | [rawinput](rawinput/README.md) | Raw Input keyboards and mice, several devices at once, device names | Windows |
 | [ref6502](ref6502/README.md) | NMOS 6502 interpreter with callback memory, tested with Klaus Dormann's functional test | any (C11) |
