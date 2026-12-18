@@ -1,5 +1,5 @@
 // Scratch proof build: GbApu with the same public interface as
-// Sharp_LR35902/gameboy/gb_apu.h, its channels from shared/gb_psg.
+// the Game Boy emulator's gameboy/gb_apu.h, its channels from gb_psg.
 #ifndef _GB_APU_H_
 #define _GB_APU_H_
 #pragma once

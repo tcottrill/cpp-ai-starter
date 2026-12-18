@@ -3,8 +3,8 @@
 // fullscreen, title and the plain cursor attribute.
 //
 // Ported from AAE's linux_window.cpp (create, map, ConfigureNotify, focus,
-// WM_DELETE, fullscreen, DPI, title, the cursor attribute) with UltraHLE's
-// gamescope fullscreen. The behavior on the shared contract (State() kept true
+// WM_DELETE, fullscreen, DPI, title, the cursor attribute) with another
+// program's gamescope fullscreen. The behavior on the shared contract (State() kept true
 // from events, OnResize only on a real change, RequestQuit/ExitCode, the close
 // handshake) follows win32_window.cpp.
 //
@@ -42,7 +42,7 @@ namespace {
 constexpr int kX11FrameAllowance = 48;
 
 // gamescope (SteamOS game mode): GAMESCOPE_WAYLAND_DISPLAY set, or
-// XDG_CURRENT_DESKTOP containing "gamescope" (UltraHLE's test, through the
+// XDG_CURRENT_DESKTOP containing "gamescope" (through the
 // shared pure function).
 bool RunningUnderGamescope()
 {

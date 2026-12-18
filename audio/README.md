@@ -74,8 +74,7 @@ Fixed on 2026-12-08: a stereo OGG was decoded only to its halfway point.
 
 ## Known differences in other programs' copies (as of 2026-12-06)
 
-Pet-GPT (`petemu/sys_audio/`) and Yamfe (`Window/sys_audio/`) carry older
-copies of this code. Their two additions are in this master:
+Two of the author's other programs carry older copies of this code. Their two additions are in this master:
 `IAudioBackend::FlushStream()` (XAudio2 and Linux backends) and the virtual
 destructor on `InPlaceFloatXAPO`.
 

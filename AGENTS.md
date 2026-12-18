@@ -80,6 +80,51 @@ Include paths, link libraries and the files to compile are in each module's sect
 
 ---
 
+## arm7tdmi
+
+**What it is.** An ARM7TDMI core in C++17: `arm7tdmi.h` and `arm7tdmi.cpp`. The ARM and Thumb instruction sets of ARMv4T, the seven processor modes with their banked registers, IRQ/FIQ, SWI, the undefined-instruction trap and the two-stage prefetch pipeline. Every bus cycle goes to the host with its width and access type (N or S, code or data, locked), and every internal cycle through its own callback. Clean-room: written from ARM's manuals and GBATEK. No dependencies. MIT. Source: `arm7tdmi\README.md`.
+
+**Use it for.** Any task that needs an ARM7TDMI: a Game Boy Advance emulator, the ARM7 of a Nintendo DS, a test oracle. Never write a new ARM core.
+
+**Entry points.** `Arm7tdmi cpu({ read, write, idle }, user)` with `uint32_t read(void*, uint32_t addr, int size, uint32_t access)`, `void write(void*, uint32_t addr, int size, uint32_t value, uint32_t access)` and `void idle(void*)`; `reset()`, `step()` (one instruction or one exception entry), `set_irq(bool)`, `flush_pipeline()`, `get_bank` / `set_bank`. Access flags `Arm7tdmi::Seq`, `Code`, `Lock`. Public state `r[16]`, `cpsr`, `spsr[bank]`, `pipe[2]`, `next_fetch`.
+
+**How to integrate.** Copy the two files and compile `arm7tdmi.cpp`. Nothing else. The memory map is the three callbacks; the core keeps no clock, so the host charges 1 cycle plus its waitstates for each read or write and 1 for each `idle`.
+
+**Tests.** `tests\fetch_sst.ps1` (or `sh tests/fetch_sst.sh`) once: it downloads the SingleStepTests ARM7TDMI data, about 880 MB, into `tests\data` (git-ignored). Then `tests\build_and_run.bat` (MSVC) builds and runs `sst_runner`, which compares every register, the pipeline and every bus transaction. On Linux build `tests/sst_runner.cpp` with `arm7tdmi.cpp`.
+
+**Rules and traps.**
+
+- Addresses are the ones the CPU drives, not aligned: the memory system ignores the low bits it does not decode.
+- Halting (the GBA's HALTCNT) is outside the core: stop calling `step()` and advance the machine.
+- After changing `r[15]` directly call `flush_pipeline()`.
+- The multiply carry flag and the r15 edge cases follow the chip, not the "unpredictable" of the manual; the README says how each was settled.
+- A fix to behaviour shared with `arm946e` goes into both cores and both test sets.
+- If it lacks something, extend this core and keep the tests passing.
+
+---
+
+## arm946e
+
+**What it is.** An ARM946E-S core (ARMv5TE, the ARM9 of the Nintendo DS) in C++17: `arm946e.h` and `arm946e.cpp`, built from the `arm7tdmi` code with the same bus callbacks. It adds the ARMv5TE instructions (`BLX`, `CLZ`, the saturating and DSP multiplies, `LDRD`/`STRD`, `BKPT`), interworking loads into PC, the CP15 system control coprocessor, the instruction and data TCMs and the high exception vectors. No dependencies. MIT. Source: `arm946e\README.md`.
+
+**Use it for.** Any task that needs an ARM9 / ARMv5TE CPU. Use `arm7tdmi` for an ARM7TDMI. Never write a new ARM core.
+
+**Entry points.** `Arm946e cpu({ read, write, idle, cp15_written }, user)` (the fourth callback is optional; a third constructor argument is the VINITHI pin, default `true`), `reset()`, `step()`, `set_irq(bool)`, `flush_pipeline()`, `get_bank` / `set_bank`, `cp15_write`. Public state as in `arm7tdmi`, plus `cp15`, `itcm`, `dtcm` and `halted`.
+
+**How to integrate.** Copy the two files and compile `arm946e.cpp`. It does not need the `arm7tdmi` files at build time. A TCM access never reaches the read and write callbacks; it costs one `idle`.
+
+**Tests.** `..\arm7tdmi\tests\fetch_sst.ps1` once (the data is kept in `arm7tdmi\tests\data`), then `tests\build_and_run.bat` (MSVC): `arm946e_tests` (97 hand-written checks, no data needed) and `sst_runner` (the ARM7TDMI suite against the ARMv4T subset, with the results ARMv5 defines differently counted by class). On Linux build `tests/arm946e_tests.cpp` and `tests/sst_runner.cpp` with `arm946e.cpp`.
+
+**Rules and traps.**
+
+- `reset()` starts at `0xFFFF0000` (high vectors) unless VINITHI is `false`.
+- Change CP15 through `cp15_write` so the TCM layout follows.
+- While `halted`, `step()` costs one `idle` and returns until IRQ or FIQ is asserted.
+- Not modelled: the protection unit is stored but not enforced, there is no cache model, and instruction timing is the ARM7TDMI pattern (approximate for this chip). The README lists the gaps.
+- A fix to the shared ARMv4T code goes into `arm7tdmi` too.
+
+---
+
 ## audio
 
 **What it is.** The audio system of AAE (the author's arcade emulator) copied out whole: the mixer (`mixer.h/.cpp`), a software voice mixer, backends, WAV writing. Source: `audio\README.md`. License MIT; the two optional decoders carry their own terms (public domain/MIT for `stb_vorbis`, CC0 for `minimp3`).
@@ -125,6 +170,27 @@ Include paths, link libraries and the files to compile are in each module's sect
 - On Windows the process holds a 1 ms timer tick while at least one `FrameLimiter` exists.
 - One limiter per loop, one thread; create and destroy limiters on one thread.
 - `gui\example\hello_frame_limiter.h` is an older private copy in the `gui` example.
+
+---
+
+## gb_psg
+
+**What it is.** The Game Boy's four sound channels (pulse with sweep, pulse, wave, noise) in plain C++17: `gb_psg.h` and `gb_psg.cpp`. Registers, length counters, envelopes, the 512 Hz frame sequencer and the NR52 master switch, for three models (`Dmg`, `Cgb`, `Agb`). Channel layer only: it has no clock of its own and makes no samples. No dependencies. MIT. Source: `gb_psg\README.md`.
+
+**Use it for.** The PSG channels of a Game Boy, Game Boy Color or Game Boy Advance emulator. Never write new GB sound channel code.
+
+**Entry points.** `GbPsg psg(GbPsg::Model::Dmg|Cgb|Agb)`, `reset()`, `write(reg, value)` and `read(reg)` by GB register number (0x10-0x26, 0x30-0x3F), `step(clocks)` in 4.194304 MHz clocks, `frame_sequencer_tick()` at 512 Hz, `channel_output(n)` (0-15), `dac_on()`, `nr50_value()`, `nr51_value()`.
+
+**How to integrate.** Copy the two files and compile `gb_psg.cpp`. The host does the mixing, because the machines mix differently (GB: NR50/NR51, the DACs and the output capacitor; GBA: SOUNDCNT, SOUNDBIAS and the Direct Sound FIFOs). The README has the map from GBA sound bytes to GB register numbers.
+
+**Tests.** `tests\build_and_run.bat` (MSVC) builds and runs `gb_psg_tests` (hand-written checks of the GBA model, no data). When the environment variable `GB_EMULATOR_DIR` names the folder of the author's Game Boy emulator it also runs the Blargg sound ROMs through that emulator's test runner; without it that part is skipped. No Linux command is documented.
+
+**Rules and traps.**
+
+- GB: call `frame_sequencer_tick()` on the falling edge of DIV bit 4 (bit 5 in double speed). GBA: every 32768 CPU cycles, and `step()` with CPU cycles / 4.
+- On the GBA write the sound bytes one at a time, never as a read-modify-write of a pair: rewriting NRx1 reloads the length counter.
+- Wave RAM access, retrigger corruption, power-off behaviour and unused register bits differ per model; the README has the table.
+- If it lacks something, extend it here and keep the tests passing.
 
 ---
 
@@ -381,7 +447,7 @@ In Git Bash set `MSYS_NO_PATHCONV=1` first or the path is rewritten. The script 
 
 **What it is.** A standalone C++17 Wayland window and input library: `native_window::core` (Wayland client 1.22+, wayland-cursor, xkbcommon) and a separate `native_window::egl` target for EGL binding. Namespace `nw`. Sources: `native_window\README.md`, `INTEGRATION.md`, `MASTER.md`.
 
-**Use it for.** A native Wayland window with input, cursor, clipboard, text input, fractional scaling and client-side decorations. In practice it is reached through the `window` module's Wayland backend. Use it directly only when a program has its own window layer (AAE, the mp4 player, UltraHLE adapters are named in the docs).
+**Use it for.** A native Wayland window with input, cursor, clipboard, text input, fractional scaling and client-side decorations. In practice it is reached through the `window` module's Wayland backend. Use it directly only when a program has its own window layer (AAE, the mp4 player and an emulator adapter are named in the docs).
 
 **Entry points.** `include\native_window\window.h` and `egl.h`: `nw::Context`, `nw::Window`, `nw::EglBinding`.
 
@@ -803,7 +869,7 @@ Only combinations the modules' own docs support are listed.
 
 **Steam release.** `steam` with the null driver until its real backend exists. Call `stm::Init` before the renderer is created (`vk_core`'s `VK_Init` or the OpenGL context), `stm::Pump` once per frame beside `PumpEvents`, and pause from the overlay callback. Keyboard and mouse from `window` events, pads from `input`; not `rawinput` (GPL). Saves through Steam Auto-Cloud.
 
-**Wayland-only window (no `window` module).** `native_window::core` plus `native_window::egl`, as `native_window\INTEGRATION.md` describes for AAE and UltraHLE adapters. Prefer `window`.
+**Wayland-only window (no `window` module).** `native_window::core` plus `native_window::egl`, as `native_window\INTEGRATION.md` describes for AAE and emulator adapters. Prefer `window`.
 
 **Settings with layers.** `layered_settings` for device-over-game lookups (used for `input_devices.ini` in AAE) next to `inifile` for the main config file. Keep them on different files.
 
@@ -826,7 +892,7 @@ Where the tests run:
 | `arm7tdmi` | `tests\fetch_sst.ps1` once, then `tests\build_and_run.bat` | `sh tests/fetch_sst.sh`, then build `tests/sst_runner.cpp` with `arm7tdmi.cpp` |
 | `arm946e` | `..\arm7tdmi\tests\fetch_sst.ps1` once, then `tests\build_and_run.bat` | build `tests/arm946e_tests.cpp` and `tests/sst_runner.cpp` with `arm946e.cpp` |
 | `frame_limiter` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/frame_limiter_tests.cpp frame_limiter.cpp -o /tmp/t && /tmp/t` |
-| `gb_psg` | `tests\build_and_run.bat` (also runs the GB sound ROMs through `Sharp_LR35902` when present) | none documented |
+| `gb_psg` | `tests\build_and_run.bat` (also runs the GB sound ROMs through the author's Game Boy emulator when `GB_EMULATOR_DIR` names its folder) | none documented |
 | `glgen` | `tests\check_aae.bat <AAE repo>` | none documented |
 | `gui` | `tests\build_and_run.bat` (optional `c++20`, `noproof`) | `wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/gui && bash tests/build_and_run_linux.sh"` (optional `noproof`) |
 | `inifile` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -I. tests/inifile_tests.cpp iniFile.cpp -o /tmp/t && /tmp/t` |

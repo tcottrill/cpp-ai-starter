@@ -63,7 +63,7 @@ code is to be copied.
 
 ## Also waiting on this library
 
-- **Yamfe** keeps its own ini copy. It needs case-insensitive names (now
+- **One other program** keeps its own ini copy. It needs case-insensitive names (now
   available: `ini_set_case_insensitive`) and quote unwrapping
   (`"C:\My Dir"` read back without the quotes), which this library does not
   have. Proposed as an off-by-default switch; not approved.

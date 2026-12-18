@@ -1,7 +1,7 @@
 // ===========================================================================
 // x11_input.cpp - keyboard, text, pointer and raw motion for the X11 window.
 //
-// New code (not ported from AAE or UltraHLE): the translation of X events into
+// New code (not ported from an earlier program): the translation of X events into
 // the IWindowEvents calls of sys_window.h, the held-key and held-button tables
 // that let a focus loss release everything (the same behavior as
 // win32_window.cpp's ReleaseHeldInput), XIM text through x11_text.cpp, and

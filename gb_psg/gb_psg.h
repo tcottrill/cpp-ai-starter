@@ -22,7 +22,7 @@
 //        bit 6 = bank played; the CPU sees the other bank), NR32 bit 7 = 75%
 //        volume, and GBA read-back masks (unused bits read 0).
 //
-// From the Sharp_LR35902 Game Boy core's gb_apu.cpp (same author), with GBA
+// From the gb_apu.cpp of the author's Game Boy emulator, with GBA
 // parts from GBATEK. MIT licence (see ..\LICENSE).
 
 #ifndef GB_PSG_H

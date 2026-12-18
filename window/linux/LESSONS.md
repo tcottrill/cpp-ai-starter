@@ -1,6 +1,6 @@
 # Linux window lessons
 
-Field lessons from the Linux window code in AAE, UltraHLE and the mp4 player,
+Field lessons from the Linux window code in AAE and two other programs,
 by symptom. Each entry says what was seen, why, what the code does about it,
 and where. The comments in the code carry the same lessons in more detail; do
 not simplify a fix because it looks redundant. Each one answers a failure seen
@@ -169,7 +169,7 @@ which cursor path runs, and a wrong guess about either costs days.
   which breaks alt-tab, ignores multi-monitor layout and misbehaves under
   compositors including gamescope.
 - Where: `X11Window::ApplyFullscreen` and `X11Window::Create` in
-  `linux\x11_window.cpp` (from UltraHLE's `linux_window.cpp`).
+  `linux\x11_window.cpp`.
 
 ## The window is under the taskbar (work area, frame allowance, bounds)
 

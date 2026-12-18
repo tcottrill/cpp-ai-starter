@@ -2,7 +2,7 @@
 // Build and run: tests\build_and_run.bat [c++17|c++20]
 //
 // The reader cases (embedded zip, hand-built zips, Zip64, method names) come
-// from the older reader-only test in SNESWindowCode; the writer, DEFLATE
+// from the older reader-only test in another program; the writer, DEFLATE
 // encoder and CRC cases cover what the current version added.
 
 #include "zip_reader.h"
@@ -164,7 +164,7 @@ static Bytes buildZip(const std::vector<TestEntry>& entries, bool zip64 = false)
     return z;
 }
 
-// ---------------------------------------------------------------- reader tests (from SNESWindowCode)
+// ---------------------------------------------------------------- reader tests (the older ones)
 
 static void test_legacy_reader() {
     // Several threads use the CRC and fixed-Huffman tables for the first time

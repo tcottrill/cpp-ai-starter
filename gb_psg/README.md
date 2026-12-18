@@ -51,18 +51,19 @@ int level = psg.channel_output(1); // 0-15; mix with dac_on(), nr50_value(), nr5
 
 - `gb_psg_tests.cpp`: hand-written checks of the Agb parts (banks, 64-sample
   mode, 75%, read masks, power-off).
-- The Blargg `dmg_sound` and `cgb_sound` ROMs on both models (`sound.txt`),
-  through `Sharp_LR35902`'s test runner built with `tests\gb_apu.cpp` (that
-  project's `GbApu`, mixing kept, channels from here). On 2026-12-12 it gives
+- When the environment variable `GB_EMULATOR_DIR` names the folder of the
+  author's Game Boy emulator (skipped otherwise): the Blargg `dmg_sound` and
+  `cgb_sound` ROMs on both models (`sound.txt`), through that emulator's test
+  runner built with `tests\gb_apu.cpp` (that project's `GbApu`, mixing kept, channels from here). On 2026-12-12 it gives
   the same result as the project's own runner, test by test: 40 of 52 pass,
   the other 12 being tests for the other model. Its 47-ROM regression gate
   also passes with this build.
 
 ## Provenance
 
-Moved out of `Sharp_LR35902/gameboy/gb_apu.cpp` (same author; not part of the
-SameBoy-derived files listed there). The GBA parts are from GBATEK. MIT
+Moved out of the author's Game Boy emulator (`gameboy/gb_apu.cpp`; not part of
+the SameBoy-derived files listed there). The GBA parts are from GBATEK. MIT
 (`..\LICENSE`).
 
-Vendored by: the author's Game Boy Advance emulator (`gba\`). `Sharp_LR35902` is to switch its
+Vendored by: the author's Game Boy Advance emulator (`gba\`). The Game Boy emulator is to switch its
 `GbApu` to this module in a later, separate step.

@@ -56,7 +56,7 @@ events do not double-fire. Before the AAE backport, correct evdev SYN_DROPPED
 recovery and audit device removal/focus gating. The player needs no raw-device
 permissions.
 
-## UltraHLE adapter mapping
+## Emulator adapter mapping
 
 Translate Key, Text, focus and pointer events into the existing UI/action and
 controller interfaces. Replace X11 key-symbol includes in that adapter with

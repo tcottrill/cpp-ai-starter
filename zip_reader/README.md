@@ -106,7 +106,7 @@ MIT (`SPDX-License-Identifier: MIT` in both files).
 with MSVC (`/W4`) and runs it; the exit code is nonzero if any check fails. On
 Linux: `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/zip_reader_tests.cpp zip_reader.cpp -o /tmp/t && /tmp/t`.
 
-The reader cases come from the older reader-only test in SNESWindowCode; the
+The reader cases come from the older reader-only test in another program; the
 rest covers the writer, the DEFLATE encoder, CRC-32 and the error cases.
 
 ## Vendoring
@@ -116,6 +116,6 @@ keep them in sync with this master copy in `shared\zip_reader`.
 Change the master, run its tests, then copy. AAE vendors them as
 `aae/system/util/zip_reader.*`.
 
-SNESWindowCode currently carries an older, reader-only copy (no `ZipWriter`,
+One other program currently carries an older, reader-only copy (no `ZipWriter`,
 `zipDeflate`, `zipCrc32Update` or `consumed` overload). It has not been brought
 in sync with this master yet.

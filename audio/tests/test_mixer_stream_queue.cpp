@@ -7,7 +7,7 @@
 //   - several stream_update calls per mixer_update (uncapped mode services
 //     audio at ~60 Hz) play the newest frame and drop the rest, no backlog;
 //   - with no new frame the channel keeps its current buffer.
-// Shared with Pet-GPT's mixer_stream_tests; keep the two in step.
+// Shared with another program's mixer_stream_tests; keep the two in step.
 #include "mixer.h"
 #include "audio_backend.h"
 #include <array>

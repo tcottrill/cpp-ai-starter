@@ -3,7 +3,7 @@
 A game window and platform entry layer with no game in it. Win32 (Windows 10
 1703 or later, x64, C++17) and Linux, where an X11 backend and a native Wayland
 backend (over the sibling `native_window` module) are chosen at run time. The
-Linux code comes from AAE's, UltraHLE's and the mp4 player's window code; the
+Linux code comes from the window code of AAE and two other programs; the
 field lessons behind it are in `linux/LESSONS.md`.
 
 Master copy: `shared\window\`. Programs vendor a copy.
@@ -206,8 +206,8 @@ What differs from Windows, or is only true on Linux:
    gamepads and joysticks only. The program keeps its own held-key table from
    `OnKeyDown`/`OnKeyUp` (the `GetKeyState` replacement).
 
-Engine Alpha's `project/app_main.cpp`, `main_win32.cpp` and
-`game_window_events.cpp` are a complete worked example.
+`examples\hello_window\` at the repository root is a complete worked example
+for Windows; `tests\linux_example_main.cpp` is the Linux one.
 
 ## Command-line flags (`WindowArgs_Apply`)
 
@@ -220,7 +220,7 @@ confine the cursor, which is what unattended test runs want. On Linux
 
 ## Tests
 
-In a program that vendors the module (Engine Alpha):
+In a program that vendors the module with its test tools:
 
 ```
 python tools/tests/run_window_layout_tests.py   (unit tests, no window)

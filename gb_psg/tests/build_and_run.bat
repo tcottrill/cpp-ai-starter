@@ -1,7 +1,8 @@
 @echo off
 rem Builds and runs the gb_psg tests with MSVC.
 rem   gb_psg_tests : hand-written checks of the GBA model (no data needed)
-rem   GB sound ROMs: when GB_EMULATOR_DIR names the Game Boy emulator, its test
+rem   GB sound ROMs: when the environment variable GB_EMULATOR_DIR names the
+rem                  folder of the author's Game Boy emulator, its test
 rem                  runner is built with gb_apu.cpp here (GbApu over gb_psg)
 rem                  and run on sound.txt (Blargg dmg_sound and cgb_sound on
 rem                  both models). Compare with that project's own runner:
@@ -26,6 +27,10 @@ if errorlevel 1 exit /b 1
 build\gb_psg_tests.exe
 if errorlevel 1 exit /b 1
 
+if not defined GB_EMULATOR_DIR (
+    echo GB_EMULATOR_DIR is not set: GB sound ROM check skipped.
+    exit /b 0
+)
 set "GB=%GB_EMULATOR_DIR%"
 if not exist "%GB%\gb_test_runner.cpp" (
     echo %GB% not found: GB sound ROM check skipped.

@@ -12,8 +12,11 @@ Read `AGENTS.md` first. It has a table of what each module is for, one section p
 
 ## Modules
 
+- [arm7tdmi](arm7tdmi/README.md): ARM7TDMI (ARMv4T, ARM and Thumb) CPU core in C++17, bus-cycle timed through access-level callbacks
+- [arm946e](arm946e/README.md): ARM946E-S (ARMv5TE) CPU core in C++17 built from arm7tdmi, with CP15, TCMs and high vectors
 - [audio](audio/README.md): mixer, XAudio2/WASAPI/ALSA/PipeWire backends, WAV capture, optional OGG and MP3
 - [frame_limiter](frame_limiter/README.md): frame limiter for loops the present call does not pace (swap interval 0, Vulkan MAILBOX/IMMEDIATE, emulators)
+- [gb_psg](gb_psg/README.md): Game Boy sound channels (pulse, wave, noise) in C++17 for the DMG, CGB and GBA; channel layer only, the host mixes
 - [glgen](glgen/README.md): generates a minimal OpenGL/WGL loader from the Khronos registry
 - [gui](gui/README.md): GUI toolkit: immediate-mode UIContext, retained widgets, themes, draw list, UI documents, winfont text, GL and Vulkan renderers with PNG texture loaders, Win32 and Linux platform files
 - [inifile](inifile/README.md): ini reader and writer, one global file, batching, atomic save
