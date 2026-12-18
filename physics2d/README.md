@@ -11,7 +11,7 @@
 | `det.h`, `det.cpp` | Deterministic `sin`, `cos`, `sincos`, `atan2`, a PCG32 `Random` and an FNV-1a `Hash`, namespace `aae::physics::det` |
 | `fp_strict.h` | Stops the build under fast maths, `/fp:contract` or x87 float maths. Included by `collision2d.h` and `det.h` |
 | `collision_tests.h`, `collision_tests.cpp` | The older function names (`circleCircle`, `rectRect`, `isColliding`, ...) as thin wrappers, for programs written against them. New code uses `collision2d.h` |
-| `tests\` | Three test programs, the guard probe, and the Windows and Linux scripts |
+| `tests\` | Four test programs, the guard probe, and the Windows and Linux scripts |
 
 ## Entry points
 
@@ -46,11 +46,27 @@ if (collide(ball, wall, c))
 - Build with strict floating point: MSVC `/fp:precise` (the default), GCC and Clang `-ffp-contract=off` and no `-ffast-math`. `fp_strict.h` refuses the builds it can detect; it cannot detect a missing `-ffp-contract=off`, so that flag is required.
 - No link library, no other module.
 
+## Determinism rules
+
+These hold for this module and for any game code whose results affect play (movement, bullet patterns, AI, spawning). Follow them and a replay (the inputs of each fixed step plus the random seed) plays back the same on every build.
+
+1. 32-bit floats in IEEE mode only: x64 and ARM64, no 32-bit x86 (its x87 maths rounds differently), no `long double` in play code.
+2. No fast maths and no fused multiply-add: the flags under Integration. GCC in its default `gnu++` mode fuses whenever the CPU target has FMA (`-march=native`, `-mfma`, ARM64), and that changes results, so `-ffp-contract=off` is required there.
+3. No C library trig or exponentials (`std::sin`, `cos`, `atan2`, `exp`, `pow`): they differ between runtimes. Use `det::sin`, `det::cos`, `det::sincos`, `det::atan2`. `std::sqrt` is fine (IEEE rounds it exactly). For damping and drag use `v *= 1 / (1 + h * c)`, not `exp`.
+4. A fixed order everywhere: no iterating over hash containers, sorts with no ties, objects processed in id order.
+5. Random numbers from `det::Random`, seeded by the game and saved in the replay. Never `std::rand` or `MathUtils.h`'s `random()` for anything that affects play.
+6. A fixed time step for everything that affects play.
+7. Check it: hash the play state with `det::Hash` (positions, velocities) and compare the hash between builds, as `tests\test_determinism.cpp` does.
+
+`det::sin` and `det::cos` are accurate to about 2e-6 for |x| <= 2 pi and 1e-4 for |x| <= 1e4, and return NaN beyond +-1e6 radians: wrap angles that grow. `det::Hash` hashes bit patterns, so +0.0 and -0.0 hash differently.
+
 ## Tests
 
-`tests\build_and_run.bat [test_name]` (MSVC, `/W4 /WX`): builds and runs `test_collision2d`, `test_compat` and `test_det` twice, plain x64 and `/arch:AVX2`, then checks that `det.cpp`, `collision2d.cpp` and a file that only includes `collision2d.h` are refused with `/fp:fast` and `/fp:contract`.
+`tests\build_and_run.bat [test_name]` (MSVC, `/W4 /WX`): builds and runs `test_collision2d`, `test_compat`, `test_det` and `test_determinism` twice, plain x64 and `/arch:AVX2`, then checks that `det.cpp`, `collision2d.cpp` and a file that only includes `collision2d.h` are refused with `/fp:fast` and `/fp:contract`.
 
 Linux: `sh tests/build_and_run_linux.sh [test_name]` (g++, or `CXX=clang++`; `-Wall -Wextra -Werror`). On a CPU with FMA it runs the tests again with `-mfma`, checks that a build allowed to fuse multiply-add fails `test_det`, and checks that `-ffast-math` and `-mfpmath=387` builds are refused.
+
+`test_determinism` is the whole-scene check: 1,000 circles bounce in a box for 600 steps with contacts, raycasts and `det` maths, every step goes into one hash, and the final hash is stored in the test and must be the same on every build. Build it with `-DDET_TRACE` to print the hash after each step and find where two builds part ways.
 
 Both scripts expect the `math` folder beside this one. Each test program ends with `N passed, 0 failed`.
 

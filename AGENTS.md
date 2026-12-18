@@ -482,7 +482,7 @@ The tests are headless and cover scale rounding, URI/UTF-8 validation, event ord
 
 **How to integrate.** Copy the eight source files; compile `collision2d.cpp` and `det.cpp` (and `collision_tests.cpp` only for the older names). Put `math` on the include path (`MathUtils.h`; the older names also need `rect2d.h` and `circle.h`). Build with strict floating point: MSVC `/fp:precise`, GCC and Clang `-ffp-contract=off`, never fast maths.
 
-**Tests.** `tests\build_and_run.bat [test_name]` (MSVC, `/W4 /WX`, plain x64 and `/arch:AVX2`) and `sh tests/build_and_run_linux.sh [test_name]` (g++ or `CXX=clang++`): `test_collision2d`, `test_compat`, `test_det`, then the builds that must be refused. Both need the `math` folder beside this one.
+**Tests.** `tests\build_and_run.bat [test_name]` (MSVC, `/W4 /WX`, plain x64 and `/arch:AVX2`) and `sh tests/build_and_run_linux.sh [test_name]` (g++ or `CXX=clang++`): `test_collision2d`, `test_compat`, `test_det`, `test_determinism` (a 1,000-circle scene whose final hash must be the same on every build), then the builds that must be refused. Both need the `math` folder beside this one.
 
 **Rules and traps.**
 
