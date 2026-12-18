@@ -1319,7 +1319,7 @@ void CheckLogFile(const std::string& logPath)
     const std::string log = text.str();
     CHECK(log.find("animation 'missing' not found") != std::string::npos);
     CHECK(log.find("JSON error in bad document") != std::string::npos);
-    CHECK(log.find("loaded anim 'walk' [2-4] 3 frames dir=pingpong repeat=0") != std::string::npos);
+    CHECK(log.find("loaded anim 'walk' [2-4] 3 frames dir=pingpong repeat=forever") != std::string::npos);
     CHECK(log.find("loaded anim 'twice' [0-0] 1 frames dir=forward repeat=2") != std::string::npos);
     CHECK(log.find("cannot open JSON") != std::string::npos);
 }
@@ -1390,23 +1390,58 @@ static void TestRepeatCount()
     ri.Update(0.25f);
     CHECK(ri.IsFinished() && ri.GetCurrentFrameIndex() == 0);
 
-    // PingPong: one pass is there and back; two passes do not double frame 0.
-    auto ping = MakeAnim("ping2", { 0.25f, 0.25f, 0.25f }, AnimDirection::PingPong, false);
-    ping->repeatCount = 2;
-    SpriteAnimInstance pi;
-    pi.Bind(ping);
-    CHECK(StepFrames(pi, 0.25f, 8) == (std::vector<int>{ 1, 2, 1, 0, 1, 2, 1, 0 }));
-    CHECK(pi.IsPlaying());
-    pi.Update(0.25f);
-    CHECK(pi.IsFinished() && pi.GetCurrentFrameIndex() == 0);
+    // PingPong counts one-way runs, as Aseprite does. Its own tests expect,
+    // for frames 0..2: repeat 3 plays 0, 1, 2, 1, 0, 1, 2.
+    // Returns the frames shown, starting frame first, until the animation ends.
+    auto shown = [](AnimDirection dir, int frames, int repeat) {
+        auto data = MakeAnim("p", std::vector<float>((size_t)frames, 0.25f), dir, false);
+        data->repeatCount = repeat;
+        SpriteAnimInstance inst;
+        inst.Bind(data);
+        std::vector<int> out{ inst.GetCurrentFrameIndex() };
+        for (int i = 0; i < 40 && !inst.IsFinished(); i++) {
+            inst.Update(0.25f);
+            if (!inst.IsFinished())
+                out.push_back(inst.GetCurrentFrameIndex());
+        }
+        CHECK(inst.IsFinished());
+        CHECK(inst.GetCurrentFrameIndex() == out.back());        // rests on the last frame shown
+        return out;
+    };
+    CHECK(shown(AnimDirection::PingPong, 3, 1) == (std::vector<int>{ 0, 1, 2 }));
+    CHECK(shown(AnimDirection::PingPong, 3, 2) == (std::vector<int>{ 0, 1, 2, 1, 0 }));
+    CHECK(shown(AnimDirection::PingPong, 3, 3) == (std::vector<int>{ 0, 1, 2, 1, 0, 1, 2 }));
+    CHECK(shown(AnimDirection::PingPong, 3, 4) == (std::vector<int>{ 0, 1, 2, 1, 0, 1, 2, 1, 0 }));
+    CHECK(shown(AnimDirection::PingPong, 2, 2) == (std::vector<int>{ 0, 1, 0 }));
+    CHECK(shown(AnimDirection::PingPong, 2, 3) == (std::vector<int>{ 0, 1, 0, 1 }));
+    // 0, the default, is "once": there and back for PingPong, the frames once otherwise.
+    CHECK(shown(AnimDirection::PingPong, 3, 0) == (std::vector<int>{ 0, 1, 2, 1, 0 }));
+    CHECK(shown(AnimDirection::Forward, 3, 0) == (std::vector<int>{ 0, 1, 2 }));
+    CHECK(shown(AnimDirection::Forward, 3, 2) == (std::vector<int>{ 0, 1, 2, 0, 1, 2 }));
+    CHECK(shown(AnimDirection::Reverse, 3, 0) == (std::vector<int>{ 2, 1, 0 }));
+    CHECK(shown(AnimDirection::Forward, 3, -5) == (std::vector<int>{ 0, 1, 2 }));
 
-    // A count below 1 is one pass. The count is ignored while looping is true.
-    auto zero = MakeAnim("zero", { 0.25f, 0.25f }, AnimDirection::Forward, false);
-    zero->repeatCount = 0;
-    SpriteAnimInstance zi;
-    zi.Bind(zero);
-    zi.Update(0.5f);
-    CHECK(zi.IsFinished());
+    // The completion callback fires once for an odd PingPong count, on the last frame.
+    auto ping = MakeAnim("ping3", { 0.25f, 0.25f, 0.25f }, AnimDirection::PingPong, false);
+    ping->repeatCount = 3;
+    SpriteAnimInstance pi;
+    int pingDone = 0;
+    pi.SetCompletionCallback([&](const std::string&) { pingDone++; });
+    pi.Bind(ping);
+    pi.Update(100.0f);
+    CHECK(pi.IsFinished() && pi.GetCurrentFrameIndex() == 2 && pingDone == 1);
+    CHECK(near(pi.GetProgress(), 1.0f));
+
+    // A loop override of false is "once" for PingPong too: there and back.
+    SpriteAnimInstance po;
+    po.Bind(ping);
+    po.SetLoopOverride(false);
+    CHECK(StepFrames(po, 0.25f, 4) == (std::vector<int>{ 1, 2, 1, 0 }));
+    CHECK(po.IsPlaying());
+    po.Update(0.25f);
+    CHECK(po.IsFinished() && po.GetCurrentFrameIndex() == 0);
+
+    // The count is ignored while looping is true.
     auto loop = MakeAnim("loop", { 0.25f, 0.25f }, AnimDirection::Forward, true);
     loop->repeatCount = 2;
     SpriteAnimInstance li;
@@ -1429,7 +1464,7 @@ static void TestRepeatCount()
     CHECK(m.GetAnimationData("two")->repeatCount == 2 && !m.GetAnimationData("two")->looping);
     CHECK(m.GetAnimationData("ever")->looping);
     CHECK(m.GetAnimationData("zero")->looping);
-    CHECK(m.GetAnimationData("odd")->repeatCount == 1 && !m.GetAnimationData("odd")->looping);
+    CHECK(m.GetAnimationData("odd")->repeatCount == 0 && !m.GetAnimationData("odd")->looping);   // once
     CHECK(m.GetAnimationData("huge")->repeatCount == 1000000);
     CHECK(m.Play("three"));
     m.Update(1.25f);

@@ -27,9 +27,12 @@
 //     PingPong: 0, 1, .. N-1, N-2, .. 1, 0 and, when looping, on to 1 again
 //     (the end frames are not doubled).
 //   - A finished non-looping animation rests on the last frame it showed:
-//     frame N-1 for Forward, frame 0 for Reverse and for PingPong.
-//   - A non-looping animation plays SpriteAnimData::repeatCount passes, then
-//     finishes. A loop override of false means one pass, whatever the count.
+//     frame N-1 for Forward, frame 0 for Reverse and for PingPong (frame N-1
+//     for a PingPong with an odd repeat count).
+//   - A non-looping animation plays SpriteAnimData::repeatCount one-way runs
+//     through its frames, then finishes; 0 means once, which for PingPong is
+//     there and back. This is how Aseprite counts a tag's repeat. A loop
+//     override of false means once, whatever the count.
 //   - The event callback fires once for each frame ENTERED that has an event
 //     tag, in order, also when one Update steps over several frames. The frame
 //     an animation starts on is not "entered", so its tag fires only when a
@@ -183,8 +186,11 @@ public:
         const auto& frames = data->frames;
         const int frameCount = (int)frames.size();
         const bool shouldLoop = m_hasLoopOverride ? m_loopOverride : data->looping;
-        // Passes a non-looping animation plays. An override of false is "once".
-        const int passes = (m_hasLoopOverride || data->repeatCount < 1) ? 1 : data->repeatCount;
+        // One-way runs a non-looping animation plays, as Aseprite counts a
+        // tag's repeat. "Once" is one run, or two (there and back) for
+        // PingPong; an override of false means once.
+        const int once = (data->direction == AnimDirection::PingPong) ? 2 : 1;
+        const int passes = (m_hasLoopOverride || data->repeatCount < 1) ? once : data->repeatCount;
 
         if (m_startPending) {
             m_startPending = false;
@@ -268,9 +274,15 @@ public:
                 if (m_pingForward) {
                     m_currentFrame++;
                     if (m_currentFrame >= frameCount) {
-                        // Turn at the top: the last frame is not shown twice.
-                        m_pingForward = false;
-                        m_currentFrame = (frameCount >= 2) ? frameCount - 2 : 0;
+                        if (again()) {
+                            // Turn at the top: the last frame is not shown twice.
+                            m_pingForward = false;
+                            m_currentFrame = (frameCount >= 2) ? frameCount - 2 : 0;
+                        } else {
+                            // An odd count ends on the way out.
+                            m_currentFrame = frameCount - 1;
+                            atEnd = true;
+                        }
                     }
                 } else {
                     if (m_currentFrame == 0) {
@@ -353,7 +365,8 @@ public:
     // How far through one pass the animation is, 0..1, rising in play order
     // for every direction. One pass is the frames once (Forward, Reverse) or
     // there and back, 0 .. N-1 .. 0 (PingPong). A finished animation reports 1.
-    // With a repeat count it starts again from 0 on each pass.
+    // With a repeat count it starts again from 0 on each pass; a PingPong that
+    // ends on the way out (an odd count) goes from about a half straight to 1.
     float GetProgress() const {
         if (!m_data || m_data->frames.empty())
             return 0.0f;

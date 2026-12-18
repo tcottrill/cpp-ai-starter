@@ -84,10 +84,12 @@ struct SpriteAnimData {
     std::vector<SpriteAnimFrame> frames;
     AnimDirection                direction = AnimDirection::Forward;
     bool                         looping = true;
-    // Used only when looping is false: how many passes play before the
-    // animation finishes (1 = play once). One pass is the frames once, or
-    // there and back for PingPong. Values below 1 count as 1.
-    int                          repeatCount = 1;
+    // Used only when looping is false: how much plays before the animation
+    // finishes. It is Aseprite's "repeat" and counts one-way runs through the
+    // frames: for PingPong 1 is 0 .. N-1 and stop, 2 is there and back, 3 is
+    // there, back and there again. 0 (the default) is "once": the frames
+    // once, and for PingPong there and back.
+    int                          repeatCount = 0;
     std::vector<AnimSlice>       slices;
 
     // Cached to prevent per-frame loop in GetProgress()

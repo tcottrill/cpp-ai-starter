@@ -476,7 +476,7 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 
 **Use it for.** Playing frame animations from a sprite sheet: per-frame durations, tags played forward, reverse or ping-pong, events on frames, slices for hitboxes and pivots, an attack that returns to idle when it ends.
 
-**Entry points.** `SpriteAnimManager::LoadFromAsepriteJson(path, lookup)`, `LoadFromAsepriteJsonString(text, lookup, sourceName)`, `AddAnimationData`, `Play(name, restart, startTime)`, `PlayWithFollowup(name, followup)`, `Update(dt, eventCallback)`, `GetDrawState(SpriteAnimDrawState&)`, `FindSlice`, `GetProgress`, `GetInstance`. `SpriteAnimInstance::Bind`, `Play`, `Pause`, `Stop`, `Reset`, `SeekFrame`, `Update`, `SetTimeScale`, `SetLoopOverride`, `SetFlipX/Y`, `SetCompletionCallback`, `SetFireStartEvent`, `GetCurrentSpriteId`, `GetDrawState`. `SpriteAnimData::repeatCount` is the number of passes a non-looping animation plays. `SpriteIdLookup` is `std::function<int(const std::string& frameName)>`.
+**Entry points.** `SpriteAnimManager::LoadFromAsepriteJson(path, lookup)`, `LoadFromAsepriteJsonString(text, lookup, sourceName)`, `AddAnimationData`, `Play(name, restart, startTime)`, `PlayWithFollowup(name, followup)`, `Update(dt, eventCallback)`, `GetDrawState(SpriteAnimDrawState&)`, `FindSlice`, `GetProgress`, `GetInstance`. `SpriteAnimInstance::Bind`, `Play`, `Pause`, `Stop`, `Reset`, `SeekFrame`, `Update`, `SetTimeScale`, `SetLoopOverride`, `SetFlipX/Y`, `SetCompletionCallback`, `SetFireStartEvent`, `GetCurrentSpriteId`, `GetDrawState`. `SpriteAnimData::repeatCount` is the number of one-way runs a non-looping animation plays. `SpriteIdLookup` is `std::function<int(const std::string& frameName)>`.
 
 **How to integrate.** Compile `sprite_anim_manager.cpp` (C++ exceptions on); the other three files are headers. Include paths: this folder, `math` (`MathUtils.h`), a folder with nlohmann `json.hpp` (`gui\third_party` has it) and `sys_log`. Link `sys_log.cpp`, or define `SPRITE_ANIM_NO_LOG` for the manager file. Give the loader a lookup from frame name to the program's sprite id, and draw from `GetDrawState` each frame.
 
@@ -493,7 +493,7 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 - Loader: one animation per `meta.frameTags` entry; with no tags (no member, or an empty list as Aseprite writes it), one looping `default` animation. A tag's `repeat` count becomes `repeatCount`. A failed load logs, returns 0 and leaves the library unchanged.
 - A slice key holds until the next key of the same slice, and the loader carries the key in effect into each tag; `FindSlice` is null only before a slice's first key.
 - `LoadFromAsepriteJson` takes a `std::filesystem::path`; build it from wide or `char8_t` text for names outside the system code page.
-- For ping-pong one pass is there and back; that rule for `repeat` has not been compared with Aseprite's own preview.
+- `repeatCount` counts one-way runs, as Aseprite's `repeat` does: a ping-pong with 1 plays forward and stops on its last frame, 2 goes there and back. 0, the default, means once (there and back for ping-pong).
 - It differs from the engine's original in several places (namespace, untagged sheets, slices, repeat counts, stalls, two-frame ping-pong, `GetProgress`, loader frame order, error handling); `sprite_anim\README.md` lists them.
 
 ---

@@ -149,30 +149,33 @@ void AppendSlices(const std::vector<RawSlice>& rawSlices, int from, int to, Spri
     }
 }
 
-// Aseprite's per-tag "repeat": absent, "0" or 0 is for ever (returns 0); a
-// count is a string such as "3", or a number from other exporters.
+const int kRepeatForEver = -1;
+
+// Aseprite's per-tag "repeat". Absent, "0" or 0 is for ever (kRepeatForEver).
+// A count is a string such as "3", or a number from other exporters. Text
+// that is not a count gives 0, which SpriteAnimData reads as "once".
 int ParseRepeat(const json& tag)
 {
     if (!tag.contains("repeat"))
-        return 0;
+        return kRepeatForEver;
     const json& r = tag.at("repeat");
     if (r.is_number_integer()) {
         const long long n = r.get<long long>();
-        return n > 0 ? (int)std::min<long long>(n, 1000000) : 0;
+        return n > 0 ? (int)std::min<long long>(n, 1000000) : kRepeatForEver;
     }
     if (r.is_string()) {
         const std::string s = r.get<std::string>();
         if (s.empty() || s == "infinite")
-            return 0;
+            return kRepeatForEver;
         long long n = 0;
         for (char c : s) {
             if (c < '0' || c > '9')
-                return 1;            // not a count: keep the old meaning, play once
+                return 0;
             n = std::min<long long>(n * 10 + (c - '0'), 1000000);
         }
-        return (int)n;
+        return n > 0 ? (int)n : kRepeatForEver;
     }
-    return 0;
+    return kRepeatForEver;
 }
 
 // Builds the animations of one parsed document into `out`. Returns the number
@@ -336,10 +339,10 @@ int BuildAnimations(const json& j,
             // a string like "1", "3", etc.). Some exporters write a JSON
             // number instead of a string -- accept both.
             //
-            // A count plays that many passes and stops; the instance keeps
-            // the tally (SpriteAnimData::repeatCount).
+            // A count plays that many one-way runs and stops; the instance
+            // keeps the tally (SpriteAnimData::repeatCount).
             const int repeat = ParseRepeat(tag);
-            if (repeat > 0) {
+            if (repeat != kRepeatForEver) {
                 data->looping = false;
                 data->repeatCount = repeat;
             }
@@ -377,11 +380,13 @@ int BuildAnimations(const json& j,
             out.push_back(data);
             animCount++;
 
-            LOG_INFO("SpriteAnimManager: loaded anim '%s' [%d-%d] %d frames dir=%s repeat=%d (0 = for ever)",
+            const std::string repeatText = data->looping ? std::string("forever")
+                : (data->repeatCount > 0 ? std::to_string(data->repeatCount) : std::string("once"));
+            LOG_INFO("SpriteAnimManager: loaded anim '%s' [%d-%d] %d frames dir=%s repeat=%s",
                      data->name.c_str(), from, to,
                      (int)data->frames.size(),
                      directionText.c_str(),
-                     data->looping ? 0 : data->repeatCount);
+                     repeatText.c_str());
         }
     }
 

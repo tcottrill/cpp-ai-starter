@@ -67,7 +67,8 @@ public:
     // tags), one looping animation named "default" is made from every frame.
     //
     // A tag's "repeat" count becomes SpriteAnimData::repeatCount: the tag
-    // plays that many passes and finishes. No "repeat", or 0, loops for ever.
+    // plays that many one-way runs and finishes, as in Aseprite. No "repeat",
+    // or 0, loops for ever.
     //
     // Sprite ids come from `lookup`, called once per frame of the sheet. With
     // an empty lookup the sprite id is the frame's position in the sheet
