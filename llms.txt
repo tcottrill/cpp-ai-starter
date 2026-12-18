@@ -28,9 +28,11 @@ Read `AGENTS.md` first. It has a table of what each module is for, one section p
 - [png_loader](png_loader/README.md): PNG decoder and encoder (needs zip_reader)
 - [rawinput](rawinput/README.md): Windows Raw Input keyboards and mice, several devices
 - [ref6502](ref6502/README.md): NMOS 6502 interpreter in C11 with callback memory
+- [sprite_anim](sprite_anim/README.md): Aseprite-style sprite animation playback and JSON loader, no renderer (needs math, nlohmann json.hpp, sys_log)
 - [steam](steam/README.md): Steam layer behind a Valve-free header (init, overlay, achievements, stats, cloud); null backend today, SDK backend not written yet
 - [stick_shape](stick_shape/README.md): joystick dead zone, calibration and curve math
 - [sys_log](sys_log/README.md): asynchronous logger
+- [texture](texture/README.md): PNG/JPEG/WebP files to RGBA8 textures for OpenGL 4.5 and Vulkan (needs the image loaders, zip_reader, sys_log; vk_core for Vulkan), inventory of live textures
 - [utf8conv](utf8conv/README.md): UTF-8/16/32 and wide-string conversion, one header
 - [vk_core](vk_core/README.md): Vulkan 1.3 device, swapchain, frame loop, VMA buffers, textures, HDR10 output; no SDK needed
 - [vk_pipeline_variants](vk_pipeline_variants/README.md): VKX_* pipeline-per-format helpers over vk_core's VkFormatPipelines; one header

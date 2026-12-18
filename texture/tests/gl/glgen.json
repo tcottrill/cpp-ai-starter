@@ -1,0 +1,8 @@
+{
+  "program": "texture_gl_tests",
+  "root": "../..",
+  "scan": ["."],
+  "skip_dirs": ["build", "gl_system"],
+  "out_dir": "tests/gl",
+  "extra_names": "tests/gl/glgen_extra_names.txt"
+}

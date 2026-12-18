@@ -46,9 +46,11 @@ examples\hello_window\build.bat run
 | [png_loader](png_loader/README.md) | PNG decoder and encoder | Windows, Linux |
 | [rawinput](rawinput/README.md) | Raw Input keyboards and mice, several devices at once, device names | Windows |
 | [ref6502](ref6502/README.md) | NMOS 6502 interpreter with callback memory, tested with Klaus Dormann's functional test | any (C11) |
+| [sprite_anim](sprite_anim/README.md) | Aseprite-style sprite animation: frame tags (forward, reverse, ping-pong), per-frame durations, events, slices, play with followup, Aseprite JSON loader; no renderer | any (C++17) |
 | [steam](steam/README.md) | Steam layer behind a Valve-free header: init, overlay state, achievements and stats, cloud files; no-Steam backend today, the Steamworks SDK backend is not written yet | Windows, Linux |
 | [stick_shape](stick_shape/README.md) | Joystick math: dead zone, saturation, calibration, curves, 4-way gate | any (C++17) |
 | [sys_log](sys_log/README.md) | Asynchronous logger with `LOG_INFO` style macros | Windows, Linux |
+| [texture](texture/README.md) | PNG, JPEG and WebP files (file, zip entry or memory) to RGBA8 textures for OpenGL 4.5 and Vulkan, with the same options and row order on both, and a list of live textures | Windows, Linux |
 | [utf8conv](utf8conv/README.md) | UTF-8, UTF-16, UTF-32 and wide-string conversion in one header | Windows, Linux |
 | [vk_core](vk_core/README.md) | Vulkan 1.3 device, swapchain and frame loop, buffers and textures through VMA, uploads, pipeline cache, per-frame helpers, HDR10 output; needs no Vulkan SDK | Windows, Linux |
 | [vk_pipeline_variants](vk_pipeline_variants/README.md) | Pipeline-per-attachment-format helpers over `vk_core`'s `VkFormatPipelines`: build from one create info, look up for the open pass, lazy build, failed-key memory; one header | Windows, Linux |

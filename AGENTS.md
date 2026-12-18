@@ -53,9 +53,11 @@ Paths in this file use Windows backslashes (`audio\README.md`); on Linux read th
 | `png_loader` | PNG decoder and encoder | Windows, Linux | a program loads or writes `.png` |
 | `rawinput` | Windows Raw Input for keyboards and mice, `key[]`, `mouse_b`, callbacks, per-device state; also the neutral `sys_input.h` | Windows (`sys_input.h` also Linux) | a Windows program needs keyboard/mouse state, several mice, or key codes |
 | `ref6502` | NMOS 6502 interpreter, callback memory, Klaus test runner | any (plain C11) | any task needs a 6502 CPU. Never write a new 6502 core |
+| `sprite_anim` | Aseprite-style sprite animation: per-frame durations, frame tags played forward / reverse / ping-pong, event tags, slices, shared `SpriteAnimData`, `SpriteAnimInstance` (play, pause, seek, time scale, loop override, flips, completion and event callbacks), `SpriteAnimManager` (named library, play with followup, Aseprite JSON loader from file or string); no renderer | any (plain C++17) | a 2D program plays frame animations from a sprite sheet or loads Aseprite JSON. Never write new sprite animation playback or an Aseprite tag loader |
 | `steam` | Steam layer behind a Valve-free header (`stm`): init and relaunch check, per-frame pump, overlay state, achievements and stats with a batched store, cloud file calls; null backend today, the real backend needs the Steamworks SDK (not in this repository) and is not written yet | Windows, Linux | a program ships on Steam. Never commit Valve's SDK; never call the SDK directly from a program |
 | `stick_shape` | Joystick math: normalize, dead zone, saturation, calibration, curves, 4-way gate | any (plain C++17) | a program turns raw axis values into game values |
 | `sys_log` | Asynchronous logger: `LOG_INFO(...)` and friends | Windows, Linux | a program logs to a file and console |
+| `texture` | Picture files (PNG, JPEG, WebP; file, zip entry or memory) to RGBA8 GPU textures: `tex::TextureGL` (OpenGL 4.5) and `tex::TextureVK` (on `vk_core`) with the same options (sRGB or linear, filter, wrap, mips, row order), `Update` for changing pictures, and an inventory of live textures | Windows, Linux (the OpenGL class is run on Windows only) | a program loads a picture into a texture, or shows pixels that change (an emulator screen, a video frame). Never write a new texture loader or bring in stb_image |
 | `utf8conv` | UTF-8 / UTF-16 / UTF-32 / wide string conversion, one header | Windows, Linux | the program converts between `std::string` UTF-8 and `wchar_t` or other widths |
 | `vk_core` | Vulkan 1.3 device, swapchain and frame loop, VMA buffers, textures, uploads, deferred destroy, pipeline cache, per-frame helpers, HDR10 output; no SDK needed | Windows, Linux | a program renders with Vulkan. Never write new Vulkan device, swapchain or frame code |
 | `vk_pipeline_variants` | `VKX_*` helpers over `vk_core`'s `VkFormatPipelines`: one pipeline per attachment-format key built from one create info, lookup for the open pass, lazy build with a log line, failed-key memory; one header | Windows, Linux | a program draws with dynamic rendering through `vk_core` and keeps pipelines per target format |
@@ -468,6 +470,33 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 
 ---
 
+## sprite_anim
+
+**What it is.** Sprite animation in the shape Aseprite exports, in plain C++17: `sprite_anim_defs.h` (data: `SpriteAnimFrame`, `AnimSlice`, `SpriteAnimData`, `AnimDirection`), `sprite_anim_instance.h` (header-only playback, `SpriteAnimInstance`) and `sprite_anim_manager.h/.cpp` (`SpriteAnimManager`: a named library, one active animation, the Aseprite JSON loader). It draws nothing and knows no renderer. No namespace; the names are the engine's. MIT. Source: `sprite_anim\README.md`.
+
+**Use it for.** Playing frame animations from a sprite sheet: per-frame durations, tags played forward, reverse or ping-pong, events on frames, slices for hitboxes and pivots, an attack that returns to idle when it ends.
+
+**Entry points.** `SpriteAnimManager::LoadFromAsepriteJson(path, lookup)`, `LoadFromAsepriteJsonString(text, lookup, sourceName)`, `AddAnimationData`, `Play(name, restart, startTime)`, `PlayWithFollowup(name, followup)`, `Update(dt, eventCallback)`, `GetDrawState(SpriteAnimDrawState&)`, `FindSlice`, `GetProgress`, `GetInstance`. `SpriteAnimInstance::Bind`, `Play`, `Pause`, `Stop`, `Reset`, `SeekFrame`, `Update`, `SetTimeScale`, `SetLoopOverride`, `SetFlipX/Y`, `SetCompletionCallback`, `GetCurrentSpriteId`, `GetDrawState`. `SpriteIdLookup` is `std::function<int(const std::string& frameName)>`.
+
+**How to integrate.** Compile `sprite_anim_manager.cpp` (C++ exceptions on); the other three files are headers. Include paths: this folder, `math` (`MathUtils.h`), a folder with nlohmann `json.hpp` (`gui\third_party` has it) and `sys_log`. Link `sys_log.cpp`, or define `SPRITE_ANIM_NO_LOG` for the manager file. Give the loader a lookup from frame name to the program's sprite id, and draw from `GetDrawState` each frame.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC, `/W4 /WX`) and `sh tests/build_and_run_linux.sh [c++17|c++20]` (g++): `test_sprite_anim` built against the real `sys_log` and again with `SPRITE_ANIM_NO_LOG`. No data files, no GPU.
+
+**Rules and traps.**
+
+- It draws nothing: `GetDrawState` gives the sprite id, frame index, flips and pivot; position, colour, scale and rotation are the program's.
+- `SpriteAnimData` is shared and must not change while bound. Call `UpdateTotalDuration()` on hand-built data; `AddAnimationData` and the loader do it.
+- A finished play-once animation rests on its last frame (forward) or frame 0 (reverse and ping-pong).
+- The event callback fires once per frame entered, in order, also across several frames in one `Update`. The completion callback fires once and never for a looping animation.
+- A very large `dt` on a looping animation steps through every loop and fires every event; clamp `dt` after a stall.
+- `Play` and `PlayWithFollowup` return false for an unknown name and change nothing. `Play` clears the followup and the loop override.
+- Loader: one animation per `meta.frameTags` entry; with no `frameTags` member, one looping `default` animation; an empty `frameTags` list loads nothing. A failed load logs, returns 0 and leaves the library unchanged.
+- `LoadFromAsepriteJson(path)` opens the path in the ANSI code page on Windows; for Unicode paths read the file and call `LoadFromAsepriteJsonString`.
+- `sprite_anim_defs.h` declares the global alias `Vec2`, the same one as `math\rect2d.h`.
+- It differs from the engine's original in several places (ping-pong with two frames, `GetProgress`, loader frame order, error handling); `sprite_anim\README.md` lists them.
+
+---
+
 ## steam
 
 **What it is.** A thin Steam layer in C++17 behind one header with nothing from Valve in it: `steam.h` (namespace `stm`), `steam.cpp` (all the rules), an internal driver interface (`steam_driver.h`) and one driver file per backend. Standard library only, no other module needed, MIT. **State on 2026-12-14: only the null driver exists.** The real backend (`steam_driver_sdk.cpp`) needs the Steamworks SDK and is not written yet, so `stm::Init` returns `Unavailable` in every build today. Sources: `steam\README.md`, `steam\DESIGN.md`.
@@ -526,6 +555,31 @@ void cpu_nmi(cpu *c);     /* push PC/P, set I, PC from $FFFA */
 - Messages up to 64 KB are kept whole. `Log::write` preserves `errno` and `GetLastError()`.
 - Timestamps are off by default.
 - `Log::close` is registered with `atexit` on the first successful `open()`.
+
+---
+
+## texture
+
+**What it is.** Picture files to GPU textures in C++17, namespace `tex`: `texture.h/.cpp` (no graphics API: options, decoding, the inventory), `texture_gl.h/.cpp` (`TextureGL`, OpenGL 4.5) and `texture_vk.h/.cpp` (`TextureVK`, through `vk_core`). PNG, JPEG and WebP, recognised from the data, from a file, a zip entry or memory; always 8-bit RGBA with straight alpha. MIT. Source: `texture\README.md`.
+
+**Use it for.** Loading sprites, atlases, backgrounds and data textures; a texture whose pixels change every frame (`Update`); a debug list of what is loaded and how much memory it takes. It replaces per-program texture classes built on stb_image.
+
+**Entry points.** `tex::Options{ colorSpace, filter, wrap, mips, flipRows }`, `tex::PixelArt()`. Without a GPU: `ReadImage`, `ReadImageFromZip`, `DecodeImage` into `tex::Image`, `DetectFormat`, `FlipRows`, `MipLevelCount`. `TextureGL`: `Load(file, options)`, `LoadFromZip`, `LoadFromMemory`, `Create(rgba, byteCount, w, h, options, name)`, `Update`, `Destroy`, `Bind(unit)`, `id()`. `TextureVK`: the same with a `VkContext&` first, and `vk()`, `view()`, `sampler()`. Inventory: `Inventory()`, `LiveCount()`, `EstimatedBytes()`, `LiveCountNamed(name)`, `LogInventory()`.
+
+**How to integrate.** Compile `texture.cpp` and the file for the program's API (`texture_gl.cpp` or `texture_vk.cpp`), with `png_loader`, `zip_reader`, `jpeg_loader`, `webp_loader` and `sys_log` compiled and on the include path (`TEXTURE_NO_JPEG` / `TEXTURE_NO_WEBP` leave a decoder out). OpenGL: the program writes a one-line `texture_gl_loader.h` that includes its OpenGL 4.5 loader, as with `gui_gl_loader.h` in `gui`. Vulkan: `vk_core` and its include paths; include `texture_vk.h` before any other Vulkan header.
+
+**Tests.** `tests\build_and_run.bat [c++17|c++20]` (MSVC): `texture_tests` (no GPU), a compile with both decoders off, `texture_vk_tests` (headless, texels read back; again with the validation layer), `texture_gl_tests` (OpenGL 4.5 on a hidden window, texels and parameters read back) and a `glgen --check` of the test's loader. `sh tests/build_and_run_linux.sh [c++17|c++20]` runs the first three and compiles `texture_gl.cpp` without running it. GPU steps SKIP where there is no device.
+
+**Rules and traps.**
+
+- The top row of the picture is at v = 0 on both APIs (upright in a Y-down space). `Options::flipRows` gives the older OpenGL order. `gui`'s own OpenGL atlas loader uses the older order; do not share UV tables between them without checking.
+- The default format is sRGB: render to an sRGB target, and use `ColorSpace::Linear` for data textures.
+- A destructor frees the texture: destroy every `TextureGL` while the context is current and every `TextureVK` before `VK_Shutdown`.
+- A failed `Load*` or `Create` logs one line, returns false and leaves the object empty; the texture it held before is gone.
+- The inventory is a list, not a cache: loading a file twice makes two textures.
+- 8-bit RGBA only: no compressed, float or array textures, no animated WebP.
+- `gui`'s `ui_texture_gl` / `ui_texture_vk` are separate, PNG-only loaders for UI atlases and are not built on this module.
+- If it lacks a format or an option, add it here and keep the tests passing.
 
 ---
 
@@ -704,6 +758,7 @@ Only combinations the modules' own docs support are listed.
 - Renderer: Vulkan through `vk_core` (pass `Presentation()` as `VkInitInfo::surface`; it creates the surface itself), or OpenGL on `win_get_window()` with a loader generated by `glgen`.
 - Images: `png_loader` (+ `zip_reader`), `jpeg_loader`, `webp_loader`.
 - 2D collision: `physics2d` with `math`, built with strict floating point.
+- Textures: `texture` over the image loaders and `zip_reader`, with `texture_vk.cpp` on `vk_core` or `texture_gl.cpp` behind the program's `texture_gl_loader.h`.
 
 **Linux game or engine.**
 
@@ -760,9 +815,11 @@ Where the tests run:
 | `png_loader` | `tests\build_and_run.bat` | `g++ ... -I../zip_reader tests/png_loader_tests.cpp png_loader.cpp ../zip_reader/zip_reader.cpp ...` |
 | `rawinput` | `tests\build_and_run.bat` | not applicable |
 | `ref6502` | `build_klaus.bat` | none documented |
+| `sprite_anim` | `tests\build_and_run.bat` (needs `math`, `gui\third_party` and `sys_log` beside it) | `sh tests/build_and_run_linux.sh` |
 | `steam` | `tests\build_and_run.bat` | `sh tests/build_and_run_linux.sh` |
 | `stick_shape` | `test\build.bat` | none documented |
 | `sys_log` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -pthread -I. tests/sys_log_tests.cpp sys_log.cpp ...` |
+| `texture` | `tests\build_and_run.bat` (needs the loader modules, `zip_reader`, `sys_log`, `vk_core`, `window` and `glgen` beside it) | `sh tests/build_and_run_linux.sh` |
 | `utf8conv` | `tests\build_and_run.bat` | `g++ -std=c++17 -Wall -Wextra -Wconversion -I. tests/utf8conv_tests.cpp ...` |
 | `vk_core` | `tests\build_and_run.bat` (optional `novalidation`) | `wsl.exe -d Ubuntu -- bash -lc "cd /mnt/c/path/to/this/repo/vk_core && bash tests/build_and_run_linux.sh"` |
 | `vk_pipeline_variants` | `tests\build_and_run.bat` (needs the `vk_core` folder beside it) | none documented |
