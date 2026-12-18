@@ -31,6 +31,7 @@ examples\hello_window\build.bat run
 | Module | What it gives you | Platforms |
 |---|---|---|
 | [audio](audio/README.md) | Mixer (samples, streams, groups), XAudio2 and WASAPI backends, ALSA/PipeWire backend, WAV capture, optional OGG and MP3 decode | Windows, Linux |
+| [frame_limiter](frame_limiter/README.md) | Frame limiter: a drift-free schedule, sleep plus a short yield loop, no catch-up burst after a stall | Windows, Linux |
 | [glgen](glgen/README.md) | Python generator for a minimal OpenGL/WGL loader that holds only the names your program uses | Windows, Linux |
 | [gui](gui/README.md) | C++ GUI toolkit: immediate-mode `UIContext` (windows, menus, text fields, lists, tabs), retained widgets, themes, draw list, UI documents, the `winfont` text system, OpenGL 4.5 and Vulkan renderers with PNG texture loaders, Win32 and Linux platform files | Windows (GPU-run); Linux: core, font and tests pass with g++, and the example `hello_gui` ran on a CPU driver (Mesa llvmpipe) on X11 and Wayland, never on a real Linux GPU |
 | [inifile](inifile/README.md) | Ini reader and writer with batching and atomic save | Windows, Linux |

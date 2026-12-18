@@ -13,6 +13,7 @@ Read `AGENTS.md` first. It has a table of what each module is for, one section p
 ## Modules
 
 - [audio](audio/README.md): mixer, XAudio2/WASAPI/ALSA/PipeWire backends, WAV capture, optional OGG and MP3
+- [frame_limiter](frame_limiter/README.md): frame limiter for loops the present call does not pace (swap interval 0, Vulkan MAILBOX/IMMEDIATE, emulators)
 - [glgen](glgen/README.md): generates a minimal OpenGL/WGL loader from the Khronos registry
 - [gui](gui/README.md): GUI toolkit: immediate-mode UIContext, retained widgets, themes, draw list, UI documents, winfont text, GL and Vulkan renderers with PNG texture loaders, Win32 and Linux platform files
 - [inifile](inifile/README.md): ini reader and writer, one global file, batching, atomic save
